@@ -7,3 +7,5 @@ node_modules/
 backups/
 *backup*.json
 mongodb_data/
+
+.vercel
