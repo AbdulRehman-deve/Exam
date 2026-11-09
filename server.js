@@ -499,6 +499,16 @@ const MIME_TYPES = {
 
 // Helper to parse JSON body
 function parseJSONBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body);
+  }
+  if (typeof req.body === 'string') {
+    try {
+      return Promise.resolve(JSON.parse(req.body));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
   return new Promise((resolve, reject) => {
     let body = '';
     req.on('data', chunk => {
@@ -530,7 +540,7 @@ function sendJSON(res, statusCode, data) {
   res.end(JSON.stringify(data));
 }
 
-const server = http.createServer(async (req, res) => {
+async function requestListener(req, res) {
   // Handle CORS Preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -4585,7 +4595,9 @@ const server = http.createServer(async (req, res) => {
       res.end(content);
     }
   });
-});
+}
+
+const server = http.createServer(requestListener);
 
 if (require.main === module) {
   server.listen(PORT, async () => {
@@ -4599,4 +4611,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = server;
+module.exports = requestListener;
+module.exports.server = server;
+module.exports.requestListener = requestListener;
