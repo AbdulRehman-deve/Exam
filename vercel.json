@@ -1,26 +1,8 @@
 {
-  "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/(.*)",
       "destination": "/api/index.js"
-    },
-    {
-      "source": "/student",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/teacher",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/student-portal",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/teacher-portal",
-      "destination": "/teacher_portal.html"
     }
   ]
 }
-

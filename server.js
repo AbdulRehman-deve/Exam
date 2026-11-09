@@ -4569,12 +4569,19 @@ async function requestListener(req, res) {
   let filePath = path.join(__dirname, targetFile);
 
   if (!fs.existsSync(filePath)) {
-    // Fallback: if student_portal exists, serve it, otherwise fallback to Nigraan portal file
-    const studentPortalPath = path.join(__dirname, 'student_portal.html');
-    if (fs.existsSync(studentPortalPath)) {
-      filePath = studentPortalPath;
+    const publicPath = path.join(__dirname, 'public', targetFile);
+    if (fs.existsSync(publicPath)) {
+      filePath = publicPath;
     } else {
-      filePath = path.join(__dirname, 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html');
+      const studentPortalPath = path.join(__dirname, 'student_portal.html');
+      const publicStudentPortal = path.join(__dirname, 'public', 'student_portal.html');
+      if (fs.existsSync(studentPortalPath)) {
+        filePath = studentPortalPath;
+      } else if (fs.existsSync(publicStudentPortal)) {
+        filePath = publicStudentPortal;
+      } else {
+        filePath = path.join(__dirname, 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html');
+      }
     }
   }
 
