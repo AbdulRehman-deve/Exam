@@ -10,7 +10,8 @@
     "test": "node test_suite.js",
     "test:suite": "node test_suite.js",
     "test:otp": "node test_email_otp.js",
-    "db:migrate:mongo": "node server/scripts/migrate_to_mongo.js"
+    "db:migrate:mongo": "node server/scripts/migrate_to_mongo.js",
+    "push": "git add -A && git commit -m \"chore: auto commit updates\" && git push origin main"
   },
   "keywords": [
     "mern",
