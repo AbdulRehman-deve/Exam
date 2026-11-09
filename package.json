@@ -2,7 +2,6 @@
   "name": "nigraan-exam-portal",
   "version": "3.0.0",
   "description": "Nigraan Secure Examination & Evaluation System — MERN Stack",
-  "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
