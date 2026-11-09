@@ -1,0 +1,8 @@
+mongodb_data/
+scratch/
+backups/
+*.log
+test_*.js
+.env
+.git
+.github

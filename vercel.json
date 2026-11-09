@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "rewrites": [
+    {
+      "source": "/student",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/teacher",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.js"
+    }
+  ]
+}

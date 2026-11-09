@@ -37,7 +37,9 @@ function loadEnv() {
 loadEnv();
 
 const PORT = process.env.PORT || 3000;
-const DB_FILE = path.join(__dirname, 'nigraan_database.json');
+const DB_FILE = process.env.VERCEL
+  ? path.join('/tmp', 'nigraan_database.json')
+  : path.join(__dirname, 'nigraan_database.json');
 const pgDb = null;
 
 // Default initial database seed
@@ -142,6 +144,16 @@ const DEFAULT_DB = {
 // Database manager
 function readDB() {
   try {
+    if (process.env.VERCEL && !fs.existsSync(DB_FILE)) {
+      const bundledDb = path.join(__dirname, 'nigraan_database.json');
+      if (fs.existsSync(bundledDb)) {
+        try {
+          fs.copyFileSync(bundledDb, DB_FILE);
+        } catch (copyErr) {
+          console.warn('Could not copy bundled DB to /tmp:', copyErr.message);
+        }
+      }
+    }
     const targetFile = fs.existsSync(DB_FILE) ? DB_FILE : (fs.existsSync(LEGACY_DB_FILE) ? LEGACY_DB_FILE : DB_FILE);
     if (!fs.existsSync(targetFile)) {
       fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
@@ -4311,7 +4323,7 @@ const server = http.createServer(async (req, res) => {
       const count = (db.submissions || []).length;
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backupsDir = path.join(__dirname, 'backups');
+      const backupsDir = process.env.VERCEL ? path.join('/tmp', 'backups') : path.join(__dirname, 'backups');
       if (!fs.existsSync(backupsDir)) {
         try { fs.mkdirSync(backupsDir, { recursive: true }); } catch (e) {}
       }
@@ -4421,7 +4433,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { exec } = require('child_process');
-      const scratchDir = path.join(__dirname, 'scratch', 'builds');
+      const scratchDir = process.env.VERCEL ? path.join('/tmp', 'scratch', 'builds') : path.join(__dirname, 'scratch', 'builds');
       if (!fs.existsSync(scratchDir)) {
         fs.mkdirSync(scratchDir, { recursive: true });
       }
@@ -4575,12 +4587,16 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(PORT, async () => {
-  console.log(`================================================================`);
-  console.log(`🛡️  Nigraan Server is running at http://localhost:${PORT}`);
-  console.log(`🍃 MongoDB Database Engine: Configured for database [nigraan]`);
-  console.log(`📁 Database storage file: ${DB_FILE}`);
-  console.log(`✨ Single ID Lock, OTP Verification & 5-Min Grace Engine ACTIVE`);
-  console.log(`💻 Dev-C++ Workspace Toolbar Integration ENABLED`);
-  console.log(`================================================================`);
-});
+if (require.main === module) {
+  server.listen(PORT, async () => {
+    console.log(`================================================================`);
+    console.log(`🛡️  Nigraan Server is running at http://localhost:${PORT}`);
+    console.log(`🍃 MongoDB Database Engine: Configured for database [nigraan]`);
+    console.log(`📁 Database storage file: ${DB_FILE}`);
+    console.log(`✨ Single ID Lock, OTP Verification & 5-Min Grace Engine ACTIVE`);
+    console.log(`💻 Dev-C++ Workspace Toolbar Integration ENABLED`);
+    console.log(`================================================================`);
+  });
+}
+
+module.exports = server;
