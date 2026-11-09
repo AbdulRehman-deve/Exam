@@ -558,6 +558,19 @@ async function requestListener(req, res) {
   // API ROUTES
   // --------------------------------------------------------------------------
 
+  // Debug route for Vercel inspection
+  if (req.method === 'GET' && pathname === '/api/debug') {
+    return sendJSON(res, 200, {
+      url: req.url,
+      pathname: pathname,
+      headers: req.headers,
+      dirname: __dirname,
+      cwd: process.cwd(),
+      files_in_dirname: fs.existsSync(__dirname) ? fs.readdirSync(__dirname) : [],
+      files_in_cwd: fs.existsSync(process.cwd()) ? fs.readdirSync(process.cwd()) : []
+    });
+  }
+
   // 1. Health check & DB Summary
   if (req.method === 'GET' && pathname === '/api/health') {
     const db = readDB();
