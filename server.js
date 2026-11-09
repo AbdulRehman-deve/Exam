@@ -551,7 +551,11 @@ async function requestListener(req, res) {
     return res.end();
   }
 
-  const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const matchedPath = req.headers['x-matched-path'] || req.headers['x-invoke-path'];
+  const effectiveUrl = (matchedPath && matchedPath !== '/api' && matchedPath !== '/api/')
+    ? matchedPath
+    : req.url;
+  const parsedUrl = new URL(effectiveUrl, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsedUrl.pathname;
 
   // --------------------------------------------------------------------------
@@ -4560,14 +4564,8 @@ async function requestListener(req, res) {
   const cleanPath = pathname.toLowerCase();
   let targetFile;
 
-  // 1. Root redirect: Always redirect root / to /student
-  if (cleanPath === '/' || cleanPath === '') {
-    res.writeHead(302, { 'Location': '/student' });
-    return res.end();
-  }
-
-  // 2. Dedicated clean routing: /student and /teacher
-  if (cleanPath === '/student' || cleanPath === '/student_portal.html') {
+  // 1. Root, clean student, and Vercel base routing
+  if (cleanPath === '/' || cleanPath === '' || cleanPath === '/api' || cleanPath === '/api/' || cleanPath === '/student' || cleanPath === '/student_portal.html') {
     targetFile = 'student_portal.html';
   } else if (cleanPath === '/teacher' || cleanPath === '/teacher_portal.html') {
     targetFile = 'teacher_portal.html';
@@ -4577,6 +4575,10 @@ async function requestListener(req, res) {
     targetFile = 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html';
   } else {
     targetFile = pathname.replace(/^\//, '');
+  }
+
+  if (!targetFile || targetFile === 'api' || targetFile === 'api/') {
+    targetFile = 'student_portal.html';
   }
 
   let filePath = path.join(__dirname, targetFile);
