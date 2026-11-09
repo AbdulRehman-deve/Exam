@@ -6,4 +6,6 @@ test_*.js
 .env
 .git
 .github
+index.js
+
 
