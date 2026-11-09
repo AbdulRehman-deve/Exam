@@ -4564,17 +4564,19 @@ async function requestListener(req, res) {
   const cleanPath = pathname.toLowerCase();
   let targetFile;
 
-  // 1. Root, clean student, and Vercel base routing
-  if (cleanPath === '/' || cleanPath === '' || cleanPath === '/api' || cleanPath === '/api/' || cleanPath === '/student' || cleanPath === '/student_portal.html') {
+  // 1. Unified portal and static routing (strips optional /api prefix from Vercel rewrites)
+  const portalPath = cleanPath.replace(/^\/api(?=\/|$)/, '') || '/';
+
+  if (portalPath === '/' || portalPath === '/student' || portalPath === '/student_portal.html') {
     targetFile = 'student_portal.html';
-  } else if (cleanPath === '/teacher' || cleanPath === '/teacher_portal.html') {
+  } else if (portalPath === '/teacher' || portalPath === '/teacher_portal.html') {
     targetFile = 'teacher_portal.html';
-  } else if (cleanPath === '/spa' || cleanPath === '/unified' || cleanPath === '/index.html') {
+  } else if (portalPath === '/spa' || portalPath === '/unified' || portalPath === '/index.html') {
     targetFile = 'index.html';
-  } else if (cleanPath === '/legacy') {
+  } else if (portalPath === '/legacy') {
     targetFile = 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html';
   } else {
-    targetFile = pathname.replace(/^\//, '');
+    targetFile = portalPath.replace(/^\//, '');
   }
 
   if (!targetFile || targetFile === 'api' || targetFile === 'api/') {
