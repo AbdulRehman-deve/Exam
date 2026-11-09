@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>PDF Test Runner</title>
+  <script src="../html2pdf.bundle.min.js"></script>
+</head>
+<body>
+  <h1>Test Page</h1>
+  <script>
+    async function logMsg(msg) {
+      console.log(msg);
+      try {
+        await fetch('http://localhost:3456/log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: String(msg)
+        });
+      } catch(e) {}
+    }
+
+    window.onload = async function() {
+      await logMsg('Testing PDF generation in Edge...');
+
+      // Sample HTML content
+      const sampleHtml = `
+        <div style="font-family: Arial, sans-serif; padding: 24px; color: #0f172a; background: #ffffff;">
+          <div style="border-bottom: 2px solid #4338ca; padding-bottom: 12px; margin-bottom: 14px;">
+            <h1 style="font-size: 20px; color: #0f172a; margin: 0;">Official Academic Evaluation Dossier</h1>
+            <p style="color: #64748b; margin: 4px 0 0 0;">Course: CS-201 Computer Science</p>
+          </div>
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 12px;">
+            <tr>
+              <td style="padding: 6px; border: 1px solid #cbd5e1; font-weight: bold;">Candidate:</td>
+              <td style="padding: 6px; border: 1px solid #cbd5e1;">Abdul Rehman</td>
+              <td style="padding: 6px; border: 1px solid #cbd5e1; font-weight: bold;">Roll No:</td>
+              <td style="padding: 6px; border: 1px solid #cbd5e1;">FA22-BCS-005</td>
+            </tr>
+          </table>
+          <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 12px; background: #f8fafc;">
+            <strong>Q1. Which operator cannot be overloaded?</strong>
+            <p>Answer: Scope resolution operator (::)</p>
+          </div>
+          <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 12px; background: #f8fafc;">
+            <strong>Q2. Explain pass by reference in C++.</strong>
+            <p>Pass by reference passes the address of the actual parameter to the formal parameter.</p>
+          </div>
+        </div>
+      `;
+
+      try {
+        // Test with wrapper offscreen + relative container
+        const wrapper = document.createElement('div');
+        wrapper.id = 'testWrapper';
+        wrapper.style.cssText = 'position: fixed; top: 0; left: -9999px; width: 794px; z-index: -9999; overflow: visible; background: #ffffff;';
+
+        const container = document.createElement('div');
+        container.style.cssText = 'display: block; position: relative; width: 794px; padding: 24px; background: #ffffff; color: #0f172a; box-sizing: border-box;';
+        container.innerHTML = sampleHtml;
+        wrapper.appendChild(container);
+        document.body.appendChild(wrapper);
+
+        await logMsg('Wrapper appended. Container offsetHeight: ' + container.offsetHeight);
+
+        const opt = {
+          margin: [8, 8, 8, 8],
+          filename: 'test.pdf',
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            allowTaint: true,
+            logging: true
+          },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+
+        const worker = html2pdf().set(opt).from(container);
+        const pdfArrayBuffer = await worker.output('arraybuffer');
+        await logMsg('PDF generated successfully! ArrayBuffer length: ' + pdfArrayBuffer.byteLength);
+
+        await fetch('http://localhost:3456/save-test-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf' },
+          body: pdfArrayBuffer
+        });
+
+        await logMsg('PDF dispatched to test server!');
+      } catch (err) {
+        await logMsg('ERROR generating PDF: ' + err.stack);
+      }
+    };
+  </script>
+</body>
+</html>

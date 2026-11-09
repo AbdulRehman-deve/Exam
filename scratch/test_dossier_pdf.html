@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Dossier PDF Verification Test</title>
+  <script src="../html2pdf.bundle.min.js"></script>
+</head>
+<body style="background: #0f172a; color: #fff; padding: 20px; font-family: sans-serif;">
+  <h2>Testing Nigraan Student Portal PDF Export Engine...</h2>
+  <div id="statusLog" style="font-family: monospace; white-space: pre-wrap; background: #1e293b; padding: 12px; border-radius: 8px;"></div>
+
+  <script>
+    function log(m) {
+      document.getElementById('statusLog').innerText += m + '\n';
+      fetch('http://localhost:3457/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: m
+      }).catch(() => {});
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    window.onload = async function() {
+      try {
+        log('Starting PDF generation test with full student evaluation data...');
+
+        // Realistic student record matching user screenshot
+        const rec = {
+          id: 101,
+          student_name: 'Abdul Rehman Hamid',
+          student_roll: 'FA22-BCS-005',
+          student_email: 'abdulrehmanhamid107@gmail.com',
+          student_section: 'BSCS-3A',
+          department: 'Computer Science',
+          course_code: 'CS-201',
+          quiz_title: 'Object Oriented Programming Midterm',
+          quiz_type: 'Midterm Examination',
+          teacher_name: 'Prof. Dr. Ayesha Khan (PhD)',
+          submitted_at: '2026-10-24T16:45:00.000Z',
+          submission_status: 'ON_TIME',
+          score: 44,
+          total_exam_marks: 50,
+          teacher_feedback: 'Demonstrated exceptional understanding of OOP concepts and C++ operator overloading. Clean source code.',
+          dev_cpp_code: '#include <iostream>\nusing namespace std;\n\nclass Complex {\nprivate:\n    float real, imag;\npublic:\n    Complex(float r = 0, float i = 0) : real(r), imag(i) {}\n    Complex operator + (const Complex& obj) {\n        return Complex(real + obj.real, imag + obj.imag);\n    }\n    void display() const {\n        cout << real << " + " << imag << "i" << endl;\n    }\n};\n\nint main() {\n    Complex c1(3.5, 2.5), c2(1.5, 4.5);\n    Complex c3 = c1 + c2;\n    c3.display();\n    return 0;\n}',
+          answers: {
+            "1": "0",
+            "2": "Pass by reference allows a function to modify the caller variable directly by passing its memory reference (&), avoiding expensive copy overhead.",
+            "3": "Virtual functions enable runtime polymorphism via dynamic dispatch using vtables."
+          },
+          question_scores: {
+            "1": 5,
+            "2": 19,
+            "3": 20
+          },
+          questions: [
+            {
+              id: 1,
+              type: "mcq",
+              question: "Which of the following operators cannot be overloaded in C++?",
+              options: [":: (Scope Resolution)", "+ (Addition)", "== (Equality)", "[] (Subscript)"],
+              correct_index: 0,
+              marks: 5
+            },
+            {
+              id: 2,
+              type: "coding",
+              question: "Explain pass by reference in C++ with examples and memory considerations.",
+              marks: 20
+            },
+            {
+              id: 3,
+              type: "coding",
+              question: "Write a complete C++ program to demonstrate operator overloading for a Complex numbers class.",
+              marks: 25
+            }
+          ],
+          violations: [
+            {
+              type: "WINDOW_BLUR",
+              description: "Candidate switched browser tab or minimized examination window for 4 seconds.",
+              timestamp: "2026-10-24T16:22:15.000Z",
+              screenshot: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='200' viewBox='0 0 600 200'><rect width='600' height='200' fill='%231e293b'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2394a3b8' font-family='sans-serif' font-size='16'>Forensic Security Capture: Blur Incident #1</text></svg>"
+            }
+          ]
+        };
+
+        const cleanRoll = rec.student_roll.trim();
+        const cleanSec = rec.student_section.trim();
+        const pdfFileName = `${cleanSec}_${cleanRoll}.pdf`;
+
+        // Run isolated wrapper export pattern
+        const wrapper = document.createElement('div');
+        wrapper.id = 'dossierPrintExportWrapper';
+        wrapper.style.cssText = 'position: fixed; top: 0; left: -9999px; width: 794px; z-index: -9999; overflow: visible; background: #ffffff;';
+
+        const printContainer = document.createElement('div');
+        printContainer.id = 'dossierPrintExportContainer';
+        printContainer.style.cssText = 'display: block; position: relative; width: 794px; padding: 24px 28px; background: #ffffff; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.45; box-sizing: border-box;';
+        wrapper.appendChild(printContainer);
+
+        // Populate printContainer with complete academic evaluation dossier HTML
+        printContainer.innerHTML = `
+          <!-- Institutional Header -->
+          <div style="border-bottom: 2px solid #4338ca; padding-bottom: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+              <div style="font-size: 10px; font-weight: 800; color: #4338ca; text-transform: uppercase; letter-spacing: 1px;">Nigraan Examination Security System</div>
+              <h1 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 2px 0 0 0;">Official Academic Evaluation Dossier</h1>
+              <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
+                Course: <strong>${escapeHtml(rec.course_code)}</strong> &bull; Assessment: <strong>${escapeHtml(rec.quiz_title)}</strong>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div style="display: inline-block; background: #e0e7ff; color: #3730a3; padding: 4px 10px; border-radius: 12px; font-weight: 700; font-size: 11px;">
+                ${escapeHtml(rec.quiz_type)}
+              </div>
+              <div style="font-size: 10px; color: #64748b; margin-top: 4px; font-family: monospace;">Document: ${escapeHtml(pdfFileName)}</div>
+            </div>
+          </div>
+
+          <!-- Particulars Grid -->
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <tr>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; color: #64748b;">Candidate Name:</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 700; color: #0f172a;">${escapeHtml(rec.student_name)}</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; color: #64748b;">Roll No (Reg ID):</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 700; color: #4338ca; font-family: monospace;">${escapeHtml(cleanRoll)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; color: #64748b;">Candidate Email:</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; color: #0f172a;">${escapeHtml(rec.student_email)}</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; color: #64748b;">Class Section:</td>
+              <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #0f172a;">${escapeHtml(cleanSec)}</td>
+            </tr>
+          </table>
+
+          <!-- Score Breakdown Cards -->
+          <div style="display: flex; gap: 10px; margin-bottom: 12px;">
+            <div style="flex: 1; border: 1px solid #c7d2fe; background: #eef2ff; border-radius: 6px; padding: 10px; text-align: center;">
+              <div style="font-size: 10px; font-weight: 700; color: #4338ca; text-transform: uppercase;">Evaluation Score</div>
+              <div style="font-size: 18px; font-weight: 800; color: #3730a3; margin-top: 2px;">${rec.score} / ${rec.total_exam_marks}</div>
+              <div style="font-size: 10px; color: #6366f1; font-weight: 600;">Overall Result: ${Math.round((rec.score/rec.total_exam_marks)*100)}%</div>
+            </div>
+            <div style="flex: 1; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 6px; padding: 10px; text-align: center;">
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Submission Status</div>
+              <div style="font-size: 13.5px; font-weight: 700; color: #0f172a; margin-top: 4px;">🟢 Submitted On-Time</div>
+              <div style="font-size: 10px; color: #64748b;">Zero-Grace Integrity Policy</div>
+            </div>
+            <div style="flex: 1; border: 1px solid #fca5a5; background: #fff1f2; border-radius: 6px; padding: 10px; text-align: center;">
+              <div style="font-size: 10px; font-weight: 700; color: #b91c1c; text-transform: uppercase;">Proctoring Integrity</div>
+              <div style="font-size: 15px; font-weight: 800; color: #dc2626; margin-top: 2px;">⚠️ 1 Incident(s)</div>
+              <div style="font-size: 10px; color: #b91c1c;">Anti-Cheat Surveillance</div>
+            </div>
+          </div>
+
+          <!-- Dev-C++ Source Code -->
+          <div class="pdf-avoid-break" style="margin-bottom: 12px; page-break-inside: avoid; break-inside: avoid;">
+            <strong style="font-size: 11px; color: #475569; text-transform: uppercase;">Dev-C++ 5.11 Source Code Submitted (main.cpp):</strong>
+            <pre style="background: #0f172a; color: #f8fafc; padding: 10px; border-radius: 6px; font-family: monospace; font-size: 11px; max-height: 240px; overflow: hidden; white-space: pre-wrap; margin-top: 4px; border: 1px solid #334155;"><code>${escapeHtml(rec.dev_cpp_code)}</code></pre>
+          </div>
+
+          <!-- Question Answers Section -->
+          <div style="margin-bottom: 14px;">
+            <div style="font-size: 13px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 10px;">
+              📝 Candidate Question Answers & Individual Scoring Breakdown
+            </div>
+            ${rec.questions.map((q, idx) => `
+              <div class="pdf-question-card pdf-avoid-break" style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: #ffffff; page-break-inside: avoid; break-inside: avoid;">
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; margin-bottom: 6px;">
+                  <strong style="color: #4338ca; font-size: 12px;">Question #${idx + 1} &bull; ${escapeHtml(q.type.toUpperCase())} (${q.marks} Marks)</strong>
+                  <span style="font-size: 11px; font-weight: 700; color: #3730a3;">Awarded: ${rec.question_scores[String(q.id)]} / ${q.marks}</span>
+                </div>
+                <div style="font-weight: 600; color: #0f172a; margin-bottom: 6px;">${escapeHtml(q.question)}</div>
+                <div style="font-size: 11.5px; color: #334155; background: #f8fafc; padding: 8px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                  <strong>Candidate Response:</strong><br>${escapeHtml(rec.answers[String(q.id)])}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Violation with Screenshot -->
+          <div class="pdf-avoid-break" style="margin-bottom: 14px; page-break-inside: avoid; break-inside: avoid;">
+            <div style="font-size: 13px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 10px;">
+              🛡️ Proctoring Violations & Forensic Visual Evidence (1)
+            </div>
+            <div class="pdf-violation-card pdf-avoid-break" style="border: 1px solid #fca5a5; background: #fff1f2; border-left: 4px solid #ef4444; border-radius: 6px; padding: 12px; margin-bottom: 12px; page-break-inside: avoid; break-inside: avoid;">
+              <strong style="color: #b91c1c; font-size: 12px;">🚨 Incident #1: WINDOW_BLUR</strong>
+              <div style="font-size: 11.5px; color: #374151; margin-top: 4px;">Candidate switched browser tab or minimized examination window for 4 seconds.</div>
+              <div style="margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; background: #0f172a; text-align: center;">
+                <img src="${rec.violations[0].screenshot}" style="width: 100%; max-width: 600px; height: 160px; object-fit: cover; display: block; margin: 0 auto;">
+              </div>
+            </div>
+          </div>
+
+          <!-- Official Sign-Off Footer -->
+          <div class="pdf-avoid-break" style="border-top: 1px solid #cbd5e1; padding-top: 8px; margin-top: 16px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #64748b; page-break-inside: avoid; break-inside: avoid;">
+            <div>Nigraan Institutional Assessment Engine &bull; Verified Academic Transcript</div>
+            <div>Generated on: ${new Date().toLocaleString()}</div>
+          </div>
+        `;
+
+        document.body.appendChild(wrapper);
+
+        log('Wrapper appended. Layout height: ' + printContainer.offsetHeight + 'px');
+
+        const opt = {
+          margin: [8, 8, 8, 8],
+          filename: pdfFileName,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            allowTaint: true,
+            logging: false
+          },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: {
+            mode: ['css', 'legacy'],
+            avoid: ['.pdf-avoid-break', 'tr']
+          }
+        };
+
+        const worker = html2pdf().set(opt).from(printContainer);
+        const pdfArrayBuffer = await worker.output('arraybuffer');
+
+        log('PDF generated! ArrayBuffer length: ' + pdfArrayBuffer.byteLength + ' bytes');
+
+        await fetch('http://localhost:3457/save-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf', 'X-Filename': pdfFileName },
+          body: pdfArrayBuffer
+        });
+
+        log('PDF successfully posted to test server!');
+      } catch (err) {
+        log('ERROR during PDF generation: ' + (err.stack || err.message));
+      }
+    };
+  </script>
+</body>
+</html>

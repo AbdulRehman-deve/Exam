@@ -1,0 +1,33 @@
+{
+  "name": "nigraan-exam-portal",
+  "version": "3.0.0",
+  "description": "Nigraan Secure Examination & Evaluation System — MERN Stack",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js",
+    "start:legacy": "node server.js",
+    "test": "node test_suite.js",
+    "test:suite": "node test_suite.js",
+    "test:otp": "node test_email_otp.js",
+    "db:migrate:mongo": "node server/scripts/migrate_to_mongo.js"
+  },
+  "keywords": [
+    "mern",
+    "exam",
+    "portal",
+    "mongoose",
+    "express",
+    "mongodb"
+  ],
+  "author": "Abdul Rehman",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "mongoose": "^9.11.4",
+    "nodemailer": "^10.1.2"
+  }
+}

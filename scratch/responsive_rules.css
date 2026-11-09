@@ -1,0 +1,343 @@
+/* ==========================================================================
+   FLUID RESPONSIVE SYSTEM & GRAPHIC DESIGN ENHANCEMENTS (MULTI-DEVICE SCALING)
+   ========================================================================== */
+
+/* 1. Global Custom Modern Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+  transition: background 0.2s ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--primary-light);
+}
+
+/* 2. Fluid Container & Typography Scaling */
+.container {
+  max-width: min(1560px, 96vw) !important;
+  padding: clamp(0.75rem, 2.5vw, 2rem) !important;
+}
+
+/* 3. Fluid Navbar & Brand Scaling */
+.navbar {
+  min-height: clamp(58px, 8vw, 72px);
+  height: auto !important;
+  padding: clamp(0.5rem, 1.8vw, 1rem) clamp(0.75rem, 2.5vw, 2rem) !important;
+  gap: 0.75rem;
+}
+
+.brand-icon {
+  width: clamp(34px, 4vw, 42px) !important;
+  height: clamp(34px, 4vw, 42px) !important;
+  font-size: clamp(1.1rem, 2vw, 1.35rem) !important;
+  border-radius: clamp(8px, 1.2vw, 12px) !important;
+  flex-shrink: 0;
+}
+
+.brand-name {
+  font-size: clamp(1.05rem, 2vw, 1.28rem) !important;
+}
+
+.faculty-avatar {
+  width: clamp(28px, 3.5vw, 34px) !important;
+  height: clamp(28px, 3.5vw, 34px) !important;
+  font-size: clamp(0.7rem, 1.4vw, 0.8rem) !important;
+}
+
+/* 4. Touch-Scrollable Tabs Navigation */
+.tabs-nav {
+  padding: 0 clamp(0.75rem, 2.5vw, 2rem) !important;
+  overflow-x: auto !important;
+  white-space: nowrap !important;
+  -webkit-overflow-scrolling: touch !important;
+  scroll-behavior: smooth !important;
+  scroll-snap-type: x proximity !important;
+  gap: clamp(0.25rem, 1vw, 0.5rem) !important;
+  scrollbar-width: none !important;
+}
+.tabs-nav::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.tab-btn {
+  padding: clamp(0.7rem, 1.8vw, 0.95rem) clamp(0.75rem, 2vw, 1.35rem) !important;
+  font-size: clamp(0.78rem, 1.5vw, 0.88rem) !important;
+  scroll-snap-align: start !important;
+}
+.tab-badge {
+  font-size: clamp(0.65rem, 1.2vw, 0.72rem) !important;
+}
+
+/* 5. Fluid Metrics Grid & KPI Cards */
+.metrics-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)) !important;
+  gap: clamp(0.75rem, 2vw, 1.25rem) !important;
+  margin-bottom: clamp(1.25rem, 2.5vw, 2rem) !important;
+}
+
+.metric-card {
+  padding: clamp(1rem, 2vw, 1.35rem) clamp(1rem, 2.2vw, 1.5rem) !important;
+  border-radius: clamp(10px, 1.5vw, 16px) !important;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease !important;
+}
+.metric-card:hover {
+  transform: translateY(-3px) !important;
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.28) !important;
+}
+
+.metric-icon-box {
+  width: clamp(38px, 4.5vw, 48px) !important;
+  height: clamp(38px, 4.5vw, 48px) !important;
+  font-size: clamp(1.1rem, 2.2vw, 1.4rem) !important;
+  border-radius: clamp(8px, 1.2vw, 12px) !important;
+}
+
+/* 6. Class Question Bank Quick Stats Ribbon & Auto-Scaling */
+.class-qb-stats-ribbon {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)) !important;
+  gap: clamp(0.65rem, 1.5vw, 1rem) !important;
+  margin-top: clamp(0.85rem, 2vw, 1.25rem) !important;
+  padding-top: clamp(0.75rem, 1.8vw, 1rem) !important;
+  border-top: 1px solid var(--border-subtle) !important;
+}
+
+.class-qb-stat-pill {
+  padding: clamp(0.65rem, 1.5vw, 0.85rem) clamp(0.75rem, 2vw, 1.1rem) !important;
+  gap: clamp(0.5rem, 1.5vw, 0.85rem) !important;
+  border-radius: clamp(8px, 1.2vw, 12px) !important;
+  min-width: 0 !important;
+}
+
+.class-qb-stat-icon,
+.class-qb-stat-pill > div:first-child {
+  font-size: clamp(1.15rem, 2.8vw, 1.5rem) !important;
+  padding: clamp(0.35rem, 0.8vw, 0.5rem) !important;
+  border-radius: clamp(6px, 1vw, 8px) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+}
+
+.class-qb-stat-pill .stat-label {
+  font-size: clamp(0.68rem, 1.2vw, 0.75rem) !important;
+}
+
+.class-qb-stat-pill .stat-val {
+  font-size: clamp(1.05rem, 2.2vw, 1.25rem) !important;
+}
+
+/* 7. Academic Subjects & Classes Grids */
+.lab-subjects-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)) !important;
+  gap: clamp(0.85rem, 2vw, 1.25rem) !important;
+}
+
+.lab-classes-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)) !important;
+  gap: clamp(0.85rem, 2vw, 1.25rem) !important;
+}
+
+.subject-card,
+.class-card {
+  padding: clamp(1rem, 2vw, 1.35rem) !important;
+  border-radius: clamp(10px, 1.5vw, 16px) !important;
+}
+
+.subject-card-icon {
+  width: clamp(38px, 4.5vw, 48px) !important;
+  height: clamp(38px, 4.5vw, 48px) !important;
+  font-size: clamp(1.3rem, 2.5vw, 1.8rem) !important;
+  border-radius: clamp(8px, 1.2vw, 12px) !important;
+}
+
+/* 8. Workstation Grid & Monitoring */
+.workstation-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)) !important;
+  gap: clamp(0.85rem, 2vw, 1.5rem) !important;
+}
+
+.workstation-card {
+  padding: clamp(0.95rem, 2vw, 1.35rem) !important;
+  border-radius: clamp(10px, 1.5vw, 16px) !important;
+}
+
+/* 9. Lab Workspace & Question Cards */
+.labs-container {
+  display: grid !important;
+  grid-template-columns: clamp(280px, 28vw, 340px) 1fr !important;
+  gap: clamp(1rem, 2vw, 1.5rem) !important;
+}
+
+.lab-question-card {
+  padding: clamp(0.85rem, 2vw, 1.25rem) !important;
+  border-radius: clamp(8px, 1.2vw, 12px) !important;
+  margin-bottom: clamp(0.65rem, 1.5vw, 1rem) !important;
+}
+
+.lab-question-title {
+  font-size: clamp(0.92rem, 1.8vw, 1.05rem) !important;
+  flex-wrap: wrap !important;
+  gap: 0.4rem !important;
+}
+
+/* 10. Universal Responsive Modals (Zero Viewport Cutoffs) */
+.modal-overlay {
+  padding: clamp(0.5rem, 2vw, 1.5rem) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+.modal-content {
+  width: 100% !important;
+  max-width: min(94vw, 760px) !important;
+  max-height: min(92vh, 880px) !important;
+  padding: clamp(1rem, 2.5vw, 1.75rem) !important;
+  border-radius: clamp(10px, 1.5vw, 16px) !important;
+  box-shadow: 0 16px 48px -8px rgba(0, 0, 0, 0.45) !important;
+}
+
+.modal-header {
+  margin-bottom: clamp(0.75rem, 1.8vw, 1.25rem) !important;
+  padding-bottom: clamp(0.5rem, 1.2vw, 0.75rem) !important;
+}
+
+.modal-title {
+  font-size: clamp(1.05rem, 2.2vw, 1.28rem) !important;
+}
+
+.qb-import-modal-filters {
+  display: grid !important;
+  grid-template-columns: repeat(3, 1fr) !important;
+  gap: 0.75rem !important;
+}
+
+/* 11. Buttons & Tactile Feedback */
+.btn {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+.btn:active {
+  transform: scale(0.97) !important;
+}
+
+/* ==========================================================================
+   BREAKPOINTS SPECIFIC TO SCREENS AND DEVICES
+   ========================================================================== */
+
+/* Large Screens & Ultrawide (1440px+) */
+@media (min-width: 1440px) {
+  .container {
+    max-width: 1560px !important;
+  }
+}
+
+/* Laptops & Standard Tablets (769px to 1024px) */
+@media (max-width: 1024px) {
+  .labs-container {
+    grid-template-columns: 290px 1fr !important;
+    gap: 1rem !important;
+  }
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+/* Medium Tablets & Large Mobiles (641px to 768px) */
+@media (max-width: 768px) {
+  .labs-container {
+    grid-template-columns: 1fr !important;
+  }
+  .labs-sidebar-card {
+    position: static !important;
+  }
+  .lab-question-top {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.6rem !important;
+  }
+  .lab-question-top > div:last-child {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 0.35rem !important;
+    justify-content: flex-start !important;
+  }
+  .workstation-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Smartphones & Small Tablets (<= 640px) */
+@media (max-width: 640px) {
+  .navbar {
+    padding: 0.5rem 0.75rem !important;
+    gap: 0.5rem !important;
+  }
+  .brand-name {
+    font-size: 1.05rem !important;
+  }
+  .brand-badge {
+    display: none !important;
+  }
+  .faculty-badge {
+    padding: 0.25rem 0.5rem !important;
+    gap: 0.35rem !important;
+  }
+  .faculty-badge > div:nth-child(2) {
+    display: none !important; /* Show avatar icon on small mobile */
+  }
+  .class-qb-stats-ribbon {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.55rem !important;
+  }
+  .qb-import-modal-filters {
+    grid-template-columns: 1fr !important;
+    gap: 0.5rem !important;
+  }
+  .responsive-form-row-2 {
+    grid-template-columns: 1fr !important;
+    gap: 0.5rem !important;
+  }
+  .class-qb-filter-bar {
+    grid-template-columns: 1fr !important;
+  }
+  .modal-overlay {
+    padding: 0.5rem !important;
+  }
+  .modal-content {
+    max-width: 98vw !important;
+    max-height: 94vh !important;
+    padding: 1rem 0.85rem !important;
+  }
+  .lab-subjects-grid,
+  .lab-classes-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Small Handhelds (<= 380px) */
+@media (max-width: 380px) {
+  .class-qb-stats-ribbon {
+    grid-template-columns: 1fr !important;
+  }
+  .tab-btn {
+    padding: 0.6rem 0.75rem !important;
+    font-size: 0.76rem !important;
+  }
+  .btn-sm {
+    padding: 0.3rem 0.5rem !important;
+    font-size: 0.75rem !important;
+  }
+}
+
