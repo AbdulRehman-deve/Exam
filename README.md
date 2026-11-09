@@ -1,178 +1,249 @@
-# 🛡️ Nigraan — Secure Quiz & Evaluation Platform with Dev-C++
+# 🛡️ Nigraan — Secure Examination, Lab Evaluation & Anti-Cheat Platform with Dev-C++
 
-Nigraan is a modern, enterprise-grade, high-integrity **Secure Examination and Student Evaluation Platform** designed for universities, colleges, and instructors. It provides strict anti-cheat browser lockdown, concurrent session prevention, email OTP verification, an integrated Dev-C++ 5.11 workspace, dynamic question creation with custom marks, and complete role-based separation between students and instructors.
+Nigraan is a modern, enterprise-grade, high-integrity **Secure Examination, Practical Lab Evaluation, and Academic Assessment Platform** designed for universities, colleges, and instructors. It provides strict anti-cheat browser lockdown, single-workstation session locking, live Google SMTP email OTP authentication, an integrated Dev-C++ 5.11 workspace with interactive C++ execution, dynamic question creation with custom marks, and comprehensive subject-wise hierarchical management for both teachers and students.
 
 ---
 
-## 🌟 Key Features Implemented
+## 🌟 Key Features
 
-### 1. Role-Based Access & Complete Student Isolation
-- **Clean Student Portal (No Extra Controls):**
-  - Before login, during the exam, and after submission, **students are completely isolated** from instructor controls, settings, metrics, and database managers.
-  - A student ONLY sees their clean login form, their Question Paper, their countdown timer, and their sidebar Dev-C++ 5.11 workspace.
-- **Instructor Portal Authentication:**
-  - Instructors authenticate via a secure login modal (`admin` / `admin123`).
-  - Upon authentication, full administrative controls unlock: Live Workstations Surveillance, Submissions & Grading, Exam & Question Management, and Database Manager.
-  - A single-click "Exit Teacher Mode" immediately relocks the platform back to student mode.
+### 1. Subject-Wise Examination & Lab Hierarchy (Teacher Portal)
+- **3-Level Structured Navigation:**
+  - **Level 1 — Academic Classes View:** Filter by institutional class sections (`BSCS-4A`, `BSCS-3A`, `BSCS-3B`, `BSAI-5B`, etc.) with class-wise assessment count badges.
+  - **Level 2 — Course Subjects View:** Browse courses under the chosen class (`CS-401 Database Systems`, `CS-301 Data Structures`, `CS-201 OOP`, etc.) with dedicated counters for **Quizzes & Theory Exams Conducted** and **Practical Lab Evaluations Conducted**.
+  - **Level 3 — Exam Workspace & Submissions:**
+    - **Examination Roster & History:** Lists all scheduled and conducted exams for that specific class and subject, showing titles, duration, question count, total marks, and active status.
+    - **Exam Configuration Builder:** Create new quizzes and practical evaluations with custom questions, marks, and time limits.
+    - **Assigned Question Manager:** Reorder, configure, and manage questions with granular point weights.
+- **Single-Line Submissions Filter Bar:**
+  - Clean, responsive horizontal controls bar organizing `[📚 Subject Dropdown]`, `[🔍 Real-Time Student Search]`, and `[🔢 Roll No / Score Sort Dropdown]` in a single row without duplicated or redundant controls.
+  - Submissions filterable by grading status (`All Submissions`, `Graded`, `Pending Review`, `Auto-Submitted`).
+  - One-click **📥 Export Class Results (CSV)** for departmental record-keeping.
 
-### 2. Dynamic Question Creation & Custom Marks Management
-- **Teacher Can Add Custom Questions:**
-  - Instructors can add new questions directly from the dashboard:
-    - **Multiple Choice Questions (MCQ):** Custom question statement, 4 choices, and designated correct answer.
-    - **Theory / Descriptive Questions:** Open-ended conceptual answer fields with customizable student guidelines.
-    - **Dev-C++ Coding Problems:** Problem statement and starter C++ template code.
-- **Custom Marks Per Question:**
-  - Instructors set custom marks for every single question (e.g. 5, 10, 15, 20 points).
-  - The system automatically tallies total exam points (e.g., `50 Marks Total`).
-  - The student's examination paper dynamically renders all teacher-created questions with their designated marks.
-- **Edit & Delete Support:**
-  - Instructors can edit existing questions or remove questions with one click.
+---
 
-### 3. Single-Session Lock & Personal Email OTP Authentication
-- **Strict Single Active Login Per Student ID:** If a student is currently logged in on one computer/tab with their Student ID (e.g., `FA22-BCS-001`), any attempt to log in using the same ID from another machine or tab is **strictly blocked** with an immediate error:
-  > `⛔ ACCESS DENIED: Student ID [FA22-BCS-001] is ALREADY LOGGED IN on another workstation. Concurrent logins are prohibited!`
-- **Personal Email One-Time Password (OTP):** A secure 6-digit OTP code is generated and dispatched to the student's personal email address with a 5-minute expiration countdown. Includes a live interactive **Mailbox Simulator Modal** for instant demo and offline evaluation.
-- **Placeholder Formatting:** Form fields utilize clean guidance placeholders (e.g., Student Full Name: `placeholder="e.g. Abdul Rehman"`).
+### 2. Subject-Wise Academic Dossier & Evaluations (Student Portal)
+- **Pre-Exam Gate Subject Summary:**
+  - Before entering an exam access key, students view dynamic summary cards displaying their enrolled subjects and the total number of quizzes and labs conducted vs completed.
+- **My Exam Records & Evaluations Dashboard:**
+  - **5 Top Academic Metrics:** Total Assessments Completed, Quizzes & Exams, Practical Lab Evaluations, Cumulative Score %, and Proctoring Integrity Score.
+  - **Subject Dossier Cards Grid:** Visual cards for each registered course subject detailing:
+    - Quizzes Taken vs Total Quizzes Conducted
+    - Practical Labs Completed vs Total Labs Conducted
+    - Total Marks Obtained / Maximum Weightage
+    - Percentage and Letter Grades (`A+`, `A`, `B+`, `B`, etc.)
+    - Interactive "Filter Records" chip.
+  - **Multi-Faceted Assessment Log:**
+    - Filter records by interactive subject chips and assessment types (`All Types`, `📝 Quizzes`, `💻 Lab Evaluations`).
+    - Live search by assessment title, course code, or teacher name.
+    - Detailed evaluation modal to inspect submitted answers or compiled Dev-C++ source code alongside instructor remarks and forensic integrity audits.
 
-### 4. Fullscreen Lockdown & Anti-Cheat System
-- **Forced Fullscreen Mode:** Upon verifying OTP, the student immediately enters full-screen exam mode. Exiting fullscreen (via `Esc`, `F11`, etc.) triggers an instant full-screen alert overlay with security alarms and logs a violation to the instructor dashboard.
-- **Window Minimize & Tab Switch Detection:** Utilizing `visibilitychange` and `window.blur` listeners, leaving or minimizing the exam window is immediately detected, counted, and recorded.
-- **Window Close Prevention:** `beforeunload` interceptors prevent accidental closing or browser refreshes.
-- **Zero Chatbots / Zero External Help:** The environment contains **strictly no external AI chatbots, no external search engines, and no helping material**. The student works only with the examination questions and the built-in Dev-C++ workspace.
-- **Shortcut & Context Restrictions:** Right-click context menu, developer inspection tools (`F12`, `Ctrl+Shift+I`, `Ctrl+U`), and text selection on questions are disabled.
+---
 
-### 5. Integrated Dev-C++ 5.11 Workspace Toolbar
-- A dedicated **Dev-C++ 5.11 IDE panel** docked directly alongside the exam questions:
-  - **Toolbar Buttons:** New File, Save, Compile (`F9`), Run (`F10`), Compile & Run (`F11`), and Rebuild All (`F12`).
-  - **C++ Code Editor:** Features line numbers gutter, syntax coloring for preprocessors (`#include <iostream>`, `using namespace std;`), variables, conditionals, loops, functions, and standard I/O (`cin`, `cout`, `endl`).
-  - **Interactive Execution Terminal:** An interactive Windows CMD-style terminal supporting runtime simulation, standard output, and interactive user input (`cin`).
-  - **📥 Insert Code into Answer:** Allows the student to transfer tested C++ source code directly into the exam question's answer box with a single click.
+### 3. Personal Email OTP Authentication & Single-Workstation Lock
+- **Live Google SMTP Dispatch:**
+  - Integrated with Gmail SMTP (`smtp.gmail.com:587`).
+  - Verification OTP is dispatched strictly to the **student's personal email address** entered at login time.
+  - Includes full support for Google 2-Step Verification and 16-character Google App Passwords.
+- **Cryptographic Security & Anti-Spam Protections:**
+  - 6-digit cryptographically random OTP generation.
+  - 5-minute expiration countdown with visual UI timer.
+  - 60-second cooldown rate limiting per email to prevent spam.
+  - 5-attempt brute-force lockout: Code is instantly invalidated upon 5 incorrect attempts.
+- **Strict Single Active Session Per Student ID:**
+  - Prevents concurrent logins from multiple computers or tabs. If a student is active on one workstation, any second attempt is rejected immediately:
+    > `⚠️ Access Denied: Student ID [FA22-BCS-005] is ALREADY LOGGED IN on another workstation. Concurrent logins are prohibited!`
+  - Includes a 5-minute grace engine for accidental connection drops with automated heartbeat tracking.
 
-### 6. Continuous Auto-Save & Auto-Submit on Timer Expiry (No Grace Period)
-- **Continuous Auto-Save Engine:**
-  - Every keystroke, theory answer change, MCQ selection, and Dev-C++ code edit is continuously auto-saved to local state and synchronized with the backend.
-  - An interactive auto-save status pill displays real-time timestamps (e.g., `💾 Auto-Saved (15:42:10)`).
+---
+
+### 4. Integrated Dev-C++ 5.11 Workspace Toolbar
+- **Docked IDE Alongside Questions:**
+  - Dedicated Dev-C++ 5.11 IDE panel allowing students to write, build, test, and debug code directly within the exam environment.
+  - **Toolbar Shortcuts:** New File, Save, Compile (`F9`), Run (`F10`), Compile & Run (`F11`), and Rebuild All (`F12`).
+  - **Interactive Terminal:** Windows CMD-style console terminal handling standard output and interactive keyboard inputs (`cin`).
+  - **Insert Code into Answer:** One-click button transferring verified C++ code directly into the question paper's answer box.
+  - Submissions archived to both `db.lab_submissions` and `db.submissions`.
+
+---
+
+### 5. Fullscreen Lockdown & Real-Time Anti-Cheat Proctoring
+- **Strict Browser Lockdown:**
+  - Automatic full-screen enforcement on exam start.
+  - Exiting fullscreen or pressing `Esc`/`F11` triggers an immediate security alert overlay and records a violation.
+  - Window blur, Alt-Tab, and tab switching detected instantly via `visibilitychange` and `window.blur` listeners.
+  - Text selection, right-click context menu, and browser developer tools (`F12`, `Ctrl+Shift+I`, `Ctrl+U`) strictly disabled.
+  - `beforeunload` interceptors prevent accidental browser closure or reloads.
+- **Automated Forensic Violation Screenshots:**
+  - High-resolution visual screenshot captured at the exact millisecond of every detected security violation.
+  - Watermarked with incident type (`WINDOW_BLUR`, `TAB_SWITCH`, `FULLSCREEN_EXIT`), student credentials, timestamp, and SHA-256 evidence hash.
+  - Live proctoring evidence gallery available to instructors in the Teacher Portal.
+
+---
+
+### 6. Continuous Auto-Save & Zero-Grace Hard Cutoff
+- **Real-Time Auto-Save:**
+  - Every keystroke, MCQ selection, theory response, and Dev-C++ code edit is continuously synchronized with the server.
 - **Instant Auto-Submit at 00:00:**
-  - No grace period: As per updated examination policy, the moment the countdown timer reaches `00:00`, the system automatically finalizes and auto-submits all completed answers and Dev-C++ source code.
-  - Question inputs and Dev-C++ editor are immediately locked to prevent any late alterations.
-  - Submissions are permanently recorded with status `AUTO_SUBMITTED` (`Auto-Submitted (Timer Concluded)`).
-- **Strict Post-Expiry Rejection:** Any manual submission attempts made after the official duration has expired are strictly rejected by the server (`EXAM_TIME_EXPIRED`).
-
-### 7. Automatic Visual Screenshot Capture on Security Violations
-- **Real-Time Visual Snapshot Engine:**
-  - Whenever a student triggers a security violation (window blur / alt-tab, tab switch, exiting fullscreen, devtools attempt), the platform captures an authentic, high-resolution visual screenshot of the student's exam screen at that exact instant.
-  - Screenshots are digitally stamped with a forensic proctor watermark:
-    - Incident Type (e.g., `[WINDOW_BLUR]`, `[TAB_SWITCH]`, `[FULLSCREEN_EXIT]`)
-    - Exact Millisecond Timestamp
-    - Student ID & Name
-    - Active Question & Dev-C++ Editor Code State
-    - Tamper-proof digital evidence hash (`SHA256`)
-- **Student View:**
-  - When an incident occurs, an immediate alert modal (`#violationAlertModal`) displays the captured screenshot to the student, warning them that the snapshot has been archived to the instructor surveillance portal.
-  - Students can review their full incident dossier anytime via the `📷 View Captured Evidence` button in the exam toolbar.
-- **Teacher Surveillance Evidence Gallery:**
-  - Instructors can view all captured screenshots in real time:
-    - In **Live Workstation Surveillance**, an interactive `📷 Evidence (X Shots)` button opens the **Proctoring Evidence Gallery** modal.
-    - In **Submissions & Grading**, each student's submission record displays their captured screenshots side-by-side with their answers and Dev-C++ code for evaluation.
-    - Full-resolution zoom and one-click "Download Screenshot" support.
-
-### 8. Student Examination History & Session-Wise Transcripts
-- **Past Records Lookup:**
-  - Students can review all their historical examination sessions by clicking **"📜 My Exam Records"** in the top navigation or on the examination portal.
-  - Displays session-wise records: Date & Time, Course Code, Exam Title, Exam Category (Quiz, Midterm, Lab Exam, etc.), Class/Section, Submission Status (On-Time / Auto-Submitted), Proctoring Violations count, and Score.
-  - One-click access to **"📥 Official PDF Report"** for any completed exam session.
-
-### 9. Official PDF Examination Report (Named with Registration Number)
-- **Official Academic Transcript & Forensic Integrity Dossier:**
-  - Automatically generates a publication-ready examination report formatted with official university header, crest, reference barcode, and timestamp.
-  - **Strict Filename Standard:** Exported reports are strictly named after the student's registration number (e.g. `Nigraan_Report_FA22-BCS-001.pdf`).
-  - **Embedded Evidence & Academic Content:**
-    - Student particulars: Name, Registration Number, Email, Class/Section, Course Code, Assigned Examiner, Allocated Duration vs Elapsed Time.
-    - Performance KPI cards: Submission Status (On-Time / Auto-Submitted), Marks Awarded vs Total Exam Weightage, and Proctor Integrity Status.
-    - Complete Question-by-Question breakdown: Question statement, student's chosen answer (MCQ / Theory / Coding), correctness status, and points awarded.
-    - Full Dev-C++ 5.11 source code submission.
-    - Anti-cheat surveillance dossier: Embedded visual screenshots of every detected security breach with exact timestamps and incident classification.
-  - Supports one-click **"🖨️ Print / Save as PDF"** (with custom `@media print` styling) and **"📥 Download Report"** (standalone offline document).
-
-### 10. Teacher Self-Registration & Account Check Flow
-- **Unregistered Faculty Detection:**
-  - If an instructor enters unregistered credentials, the system informs them: *"Instructor account not found. Please register first"* and automatically redirects them to the registration tab.
-- **Faculty Registration Form:**
-  - Fields: Full Name & Academic Title, Official University Email, Department / Faculty, Desired Username, and Account Password.
-  - Persists credentials securely to `nigraan_database.json` and client storage, simulates account confirmation email dispatch, and enables instant login.
-
-### 11. Exam Categories, Class Sections & Strict Duration Enforcement
-- **Comprehensive Exam Categories:**
-  - In Exam Builder, instructors select from 5 official categories:
-    1. `Quiz`
-    2. `Lab Exam / Practical`
-    3. `Midterm Exam`
-    4. `Final Term Exam`
-    5. `Class Evaluation / Assessment`
-  - Supports custom `Class / Section` tagging (e.g., `BSCS-4A`, `SE-3B`).
-- **Duration Boundary Validation (20m to 120m):**
-  - Exam duration is strictly validated between **20 minutes and 2 hours (120 minutes)**.
-  - Negative values or out-of-range durations are strictly rejected by both UI validation and server API.
-- **Negative Countdown Timer Prevention:**
-  - The live exam countdown timer is strictly clamped using non-negative math (`Math.max(0, ...)`), ensuring the clock **never displays negative numbers** under any condition.
-
-### 12. Modern Dual Theme: Light Mode & Dark Mode System
-- **Theme Switcher:**
-  - Top navigation includes a persistent `☀️ Light Mode` / `🌙 Dark Mode` toggle button, saved in `localStorage`.
-- **Crisp Text & Dropdown Contrast Fix:**
-  - Form inputs, `<select>` dropdowns, and `<option>` elements have explicit foreground and background colors in both light and dark themes to prevent white-on-white or low-contrast text in all browsers.
-
-### 13. Full MERN Stack Architecture (MongoDB, Express, React/Responsive Web, Node.js)
-- **MongoDB + Mongoose Database Integration:**
-  - Production-ready schema models for Teachers, Students, Quizzes, Submissions, ActiveSessions, Labs, LabSubmissions, Subjects, Notifications, Enrollments, and SentEmails.
-  - Automatic JSON-to-MongoDB migration tool (`npm run db:migrate:mongo`).
-- **Express 5 REST API:**
-  - Modular routers under `server/routes/` for Auth, Student, Teacher, Quiz, Submission, Session, System, Lab, and Subject.
-- **Portals & Single Page Web Architecture:**
-  - Real-time Teacher & Student examination environments served via Express at `http://localhost:3000`.
+  - No grace period: The moment the timer concludes, the exam is automatically finalized and submitted (`AUTO_SUBMITTED`).
+  - Inputs and IDE are locked to prevent tampering.
+  - Manual submission attempts after duration expiry are strictly rejected (`EXAM_TIME_EXPIRED`).
 
 ---
 
-## 🚀 How to Run the Application
+### 7. Official PDF Examination Report
+- **University-Standard Forensic Transcript:**
+  - Formatted with official university header, reference barcode, and timestamp.
+  - Strictly named after the student's registration number (e.g. `Nigraan_Report_FA22-BCS-005.pdf`).
+  - Includes student details, marks breakdown, question-by-question analysis, complete Dev-C++ source code, and embedded proctoring screenshots with timestamps.
+  - Print-ready with specialized `@media print` styling and one-click PDF download.
 
-### Option 1: Modern MERN Stack Server (Recommended)
-1. Ensure MongoDB service is running (or set `MONGO_URI` in `.env`).
-2. Run data migration (if importing from existing JSON):
-   ```bash
-   npm run db:migrate:mongo
-   ```
-3. Start the MERN server:
-   ```bash
-   npm start
-   ```
-4. Access the portals:
-   - **Student Portal:** `http://localhost:3000/student_portal.html`
-   - **Teacher Portal:** `http://localhost:3000/teacher_portal.html`
-   - **Main Exam Portal:** `http://localhost:3000/`
-   - **Health & DB Status:** `http://localhost:3000/api/health`
+---
 
-### Option 2: Legacy File-DB Server
+### 8. Full MERN Stack Architecture
+- **Backend:** Node.js & Express 5 REST API with modular routers (`/server/routes/`).
+- **Database:** Dual-engine persistence supporting MongoDB (Mongoose models) and fallback atomic JSON database (`nigraan_database.json`).
+- **Frontend:** Responsive, ultra-clean English user interfaces for Student Portal, Teacher Portal, and Main Examination Portal.
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend Runtime** | Node.js (v18+), Express 5 |
+| **Database** | MongoDB / Mongoose, Local JSON Engine |
+| **Email Service** | Nodemailer (Gmail SMTP with App Password) |
+| **Security & Auth** | Node Crypto (OTP), Single Session Lock, Forensic Watermarking |
+| **IDE & Compiler** | Dev-C++ 5.11 Emulated Environment / MinGW GCC Runner |
+| **Frontend** | Vanilla JavaScript (ES6+), HTML5, CSS3 Variables, html2pdf.js |
+| **Testing** | Native Node.js Test Harnesses (Urdu Check, Hierarchy, OTP, Core Suite) |
+
+---
+
+## 🚀 Getting Started
+
+### 1. Prerequisites
+- [Node.js](https://nodejs.org/) (v18.0.0 or higher)
+- [MongoDB](https://www.mongodb.com/) (Optional: JSON engine works out-of-the-box)
+- Gmail account for outgoing email OTPs
+
+### 2. Installation
 ```bash
-npm run start:legacy
+# Clone the repository
+git clone https://github.com/abdulrehmanhamid107-sketch/Exam-Portal.git
+cd Exam-Portal
+
+# Install dependencies
+npm install
+```
+
+### 3. Environment Configuration
+Create a `.env` file in the root directory (refer to `.env.example`):
+```env
+PORT=3000
+NODE_ENV=development
+
+# MongoDB Connection URI
+MONGO_URI=mongodb://localhost:27017/nigraan
+
+# Gmail SMTP Configuration
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_email@gmail.com
+SMTP_PASS=your_16_char_google_app_password
+SMTP_FROM="Nigraan Examination Portal <your_email@gmail.com>"
+SMTP_REPLY_TO="your_email@gmail.com"
+
+# OTP Security Parameters
+OTP_SECRET=your_random_cryptographic_secret
+OTP_EXPIRY_MINUTES=5
+OTP_RESEND_COOLDOWN_SECONDS=60
+OTP_MAX_VERIFY_ATTEMPTS=5
+```
+
+> [!NOTE]
+> **Gmail App Password Setup:**
+> 1. Go to [Google Account Security](https://myaccount.google.com/security) and turn **ON** 2-Step Verification.
+> 2. Search for **App passwords** in the top search bar.
+> 3. Generate a 16-character App Password (e.g., `xxxx xxxx xxxx xxxx`) and paste it as `SMTP_PASS` in your `.env`.
+
+### 4. Running the Server
+```bash
+# Start the Nigraan server
+npm start
+
+# Or run in development mode with nodemon
+npm run dev
+```
+
+The portal will be live at:
+- **Student Portal:** `http://localhost:3000/student_portal.html`
+- **Teacher Portal:** `http://localhost:3000/teacher_portal.html`
+- **Main Portal:** `http://localhost:3000/`
+- **Health Check:** `http://localhost:3000/api/health`
+
+---
+
+## 🧪 Automated Test Verification
+
+Nigraan includes a comprehensive suite of automated verification scripts:
+
+```bash
+# 1. Full Examination & Proctoring Security Test Suite (22 Scenarios)
+node test_suite.js
+
+# 2. Email OTP, Rate Limiting & Lockout Tests (12 Scenarios)
+node test_email_otp.js
+
+# 3. Class/Subject Hierarchy & Submissions Filter Tests (48 Scenarios)
+node test_exam_hierarchy_and_submissions.js
+
+# 4. Strict English UI Compliance Check (0 Urdu characters in frontend code)
+node test_urdu.js
+
+# 5. Academic Question Bank & Topics Count Tests
+node test_academic_topics_counts.js
+```
+
+### Test Suite Status Summary:
+- ✅ **`test_suite.js`:** 22 / 22 Passed (100%)
+- ✅ **`test_email_otp.js`:** 12 / 12 Passed (100%)
+- ✅ **`test_exam_hierarchy_and_submissions.js`:** 48 / 48 Passed (100%)
+- ✅ **`test_urdu.js`:** 0 Urdu characters across HTML/CSS/JS (100% Passed)
+- ✅ **Health Check (`/api/health`):** Status Online
+
+---
+
+## 📁 Project Directory Structure
+
+```
+├── server.js                      # Express server, REST endpoints, and OTP dispatch
+├── index.html                     # Main portal landing page
+├── index.css / index.js           # Main landing styles and interactive scripts
+├── student_portal.html            # Student exam gate, live test environment, & records
+├── student_portal.css             # Student portal styling & responsive layouts
+├── teacher_portal.html            # Faculty surveillance, exam builder, & submissions
+├── teacher_portal.css             # Teacher portal styling & responsive layouts
+├── server/
+│   ├── config/db.js               # MongoDB connection setup
+│   ├── models/                    # Mongoose schemas (Quiz, Student, Teacher, etc.)
+│   ├── routes/                    # Modular Express REST API route handlers
+│   └── services/                  # Email service, MAC service, storage service
+├── test_suite.js                  # Core 22-test automated harness
+├── test_email_otp.js              # 12-test OTP security and SMTP harness
+├── test_exam_hierarchy_and_submissions.js # 48-test hierarchy and roster harness
+├── test_urdu.js                   # Pure English UI compliance check
+├── nigraan_database.json          # Atomic JSON database persistence
+└── .env.example                   # Environment configuration template
 ```
 
 ---
 
-## 🧪 Automated Test Suite Verification
+## 🔒 Security & Academic Integrity Statement
 
-Run the comprehensive test suites to verify all functional and security criteria:
-```bash
-# Full Examination & Proctoring Test Suite (22 / 22 Tests Passed)
-npm test
+Nigraan enforces strict academic honesty policies through automated technological controls. It is built to ensure fair, transparent, and authentic evaluations without requiring invasive third-party kernel drivers or proprietary software installations.
 
-# Email OTP & Security Test Suite (12 / 12 Tests Passed)
-npm run test:otp
-```
+---
 
-### Verified Test Suite Status:
-- `test_suite.js` (22 Scenarios): **100% Passed (22/22)**
-- `test_email_otp.js` (12 Scenarios): **100% Passed (12/12)**
-- MongoDB Database Connectivity: **Online & Verified**
-- Outgoing SMTP Email Dispatch: **Connected & Verified**
-
-
+## 📄 License
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
