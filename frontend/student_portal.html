@@ -6179,6 +6179,12 @@ int main() {
 
         if (data.success && data.quiz) {
           currentQuiz = data.quiz;
+          if (data.quiz.draft_answers && typeof data.quiz.draft_answers === 'object') {
+            studentAnswers = { ...studentAnswers, ...data.quiz.draft_answers };
+          }
+          if (data.quiz.draft_dev_cpp && document.getElementById('devCppEditor')) {
+            document.getElementById('devCppEditor').value = data.quiz.draft_dev_cpp;
+          }
           examDurationSeconds = (currentQuiz.effective_duration_seconds !== undefined)
             ? currentQuiz.effective_duration_seconds
             : ((currentQuiz.duration_minutes || 30) * 60);
@@ -10495,9 +10501,20 @@ ${doc.innerHTML}
       triggerAutoSaveFeedback();
     }
 
+    let autoSaveDebounceTimer = null;
     function triggerAutoSaveFeedback() {
       const el = document.getElementById('autoSaveIndicator');
-      if (el) el.innerText = `💾 Auto-Saved (${new Date().toLocaleTimeString()})`;
+      if (el) el.innerText = '💾 Auto-Saving...';
+
+      if (autoSaveDebounceTimer) clearTimeout(autoSaveDebounceTimer);
+      autoSaveDebounceTimer = setTimeout(() => {
+        if (typeof sendHeartbeatAndSave === 'function') {
+          sendHeartbeatAndSave().then(() => {
+            const elDone = document.getElementById('autoSaveIndicator');
+            if (elDone) elDone.innerText = `💾 Auto-Saved (${new Date().toLocaleTimeString()})`;
+          }).catch(() => {});
+        }
+      }, 600);
     }
 
     // -------------------------------------------------------------------------
@@ -10616,13 +10633,16 @@ ${doc.innerHTML}
     async function sendHeartbeatAndSave(violationIncident = null) {
       if (!studentSession) return;
       try {
+        const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "";
         const payload = {
           student_id: studentSession.student_id,
           session_token: studentSession.session_token,
           elapsed_seconds: elapsedSeconds,
           violations_count: studentViolationLogs.length,
           answers: studentAnswers,
-          dev_cpp_code: document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "",
+          draft_answers: studentAnswers,
+          dev_cpp_code: devCppVal,
+          draft_dev_cpp: devCppVal,
           is_frozen: isTimerFrozen,
           freeze_reason: freezeReason,
         };

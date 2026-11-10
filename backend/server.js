@@ -243,13 +243,151 @@ function readDB() {
   }
 }
 
+// Synchronize all database changes simultaneously across root and backend directories
+const DB_SYNC_TARGETS = [
+  DB_FILE,
+  path.join(__dirname, 'nigraan_database.json'),
+  path.join(__dirname, 'backend', 'nigraan_database.json'),
+  path.join(__dirname, '..', 'backend', 'nigraan_database.json'),
+  path.join(process.cwd(), 'nigraan_database.json'),
+  path.join(process.cwd(), 'backend', 'nigraan_database.json')
+];
+
+let isMongoConnecting = false;
+
+async function getMongoDb() {
+  try {
+    const mongoose = require('mongoose');
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      return mongoose.connection.db;
+    }
+    if (isMongoConnecting) return null;
+    isMongoConnecting = true;
+    const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/nigraan';
+    if (mongoose.connection.readyState === 0) {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000 });
+      console.log('🍃 MongoDB live synchronized for backend auto-storage');
+    }
+    isMongoConnecting = false;
+    return mongoose.connection.db;
+  } catch (err) {
+    isMongoConnecting = false;
+    return null;
+  }
+}
+
+let isSyncingMongo = false;
+let pendingMongoSync = false;
+
+async function autoStoreToMongoDB(data) {
+  if (!data) return;
+  if (isSyncingMongo) {
+    pendingMongoSync = true;
+    return;
+  }
+  isSyncingMongo = true;
+  pendingMongoSync = false;
+  try {
+    const db = await getMongoDb();
+    if (!db) {
+      isSyncingMongo = false;
+      return;
+    }
+
+    // 1. Quizzes
+    if (Array.isArray(data.quizzes) && data.quizzes.length > 0) {
+      const ops = data.quizzes.map(q => ({
+        updateOne: { filter: { id: q.id }, update: { $set: q }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('quizzes').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 2. Submissions
+    if (Array.isArray(data.submissions) && data.submissions.length > 0) {
+      const ops = data.submissions.map(s => ({
+        updateOne: { filter: { id: s.id }, update: { $set: s }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 3. Students
+    if (Array.isArray(data.students) && data.students.length > 0) {
+      const ops = data.students.map(s => ({
+        updateOne: { filter: { student_id: s.student_id || s.id }, update: { $set: s }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('students').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 4. Teachers
+    if (Array.isArray(data.teachers) && data.teachers.length > 0) {
+      const ops = data.teachers.map(t => ({
+        updateOne: { filter: { username: (t.username || '').toLowerCase() }, update: { $set: t }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('teachers').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 5. Labs
+    if (Array.isArray(data.labs) && data.labs.length > 0) {
+      const ops = data.labs.map(l => ({
+        updateOne: { filter: { id: l.id }, update: { $set: l }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('labs').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 6. Lab Submissions
+    if (Array.isArray(data.lab_submissions) && data.lab_submissions.length > 0) {
+      const ops = data.lab_submissions.map(ls => ({
+        updateOne: { filter: { id: ls.id }, update: { $set: ls }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('lab_submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 7. Lab Subjects
+    if (Array.isArray(data.lab_subjects) && data.lab_subjects.length > 0) {
+      const ops = data.lab_subjects.map(sub => ({
+        updateOne: { filter: { id: sub.id }, update: { $set: sub }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('lab_subjects').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 8. Question Bank
+    if (Array.isArray(data.question_bank) && data.question_bank.length > 0) {
+      const ops = data.question_bank.map(qb => ({
+        updateOne: { filter: { id: qb.id }, update: { $set: qb }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+  } catch (err) {
+    // Non-fatal background sync
+  } finally {
+    isSyncingMongo = false;
+    if (pendingMongoSync) {
+      autoStoreToMongoDB(readDB()).catch(() => {});
+    }
+  }
+}
+
 function writeDB(data) {
   try {
-    const dir = path.dirname(DB_FILE);
-    if (!fs.existsSync(dir)) {
-      try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    const serialized = JSON.stringify(data, null, 2);
+    const written = new Set();
+
+    for (const target of DB_SYNC_TARGETS) {
+      if (!target) continue;
+      const resolved = path.resolve(target);
+      if (written.has(resolved)) continue;
+      try {
+        const dir = path.dirname(resolved);
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.writeFileSync(resolved, serialized, 'utf8');
+        written.add(resolved);
+      } catch (e) {}
     }
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+
+    // Real-time automatic background synchronization to MongoDB
+    autoStoreToMongoDB(data).catch(() => {});
 
     // Automatic real-time auto-store to PostgreSQL backend
     if (pgDb && typeof pgDb.syncLatest === 'function') {
@@ -753,11 +891,15 @@ async function requestListener(req, res) {
         const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
 
         // If student is logged in, bind active session to this unlocked quiz
+        let savedDraftAnswers = null;
+        let savedDraftDevCpp = null;
         if (student_id) {
           const normStudentId = String(student_id).trim().toUpperCase();
           if (db.active_sessions && db.active_sessions[normStudentId]) {
             db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
             db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+            savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
+            savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
             writeDB(db);
           }
         }
@@ -769,6 +911,8 @@ async function requestListener(req, res) {
             ...matchedQuiz,
             effective_duration_seconds: effectiveSeconds,
             effective_duration_minutes: effectiveDurationMinutes,
+            draft_answers: savedDraftAnswers,
+            draft_dev_cpp: savedDraftDevCpp,
             scheduled_window: {
               exam_date: examDateStr,
               start_time: matchedQuiz.start_time,
@@ -785,11 +929,15 @@ async function requestListener(req, res) {
       }
 
       // If student is logged in, bind active session to this unlocked quiz
+      let savedDraftAnswers = null;
+      let savedDraftDevCpp = null;
       if (student_id) {
         const normStudentId = String(student_id).trim().toUpperCase();
         if (db.active_sessions && db.active_sessions[normStudentId]) {
           db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
           db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+          savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
+          savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
           writeDB(db);
         }
       }
@@ -799,6 +947,8 @@ async function requestListener(req, res) {
         message: `Examination "${matchedQuiz.title}" successfully verified and unlocked!`,
         quiz: {
           ...matchedQuiz,
+          draft_answers: savedDraftAnswers,
+          draft_dev_cpp: savedDraftDevCpp,
           total_marks: totalMarks,
           total_questions: (matchedQuiz.questions || []).length
         }
@@ -2578,7 +2728,14 @@ async function requestListener(req, res) {
   // 6. Session Heartbeat, Draft Auto-Save & Anti-Cheat Violation Reporting with Screenshots
   if (req.method === 'POST' && pathname === '/api/session/heartbeat') {
     try {
-      const { student_id, session_token, violation_type, violation_description, screenshot, draft_answers, draft_dev_cpp } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const student_id = body.student_id;
+      const session_token = body.session_token;
+      const violation_type = body.violation_type;
+      const violation_description = body.violation_description;
+      const screenshot = body.screenshot;
+      const draft_answers = body.draft_answers || body.answers;
+      const draft_dev_cpp = body.draft_dev_cpp !== undefined ? body.draft_dev_cpp : body.dev_cpp_code;
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
 
