@@ -10,8 +10,13 @@ const crypto = require('crypto');
 
 // Built-in zero-dependency .env environment variable loader
 function loadEnv() {
-  const envPath = path.join(__dirname, '.env');
-  if (fs.existsSync(envPath)) {
+  const envCandidates = [
+    path.join(__dirname, '.env'),
+    path.join(__dirname, '..', '.env'),
+    path.join(process.cwd(), '.env')
+  ];
+  const envPath = envCandidates.find(p => fs.existsSync(p));
+  if (envPath) {
     try {
       const content = fs.readFileSync(envPath, 'utf8');
       const lines = content.split(/\r?\n/);
@@ -243,14 +248,11 @@ function readDB() {
   }
 }
 
-// Synchronize all database changes simultaneously across root and backend directories
+// Synchronize database changes across authoritative backend and root locations
 const DB_SYNC_TARGETS = [
   DB_FILE,
-  path.join(__dirname, 'nigraan_database.json'),
-  path.join(__dirname, 'backend', 'nigraan_database.json'),
-  path.join(__dirname, '..', 'backend', 'nigraan_database.json'),
-  path.join(process.cwd(), 'nigraan_database.json'),
-  path.join(process.cwd(), 'backend', 'nigraan_database.json')
+  path.join(process.cwd(), 'backend', 'nigraan_database.json'),
+  path.join(process.cwd(), 'nigraan_database.json')
 ];
 
 let isMongoConnecting = false;
@@ -1342,7 +1344,17 @@ async function requestListener(req, res) {
       if (profilePic !== undefined) {
         if (typeof profilePic === 'string' && profilePic.startsWith('data:image/')) {
           try {
-            const { saveProfilePicture } = require('./server/services/storageService');
+            let storageService = null;
+            try {
+              storageService = require('./backend/services/storageService');
+            } catch (e1) {
+              try {
+                storageService = require('./services/storageService');
+              } catch (e2) {
+                storageService = require('./server/services/storageService');
+              }
+            }
+            const saveProfilePicture = storageService ? storageService.saveProfilePicture : null;
             const saved = await saveProfilePicture({
               userType: 'teacher',
               userId: teacher.username || teacher.id || 'teacher',
@@ -4777,23 +4789,23 @@ async function requestListener(req, res) {
     targetFile = 'student_portal.html';
   }
 
-  let filePath = path.join(__dirname, targetFile);
+  const candidateFilePaths = [
+    path.join(__dirname, 'frontend', targetFile),
+    path.join(__dirname, '..', 'frontend', targetFile),
+    path.join(process.cwd(), 'frontend', targetFile),
+    path.join(__dirname, targetFile),
+    path.join(process.cwd(), targetFile)
+  ];
 
-  if (!fs.existsSync(filePath)) {
-    const publicPath = path.join(__dirname, 'public', targetFile);
-    if (fs.existsSync(publicPath)) {
-      filePath = publicPath;
-    } else {
-      const studentPortalPath = path.join(__dirname, 'student_portal.html');
-      const publicStudentPortal = path.join(__dirname, 'public', 'student_portal.html');
-      if (fs.existsSync(studentPortalPath)) {
-        filePath = studentPortalPath;
-      } else if (fs.existsSync(publicStudentPortal)) {
-        filePath = publicStudentPortal;
-      } else {
-        filePath = path.join(__dirname, 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html');
-      }
-    }
+  let filePath = candidateFilePaths.find(p => fs.existsSync(p));
+  if (!filePath) {
+    const fallbackCandidates = [
+      path.join(__dirname, 'frontend', 'student_portal.html'),
+      path.join(__dirname, '..', 'frontend', 'student_portal.html'),
+      path.join(process.cwd(), 'frontend', 'student_portal.html'),
+      path.join(__dirname, 'student_portal.html')
+    ];
+    filePath = fallbackCandidates.find(p => fs.existsSync(p)) || candidateFilePaths[0];
   }
 
   const ext = path.extname(filePath).toLowerCase();

@@ -6,22 +6,22 @@ require('dotenv').config();
 const express = require('express');
 const cors    = require('cors');
 const path    = require('path');
-const { connectDB } = require('./server/config/db');
-const { initSmtp }  = require('./server/services/emailService');
+const { connectDB } = require('./config/db');
+const { initSmtp }  = require('./services/emailService');
 
 // ── Route Imports ─────────────────────────────────────────────────────────────
-const healthRoutes     = require('./server/routes/health');
-const authRoutes       = require('./server/routes/auth');
-const teacherRoutes    = require('./server/routes/teacher');
-const studentRoutes    = require('./server/routes/student');
-const quizRoutes       = require('./server/routes/quiz');
-const submissionRoutes = require('./server/routes/submission');
-const sessionRoutes    = require('./server/routes/session');
-const systemRoutes     = require('./server/routes/system');
-const labRoutes        = require('./server/routes/lab');
-const subjectRoutes    = require('./server/routes/subject');
-const questionBankRoutes = require('./server/routes/questionBank');
-const uploadRoutes       = require('./server/routes/upload');
+const healthRoutes     = require('./routes/health');
+const authRoutes       = require('./routes/auth');
+const teacherRoutes    = require('./routes/teacher');
+const studentRoutes    = require('./routes/student');
+const quizRoutes       = require('./routes/quiz');
+const submissionRoutes = require('./routes/submission');
+const sessionRoutes    = require('./routes/session');
+const systemRoutes     = require('./routes/system');
+const labRoutes        = require('./routes/lab');
+const subjectRoutes    = require('./routes/subject');
+const questionBankRoutes = require('./routes/questionBank');
+const uploadRoutes       = require('./routes/upload');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;

@@ -190,19 +190,23 @@ Nigraan includes a comprehensive suite of automated verification scripts:
 
 ```bash
 # 1. Full Examination & Proctoring Security Test Suite (22 Scenarios)
-node test_suite.js
+npm test
+# Or: node tests/test_suite.js
 
 # 2. Email OTP, Rate Limiting & Lockout Tests (12 Scenarios)
-node test_email_otp.js
+npm run test:otp
+# Or: node tests/test_email_otp.js
 
 # 3. Class/Subject Hierarchy & Submissions Filter Tests (48 Scenarios)
-node test_exam_hierarchy_and_submissions.js
+npm run test:exams
+# Or: node tests/test_exam_hierarchy_and_submissions.js
 
 # 4. Strict English UI Compliance Check (0 Urdu characters in frontend code)
-node test_urdu.js
+npm run test:urdu
+# Or: node tests/test_urdu.js
 
-# 5. Academic Question Bank & Topics Count Tests
-node test_academic_topics_counts.js
+# 5. Run All Core Tests Combined
+npm run test:all
 ```
 
 ### Test Suite Status Summary:
@@ -214,27 +218,52 @@ node test_academic_topics_counts.js
 
 ---
 
-## 📁 Project Directory Structure
+## 📁 Clean Monorepo Project Structure
 
-```
-├── server.js                      # Express server, REST endpoints, and OTP dispatch
-├── index.html                     # Main portal landing page
-├── index.css / index.js           # Main landing styles and interactive scripts
-├── student_portal.html            # Student exam gate, live test environment, & records
-├── student_portal.css             # Student portal styling & responsive layouts
-├── teacher_portal.html            # Faculty surveillance, exam builder, & submissions
-├── teacher_portal.css             # Teacher portal styling & responsive layouts
-├── server/
-│   ├── config/db.js               # MongoDB connection setup
-│   ├── models/                    # Mongoose schemas (Quiz, Student, Teacher, etc.)
-│   ├── routes/                    # Modular Express REST API route handlers
-│   └── services/                  # Email service, MAC service, storage service
-├── test_suite.js                  # Core 22-test automated harness
-├── test_email_otp.js              # 12-test OTP security and SMTP harness
-├── test_exam_hierarchy_and_submissions.js # 48-test hierarchy and roster harness
-├── test_urdu.js                   # Pure English UI compliance check
-├── nigraan_database.json          # Atomic JSON database persistence
-└── .env.example                   # Environment configuration template
+```text
+Exam-Portal/
+├── frontend/                      # Client-Side UI & Portals
+│   ├── index.html                 # Unified Portal Gate & Landing Page
+│   ├── index.css                  # Theme & Global Layout Styles
+│   ├── student_portal.html        # Candidate Exam Gate, Dev-C++ Workspace & Dossier
+│   ├── student_portal.css         # Student Portal Dual Theme Styles
+│   ├── teacher_portal.html        # Faculty Surveillance, 3-Level Hierarchy & Submissions
+│   ├── teacher_portal.css         # Faculty Dashboard Styles
+│   ├── nigraan_pro_secure_quiz... # Dedicated Proctoring & IDE Workspace
+│   ├── html2pdf.bundle.min.js     # Client-Side PDF Transcripts Exporter
+│   ├── package.json               # Standalone Frontend Scripts (npm start)
+│   └── README.md                  # Frontend Architecture & Guide
+│
+├── backend/                       # Server Engines, APIs & Data Stores
+│   ├── server.js                  # Core High-Integrity Server (Single-ID, Anti-Cheat, OTP)
+│   ├── index.js                   # Modular Express MERN Application
+│   ├── nigraan_database.json      # Atomic Database Store (290+ Quizzes & Records)
+│   ├── config/                    # Database Configuration (db.js)
+│   ├── models/                    # Mongoose Models (Quiz, Student, Teacher, Lab, etc.)
+│   ├── routes/                    # REST API Endpoints (12 Route Modules)
+│   ├── services/                  # Email OTP, Storage, and MAC Address Services
+│   ├── scripts/                   # Migration & Maintenance Scripts
+│   ├── package.json               # Backend Standalone Package Config
+│   ├── README.md                  # Backend API Reference & Guide
+│   └── .env.example               # Environment Configuration Template
+│
+├── tests/                         # Automated Test Suites & Verification
+│   ├── test_helper.js             # Unified Path Resolution & Asset Loader
+│   ├── test_suite.js              # 22 End-to-End System Tests
+│   ├── test_email_otp.js          # 12 Email OTP & SMTP Tests
+│   ├── test_exam_hierarchy_and... # 48 Hierarchy & Submissions Tests
+│   ├── test_urdu.js               # Pure English UI Compliance Test
+│   └── ...                        # Specialized Component Tests
+│
+├── api/                           # Vercel Serverless Function Adapter
+│   └── index.js                   # Serverless Lambda Handler
+│
+├── uploads/                       # Persistent Student Avatars & Files
+├── .env                           # Local Environment Secrets
+├── package.json                   # Unified Root Scripts (npm start, npm test, etc.)
+├── server.js                      # Root Delegation Bridge
+├── vercel.json                    # Vercel Deployment Configuration
+└── README.md                      # Complete Project Documentation
 ```
 
 ---
