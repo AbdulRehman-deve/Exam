@@ -1,0 +1,17 @@
+{
+  "name": "nigraan-frontend",
+  "version": "3.0.0",
+  "description": "Nigraan Examination System — Frontend UI & Student/Teacher Portals",
+  "scripts": {
+    "start": "npx serve -p 3000 ."
+  },
+  "keywords": [
+    "exam",
+    "portal",
+    "student-portal",
+    "teacher-portal",
+    "frontend"
+  ],
+  "author": "Abdul Rehman",
+  "license": "ISC"
+}

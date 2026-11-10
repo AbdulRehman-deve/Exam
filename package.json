@@ -5,6 +5,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "start:backend": "node backend/server.js",
+    "start:frontend": "npx serve -p 5000 frontend",
     "start:mern": "node index.js",
     "start:legacy": "node server.js",
     "test": "node test_suite.js",

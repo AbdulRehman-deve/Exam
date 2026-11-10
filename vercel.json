@@ -1,5 +1,10 @@
 {
   "cleanUrls": true,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "nigraan_database.json"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -10,20 +15,16 @@
       "destination": "/student_portal.html"
     },
     {
-      "source": "/teacher",
-      "destination": "/teacher_portal.html"
-    },
-    {
       "source": "/student-portal",
       "destination": "/student_portal.html"
     },
     {
-      "source": "/teacher-portal",
+      "source": "/teacher",
       "destination": "/teacher_portal.html"
     },
     {
-      "source": "/",
-      "destination": "/api/index.js"
+      "source": "/teacher-portal",
+      "destination": "/teacher_portal.html"
     }
   ]
 }

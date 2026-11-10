@@ -145,18 +145,51 @@ const DEFAULT_DB = {
 function readDB() {
   try {
     if (process.env.VERCEL && !fs.existsSync(DB_FILE)) {
-      const bundledDb = path.join(__dirname, 'nigraan_database.json');
-      if (fs.existsSync(bundledDb)) {
-        try {
-          fs.copyFileSync(bundledDb, DB_FILE);
-        } catch (copyErr) {
-          console.warn('Could not copy bundled DB to /tmp:', copyErr.message);
+      const candidatePaths = [
+        path.join(__dirname, 'nigraan_database.json'),
+        path.join(__dirname, '..', 'nigraan_database.json'),
+        path.join(__dirname, 'backend', 'nigraan_database.json'),
+        path.join(process.cwd(), 'nigraan_database.json'),
+        path.join(process.cwd(), 'backend', 'nigraan_database.json')
+      ];
+      for (const cand of candidatePaths) {
+        if (fs.existsSync(cand)) {
+          try {
+            const dir = path.dirname(DB_FILE);
+            if (!fs.existsSync(dir)) {
+              fs.mkdirSync(dir, { recursive: true });
+            }
+            fs.copyFileSync(cand, DB_FILE);
+            break;
+          } catch (copyErr) {
+            console.warn('Could not copy bundled DB to /tmp:', copyErr.message);
+          }
         }
       }
     }
-    const targetFile = fs.existsSync(DB_FILE) ? DB_FILE : (fs.existsSync(LEGACY_DB_FILE) ? LEGACY_DB_FILE : DB_FILE);
-    if (!fs.existsSync(targetFile)) {
-      fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
+    let targetFile = fs.existsSync(DB_FILE) ? DB_FILE : null;
+    if (!targetFile) {
+      const candidatePaths = [
+        path.join(__dirname, 'nigraan_database.json'),
+        path.join(__dirname, 'backend', 'nigraan_database.json'),
+        path.join(process.cwd(), 'nigraan_database.json'),
+        path.join(process.cwd(), 'backend', 'nigraan_database.json')
+      ];
+      for (const cand of candidatePaths) {
+        if (fs.existsSync(cand)) {
+          targetFile = cand;
+          break;
+        }
+      }
+    }
+    if (!targetFile || !fs.existsSync(targetFile)) {
+      try {
+        const dir = path.dirname(DB_FILE);
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
+      } catch (e) {}
       return DEFAULT_DB;
     }
     const raw = fs.readFileSync(targetFile, 'utf8');
@@ -212,6 +245,10 @@ function readDB() {
 
 function writeDB(data) {
   try {
+    const dir = path.dirname(DB_FILE);
+    if (!fs.existsSync(dir)) {
+      try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    }
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
 
     // Automatic real-time auto-store to PostgreSQL backend

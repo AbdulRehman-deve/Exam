@@ -1,0 +1,243 @@
+// ============================================================================
+// Nigraan — Quiz Routes
+// ============================================================================
+const express = require('express');
+const router = express.Router();
+const Quiz = require('../models/Quiz');
+const ActiveSession = require('../models/ActiveSession');
+
+// GET /api/quizzes
+router.get('/', async (req, res) => {
+  try {
+    const query = {};
+    if (req.query.access_code) {
+      query.access_code = { $regex: new RegExp(`^${req.query.access_code.trim()}$`, 'i') };
+    }
+    const quizzes = await Quiz.find(query);
+    return res.json({ success: true, quizzes });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// GET /api/quizzes/:id
+router.get('/:id', async (req, res) => {
+  try {
+    const quiz = await Quiz.findOne({ quiz_id: req.params.id });
+    if (!quiz) return res.status(404).json({ success: false, message: 'Quiz not found.' });
+    return res.json({ success: true, quiz });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// POST /api/quiz/verify-access-code
+router.post('/verify-access-code', async (req, res) => {
+  try {
+    const { access_code, student_id } = req.body;
+    const code = String(access_code || '').trim().toUpperCase();
+    if (!code) return res.status(400).json({ success: false, message: 'Please enter an exam access key.' });
+
+    const quiz = await Quiz.findOne({ access_code: { $regex: new RegExp(`^${code}$`, 'i') } });
+    if (!quiz) return res.status(404).json({ success: false, message: `Access key "${code}" not found.` });
+
+    const totalMarks = (quiz.questions || []).reduce((s, q) => s + (q.marks || 0), 0);
+
+    // Check scheduled testing window if configured
+    if (quiz.start_time && quiz.end_time) {
+      const now = new Date();
+      const examDateStr = quiz.exam_date || now.toLocaleDateString('en-CA');
+      const [sy, sm, sd] = examDateStr.split('-').map(Number);
+      const [sh, smin] = quiz.start_time.split(':').map(Number);
+      const [eh, emin] = quiz.end_time.split(':').map(Number);
+
+      const startTimestamp = new Date(sy, sm - 1, sd, sh, smin, 0, 0);
+      const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
+
+      const formatTime12 = (tStr) => {
+        if (!tStr) return '';
+        const [h, m] = tStr.split(':').map(Number);
+        const p = h >= 12 ? 'PM' : 'AM';
+        const h12 = h % 12 || 12;
+        return `${h12}:${String(m).padStart(2, '0')} ${p}`;
+      };
+
+      const formatDatePretty = (dStr) => {
+        if (!dStr) return '';
+        const [y, m, d] = dStr.split('-').map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      };
+
+      const sFormatted = formatTime12(quiz.start_time);
+      const eFormatted = formatTime12(quiz.end_time);
+      const dFormatted = formatDatePretty(examDateStr);
+
+      if (now.getTime() < startTimestamp.getTime()) {
+        const diffMs = startTimestamp.getTime() - now.getTime();
+        const minsUntil = Math.ceil(diffMs / 60000);
+        return res.status(403).json({
+          success: false,
+          schedule_status: 'EARLY',
+          message: `⚠️ Examination Window Not Started: "${quiz.title}" is scheduled for ${dFormatted} from ${sFormatted} to ${eFormatted}. The exam opens in ${minsUntil} minute(s). Access is strictly locked until ${sFormatted}.`,
+          scheduled_date: examDateStr,
+          start_time: quiz.start_time,
+          end_time: quiz.end_time
+        });
+      }
+
+      if (now.getTime() > endTimestamp.getTime()) {
+        return res.status(403).json({
+          success: false,
+          schedule_status: 'EXPIRED',
+          message: `⛔ Examination Window Concluded: The testing window for "${quiz.title}" closed at ${eFormatted} on ${dFormatted}. Submissions and new attempts are strictly closed.`,
+          scheduled_date: examDateStr,
+          start_time: quiz.start_time,
+          end_time: quiz.end_time
+        });
+      }
+
+      const remainingSecondsInWindow = Math.floor((endTimestamp.getTime() - now.getTime()) / 1000);
+      const allocatedSeconds = (quiz.duration_minutes || 30) * 60;
+      const effectiveSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
+      const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
+
+      if (student_id) {
+        const normId = String(student_id).trim().toUpperCase();
+        await ActiveSession.findOneAndUpdate({ student_id: normId }, { quiz_id: quiz.quiz_id, teacher_name: quiz.teacher_name });
+      }
+
+      return res.json({
+        success: true,
+        message: `Exam "${quiz.title}" verified! Active window: ${sFormatted} – ${eFormatted}.`,
+        quiz: {
+          ...quiz.toObject(),
+          effective_duration_seconds: effectiveSeconds,
+          effective_duration_minutes: effectiveDurationMinutes,
+          scheduled_window: {
+            exam_date: examDateStr,
+            start_time: quiz.start_time,
+            end_time: quiz.end_time,
+            start_formatted: sFormatted,
+            end_formatted: eFormatted,
+            date_formatted: dFormatted,
+            remaining_seconds: remainingSecondsInWindow
+          },
+          total_marks: totalMarks,
+          total_questions: quiz.questions.length
+        }
+      });
+    }
+
+    if (student_id) {
+      const normId = String(student_id).trim().toUpperCase();
+      await ActiveSession.findOneAndUpdate({ student_id: normId }, { quiz_id: quiz.quiz_id, teacher_name: quiz.teacher_name });
+    }
+
+    return res.json({ success: true, message: `Exam "${quiz.title}" verified!`, quiz: { ...quiz.toObject(), total_marks: totalMarks, total_questions: quiz.questions.length } });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// POST /api/quiz/save
+router.post('/save', async (req, res) => {
+  try {
+    const data = req.body;
+    if (!data.title) return res.status(400).json({ success: false, message: 'Exam title is required.' });
+    const duration = parseInt(data.duration_minutes, 10);
+    if (isNaN(duration) || duration < 20 || duration > 120) {
+      return res.status(400).json({ success: false, message: 'Duration must be between 20 and 120 minutes.' });
+    }
+
+    const examDate = (data.exam_date || '').trim();
+    const startTime = (data.start_time || '').trim();
+    const endTime = (data.end_time || '').trim();
+
+    if (startTime && endTime) {
+      const [sh, sm] = startTime.split(':').map(Number);
+      const [eh, em] = endTime.split(':').map(Number);
+      if (eh * 60 + em <= sh * 60 + sm) {
+        return res.status(400).json({ success: false, message: 'End time must be later than start time for scheduled window.' });
+      }
+    }
+
+    const quizId = data.id || data.quiz_id || `QUIZ-${Date.now().toString().slice(-6)}`;
+    const quizData = {
+      id: quizId,
+      quiz_id: quizId,
+      title: data.title,
+      course_code: data.course_code || 'CS-201',
+      quiz_type: data.quiz_type || 'Midterm Exam',
+      class_section: data.class_section || 'BSCS-4A',
+      teacher_name: data.teacher_name || 'Course Instructor',
+      access_code: (data.access_code && String(data.access_code).trim()) || Math.floor(100000 + Math.random() * 900000).toString(),
+      duration_minutes: duration,
+      exam_date: examDate,
+      start_time: startTime,
+      end_time: endTime,
+      grace_period_minutes: 0,
+      instructions: data.instructions || 'Strict exam lock active.',
+      questions: data.questions || [],
+      is_active: true,
+    };
+
+    const quiz = await Quiz.findOneAndUpdate({ quiz_id: quizId }, quizData, { upsert: true, new: true, setDefaultsOnInsert: true });
+
+    return res.json({ success: true, message: 'Exam saved successfully.', quiz: { ...quiz.toObject(), id: quiz.quiz_id } });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// POST /api/quiz/questions/update
+router.post('/questions/update', async (req, res) => {
+  try {
+    const { quiz_id, questions } = req.body;
+    let quiz = await Quiz.findOne({
+      $or: [{ quiz_id: quiz_id || 'QUIZ-CS201' }, { id: quiz_id || 'QUIZ-CS201' }]
+    });
+    if (!quiz && (!quiz_id || quiz_id === 'QUIZ-CS201')) {
+      quiz = await Quiz.create({
+        id: 'QUIZ-CS201',
+        quiz_id: 'QUIZ-CS201',
+        title: 'CS201 Object Oriented Programming Exam',
+        course_code: 'CS-201',
+        class_section: 'BSCS-4A',
+        teacher_name: 'Abdul Rehman',
+        access_code: '929391',
+        duration_minutes: 30,
+        instructions: 'Strict proctoring active.',
+        questions: questions || []
+      });
+    }
+    if (!quiz) return res.status(404).json({ success: false, message: 'Quiz not found.' });
+    quiz.questions = questions || [];
+    await quiz.save();
+    const totalMarks = (quiz.questions || []).reduce((s, q) => s + (q.marks || 0), 0);
+
+    const clientQuiz = quiz.toClient ? quiz.toClient() : quiz;
+    return res.json({ success: true, message: 'Questions updated.', total_questions: quiz.questions.length, total_marks: totalMarks, quiz: clientQuiz });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// DELETE /api/quiz/:id
+router.delete('/:id', async (req, res) => {
+  try {
+    await Quiz.findOneAndDelete({ $or: [{ quiz_id: req.params.id }, { id: req.params.id }] });
+    return res.json({ success: true, message: 'Quiz deleted.' });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// POST /api/quiz/delete
+router.post('/delete', async (req, res) => {
+  try {
+    const quizId = req.body.id || req.body.quiz_id;
+    await Quiz.findOneAndDelete({ $or: [{ quiz_id: quizId }, { id: quizId }] });
+    return res.json({ success: true, message: 'Quiz deleted.' });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+// PATCH /api/quiz/:id/toggle
+router.patch('/:id/toggle', async (req, res) => {
+  try {
+    const quiz = await Quiz.findOne({ quiz_id: req.params.id });
+    if (!quiz) return res.status(404).json({ success: false, message: 'Quiz not found.' });
+    quiz.is_active = !quiz.is_active;
+    await quiz.save();
+    return res.json({ success: true, is_active: quiz.is_active, message: `Quiz ${quiz.is_active ? 'activated' : 'deactivated'}.` });
+  } catch (err) { return res.status(500).json({ success: false, message: err.message }); }
+});
+
+module.exports = router;
