@@ -2737,10 +2737,17 @@ int main() {
         liveStatus.innerHTML = '';
       }
 
+      const fullNameInput = document.getElementById('authRegFullName');
+      const emailInput = document.getElementById('authRegEmail');
+      const deptInput = document.getElementById('authRegDept');
+
       if (mode === 'login') {
         if (tabLogin) tabLogin.classList.add('active');
         if (tabRegister) tabRegister.classList.remove('active');
         if (regFields) regFields.style.display = 'none';
+        if (fullNameInput) fullNameInput.required = false;
+        if (emailInput) emailInput.required = false;
+        if (deptInput) deptInput.required = false;
         if (title) title.innerText = 'Login';
         if (desc) desc.innerText = 'Enter your account details';
         if (labelUser) labelUser.innerText = 'Email or Username';
@@ -2751,9 +2758,12 @@ int main() {
         if (tabLogin) tabLogin.classList.remove('active');
         if (tabRegister) tabRegister.classList.add('active');
         if (regFields) regFields.style.display = 'block';
+        if (fullNameInput) fullNameInput.required = true;
+        if (emailInput) emailInput.required = true;
+        if (deptInput) deptInput.required = true;
         if (title) title.innerText = 'Sign up';
         if (desc) desc.innerText = 'Enter your faculty details';
-        if (labelUser) labelUser.innerText = 'Email or Username';
+        if (labelUser) labelUser.innerText = 'Desired Username or Email';
         if (submitBtn) submitBtn.innerHTML = 'Sign up';
         if (heroSub) heroSub.innerText = 'Sign up to create your faculty account';
         if (prompt) prompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'login\')">Login</button>';
@@ -3108,27 +3118,45 @@ int main() {
         const deptInput = document.getElementById('authRegDept');
         const phoneInput = document.getElementById('authRegPhone');
 
-        const full_name = fullNameInput ? fullNameInput.value.trim() : '';
-        const email = emailInput ? emailInput.value.trim() : '';
-        const department = deptInput ? deptInput.value.trim() : '';
-        const phone = phoneInput ? phoneInput.value.trim() : '';
+        let full_name = fullNameInput ? fullNameInput.value.trim() : '';
+        let email = emailInput ? emailInput.value.trim() : '';
+        let department = deptInput ? deptInput.value.trim() : '';
+        let phone = phoneInput ? phoneInput.value.trim() : '';
+        let userVal = username || '';
 
-        if (!full_name || !email || !department || !username || !password) {
+        // Smart field fallback: auto-detect if email was entered into username field or vice-versa
+        if (!email && userVal.includes('@')) {
+          email = userVal;
+        }
+        if (!userVal && email) {
+          userVal = email.split('@')[0];
+        }
+        if (!department) {
+          department = 'Computer Science & Engineering';
+        }
+
+        if (!full_name || !email || !userVal || !password) {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert error';
-            alertBox.innerText = 'Please fill out all registration fields: Full Name, Email, Department, Username, and Password.';
+            alertBox.innerText = 'Please fill out all registration fields: Full Name, Official Email, Department, and Password.';
           }
+          if (!full_name && fullNameInput) fullNameInput.focus();
+          else if (!email && emailInput) emailInput.focus();
+          else if (!userVal) document.getElementById('authUsernameInput')?.focus();
+          else if (!password) document.getElementById('authPasswordInput')?.focus();
           submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Sign up';
           return;
         }
 
-        submitBtn.innerHTML = 'Registering Account...';
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '⏳ Registering Account...';
         try {
           const res = await fetch('/api/teacher/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ full_name, email, department, username, password, phone })
+            body: JSON.stringify({ full_name, email, department, username: userVal, password, phone })
           });
           const data = await res.json();
           if (data.success && data.teacher) {
@@ -3153,7 +3181,7 @@ int main() {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert error';
-            alertBox.innerText = '❌ Network error connecting to server.';
+            alertBox.innerText = '❌ Network error connecting to server: ' + err.message;
           }
         } finally {
           submitBtn.disabled = false;

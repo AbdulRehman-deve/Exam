@@ -251,8 +251,8 @@ function readDB() {
 // Synchronize database changes across authoritative backend and root locations
 const DB_SYNC_TARGETS = [
   DB_FILE,
-  path.join(process.cwd(), 'backend', 'nigraan_database.json'),
-  path.join(process.cwd(), 'nigraan_database.json')
+  path.join(__dirname, 'nigraan_database.json'),
+  path.join(__dirname, '..', 'nigraan_database.json')
 ];
 
 let isMongoConnecting = false;

@@ -3311,6 +3311,7 @@ Press any key to continue . . .</div>
 
       if (alertBox) {
         alertBox.className = 'alert-box';
+        alertBox.style.display = 'none';
         alertBox.innerText = '';
       }
 
@@ -3319,29 +3320,29 @@ Press any key to continue . . .</div>
       const heroSubLine = document.getElementById('heroSubLine');
 
       if (mode === 'register') {
-        tabLogin.classList.remove('active');
-        tabRegister.classList.add('active');
-        regFields.style.display = 'block';
+        if (tabLogin) tabLogin.classList.remove('active');
+        if (tabRegister) tabRegister.classList.add('active');
+        if (regFields) regFields.style.display = 'block';
         if (studentIdInput) studentIdInput.required = true;
         if (studentNameInput) studentNameInput.required = true;
-        title.innerText = 'Sign up';
-        desc.innerText = 'Enter your personal & student details';
-        btn.innerText = 'Sign up';
+        if (title) title.innerText = 'Sign up';
+        if (desc) desc.innerText = 'Enter your personal & student details';
+        if (btn) btn.innerText = 'Sign up';
         if (heroSubLine) heroSubLine.innerText = 'Sign up to create your student account';
-        emailHint.innerText = 'Enter your personal email address where your 6-digit verification OTP will be sent.';
-        switchPrompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchAuthMode(\'login\')">Login</button>';
+        if (emailHint) emailHint.innerText = 'Enter your personal email address where your 6-digit verification OTP will be sent.';
+        if (switchPrompt) switchPrompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchAuthMode(\'login\')">Login</button>';
       } else {
-        tabRegister.classList.remove('active');
-        tabLogin.classList.add('active');
-        regFields.style.display = 'none';
+        if (tabRegister) tabRegister.classList.remove('active');
+        if (tabLogin) tabLogin.classList.add('active');
+        if (regFields) regFields.style.display = 'none';
         if (studentIdInput) studentIdInput.required = false;
         if (studentNameInput) studentNameInput.required = false;
-        title.innerText = 'Login';
-        desc.innerText = 'Enter your account details';
-        btn.innerText = 'Login';
+        if (title) title.innerText = 'Login';
+        if (desc) desc.innerText = 'Enter your account details';
+        if (btn) btn.innerText = 'Login';
         if (heroSubLine) heroSubLine.innerText = 'Login to access your account';
-        emailHint.innerText = "We'll look up your student record and send an instant 6-digit verification code to your email.";
-        switchPrompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchAuthMode(\'register\')">Sign up</button>';
+        if (emailHint) emailHint.innerText = "We'll look up your student record and send an instant 6-digit verification code to your email.";
+        if (switchPrompt) switchPrompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchAuthMode(\'register\')">Sign up</button>';
       }
     }
 
@@ -3354,6 +3355,10 @@ Press any key to continue . . .</div>
       if (alertBox) {
         alertBox.style.display = 'none';
         alertBox.innerHTML = '';
+      }
+      const regFields = document.getElementById('registrationFieldsContainer');
+      if (regFields) {
+        regFields.style.display = currentAuthMode === 'register' ? 'block' : 'none';
       }
       const btn = document.getElementById('btnRequestOtp');
       if (btn) {
@@ -3394,11 +3399,15 @@ Press any key to continue . . .</div>
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnRequestOtp');
 
-      alertBox.className = 'alert-box';
-      alertBox.innerText = '';
+      if (alertBox) {
+        alertBox.className = 'alert-box';
+        alertBox.style.display = 'none';
+        alertBox.innerText = '';
+      }
 
       if (!email) {
         alertBox.className = 'alert-box danger';
+        alertBox.style.display = 'block';
         alertBox.innerText = 'Please enter your personal email address.';
         document.getElementById('studentEmailInput').focus();
         return;
@@ -3408,16 +3417,23 @@ Press any key to continue . . .</div>
       const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailPattern.test(email)) {
         alertBox.className = 'alert-box danger';
+        alertBox.style.display = 'block';
         alertBox.innerText = `The email address "${email}" is not valid. Please enter a valid email address.`;
         document.getElementById('studentEmailInput').focus();
         return;
       }
 
-      // Registration Flow: Register account first, then direct candidate to Login
+      // Registration Flow: Register account first, then immediately dispatch verification OTP
       if (currentAuthMode === 'register') {
         if (!student_id || !full_name) {
           alertBox.className = 'alert-box danger';
+          alertBox.style.display = 'block';
           alertBox.innerText = 'Please complete all required fields (Registration ID, Full Name, Email).';
+          if (!student_id) {
+            document.getElementById('studentIdInput')?.focus();
+          } else {
+            document.getElementById('studentNameInput')?.focus();
+          }
           return;
         }
 
@@ -3442,16 +3458,82 @@ Press any key to continue . . .</div>
           const regData = await regRes.json();
 
           if (regRes.status === 200 && regData.success) {
-            // Switch to Login page and prefill email
-            switchAuthMode('login');
-            document.getElementById('studentEmailInput').value = email;
-            alertBox.className = 'alert-box success';
-            alertBox.innerHTML = `✅ <strong>Registration Successful!</strong> Account registered for [${escapeHtml(student_id)}].<br>Click <strong>Login</strong> below to receive your instant 6-digit OTP code at <strong>${escapeHtml(email)}</strong>.`;
-            btn.disabled = false;
-            btn.innerText = 'Login';
-            return;
+            // Instantly dispatch verification OTP so candidate transitions seamlessly
+            btn.innerText = '⏳ Dispatching Verification OTP...';
+            const otpRes = await fetch('/api/auth/request-otp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email,
+                student_id,
+                full_name,
+                phone,
+                phone_number: phone,
+                section,
+                department,
+                is_registration: false
+              })
+            });
+            const otpData = await otpRes.json();
+
+            if (otpData.success) {
+              currentCandidateData = otpData.student || regData.student || {};
+              if (currentCandidateData.student_id) document.getElementById('studentIdInput').value = currentCandidateData.student_id;
+              if (currentCandidateData.full_name) document.getElementById('studentNameInput').value = currentCandidateData.full_name;
+
+              document.getElementById('authModeTabs').style.display = 'none';
+              document.getElementById('studentLoginForm').style.display = 'none';
+              document.getElementById('otpStep').style.display = 'block';
+              const title = document.getElementById('authCardTitle');
+              const desc = document.getElementById('authCardDesc');
+              if (title) title.innerText = 'Verification';
+              if (desc) desc.innerText = 'Enter the 6-digit verification code sent to ' + email;
+              const switchPrompt = document.getElementById('authSwitchPrompt');
+              if (switchPrompt) switchPrompt.style.display = 'none';
+
+              alertBox.className = 'alert-box success';
+              alertBox.style.display = 'block';
+              alertBox.innerHTML = `✅ <strong>Registration Successful!</strong> 6-digit verification code has been dispatched to <strong>${escapeHtml(email)}</strong>.`;
+              setTimeout(() => {
+                if (alertBox && alertBox.classList.contains('success')) {
+                  alertBox.style.display = 'none';
+                  alertBox.innerHTML = '';
+                }
+              }, 4500);
+
+              startResendCountdown(otpData.resend_cooldown_seconds || 60, false);
+              const otpInput = document.getElementById('otpCodeInput');
+              if (otpInput) {
+                otpInput.value = '';
+                otpInput.focus();
+              }
+
+              if (otpData.simulated_otp && !otpData.smtp_delivered) {
+                const mailbox = document.getElementById('mailboxModal');
+                if (mailbox) {
+                  document.getElementById('mailboxContent').innerHTML = `
+                    <div><strong>From:</strong> Nigraan Exam Proctor &lt;evaluations@university.edu.pk&gt;</div>
+                    <div style="margin-top: 4px;"><strong>To:</strong> ${email}</div>
+                    <div style="margin: 0.75rem 0; font-size: 1.1rem; font-weight: 700; color: var(--primary-light); font-family: var(--font-code);">
+                      OTP Code: ${otpData.simulated_otp}
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);">Valid for 5 minutes. (Local Test Simulator)</div>
+                  `;
+                  mailbox.classList.add('active');
+                }
+              }
+              return;
+            } else {
+              alertBox.className = 'alert-box warning';
+              alertBox.style.display = 'block';
+              alertBox.innerHTML = `⚠️ <strong>Account Registered:</strong> ${otpData.message || 'Please log in to receive your code.'}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('login')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main);">👉 Switch to Login</button>`;
+              btn.disabled = false;
+              btn.innerText = 'Sign up';
+              return;
+            }
           } else {
             alertBox.className = 'alert-box danger';
+            alertBox.style.display = 'block';
             if (regData.already_registered) {
               alertBox.innerHTML = `⚠️ <strong>Account Already Exists:</strong> ${regData.message}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('login')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main);">👉 Switch to Login</button>`;
             } else {
@@ -3463,7 +3545,8 @@ Press any key to continue . . .</div>
           }
         } catch (err) {
           alertBox.className = 'alert-box danger';
-          alertBox.innerText = 'Network error contacting examination server for registration.';
+          alertBox.style.display = 'block';
+          alertBox.innerText = 'Network error contacting examination server for registration: ' + err.message;
           btn.disabled = false;
           btn.innerText = 'Sign up';
           return;
@@ -3671,6 +3754,7 @@ Press any key to continue . . .</div>
 
       if (!otp || !/^\d{6}$/.test(otp)) {
         alertBox.className = 'alert-box danger';
+        alertBox.style.display = 'block';
         alertBox.innerText = 'Please enter exactly 6 numeric digits for the OTP.';
         document.getElementById('otpCodeInput').focus();
         return;
@@ -3704,6 +3788,7 @@ Press any key to continue . . .</div>
           showScreen('screenBriefing');
         } else {
           alertBox.className = 'alert-box danger';
+          alertBox.style.display = 'block';
           alertBox.innerText = data.message || 'Invalid or expired OTP code.';
           if (data.error_code === 'TOO_MANY_ATTEMPTS' || data.error_code === 'OTP_EXPIRED') {
             document.getElementById('otpCodeInput').value = '';
@@ -3711,6 +3796,7 @@ Press any key to continue . . .</div>
         }
       } catch (err) {
         alertBox.className = 'alert-box danger';
+        alertBox.style.display = 'block';
         alertBox.innerText = 'Network error verifying OTP code.';
       } finally {
         if (btn) {
