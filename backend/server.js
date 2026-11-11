@@ -2930,8 +2930,8 @@ async function requestListener(req, res) {
     return `${cleanSubj}-${cleanClass}`;
   }
 
-  // 8a-1. Get All Lab Subjects and their associated classes
-  if (req.method === 'GET' && pathname === '/api/lab-subjects') {
+  // 8a-1. Get All Lab Subjects and their associated classes (supports /api/lab-subjects and /api/subjects)
+  if (req.method === 'GET' && (pathname === '/api/lab-subjects' || pathname === '/api/subjects')) {
     const db = readDB();
     if (Array.isArray(db.lab_subjects)) {
       let changed = false;
@@ -2949,7 +2949,9 @@ async function requestListener(req, res) {
     }
     return sendJSON(res, 200, {
       success: true,
-      subjects: db.lab_subjects || []
+      subjects: db.lab_subjects || [],
+      lab_subjects: db.lab_subjects || [],
+      classes: db.classes || []
     });
   }
 
@@ -3194,8 +3196,8 @@ async function requestListener(req, res) {
     }
   }
 
-  // 8a-2. Create or Update Subject
-  if (req.method === 'POST' && pathname === '/api/lab-subjects/save') {
+  // 8a-2. Create or Update Subject (supports /api/lab-subjects/save and /api/subjects/save)
+  if (req.method === 'POST' && (pathname === '/api/lab-subjects/save' || pathname === '/api/subjects/save')) {
     try {
       const data = await parseJSONBody(req);
       const db = readDB();
@@ -3207,8 +3209,29 @@ async function requestListener(req, res) {
         subjId = `SUBJ-${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Date.now().toString().slice(-4)}`;
       }
 
-      let existingIndex = db.lab_subjects.findIndex(s => s.id === subjId);
+      let existingIndex = db.lab_subjects.findIndex(s => s.id === subjId || (s.code && s.code.toUpperCase() === (data.code || '').trim().toUpperCase()));
       let existingSubj = existingIndex >= 0 ? db.lab_subjects[existingIndex] : null;
+
+      let mergedClasses = existingSubj ? (existingSubj.classes || []) : [];
+      if (Array.isArray(data.classes) && data.classes.length > 0) {
+        data.classes.forEach(newCls => {
+          if (!newCls || !newCls.name) return;
+          const cName = newCls.name.trim().toUpperCase();
+          const existingClsIdx = mergedClasses.findIndex(c => (c.id && c.id === newCls.id) || (c.name && c.name.toUpperCase() === cName));
+          const jCode = newCls.join_code || ensureClassJoinCode(data.code || (existingSubj ? existingSubj.code : "CS"), cName);
+          const mergedObj = { ...newCls, name: cName, join_code: jCode };
+          if (existingClsIdx >= 0) {
+            mergedClasses[existingClsIdx] = { ...mergedClasses[existingClsIdx], ...mergedObj };
+          } else {
+            mergedClasses.push(mergedObj);
+          }
+        });
+      }
+      if (mergedClasses.length === 0) {
+        mergedClasses = [
+          { id: `CLS-${subjId}-A`, name: "BSCS-1A", semester: "Semester 1", degree: "BS Computer Science", session: "2024-2028", join_code: `${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '')}-BSCS1A` }
+        ];
+      }
 
       const updatedSubj = {
         id: subjId,
@@ -3217,9 +3240,7 @@ async function requestListener(req, res) {
         department: (data.department || (existingSubj ? existingSubj.department : "Computer Science")).trim(),
         icon: (data.icon || (existingSubj ? existingSubj.icon : "📚")).trim(),
         description: (data.description || "").trim(),
-        classes: existingSubj ? (existingSubj.classes || []) : (data.classes || [
-          { id: `CLS-${subjId}-A`, name: "BSCS-1A", semester: "Semester 1", degree: "BS Computer Science" }
-        ]),
+        classes: mergedClasses,
         updated_at: new Date().toISOString()
       };
 
@@ -3233,21 +3254,22 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         message: isNew ? "Subject created successfully." : "Subject updated successfully.",
-        subject: updatedSubj
+        subject: updatedSubj,
+        lab_subjects: db.lab_subjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
   }
 
-  // 8a-3. Delete Subject
-  if (req.method === 'POST' && pathname === '/api/lab-subjects/delete') {
+  // 8a-3. Delete Subject (supports /api/lab-subjects/delete and /api/subjects/delete)
+  if (req.method === 'POST' && (pathname === '/api/lab-subjects/delete' || pathname === '/api/subjects/delete')) {
     try {
       const data = await parseJSONBody(req);
       const db = readDB();
       if (!data.id) return sendJSON(res, 400, { success: false, message: "Subject ID required." });
 
-      const idx = (db.lab_subjects || []).findIndex(s => s.id === data.id);
+      const idx = (db.lab_subjects || []).findIndex(s => s.id === data.id || (s.code && s.code.toLowerCase() === data.id.toLowerCase()));
       if (idx === -1) return sendJSON(res, 404, { success: false, message: "Subject not found." });
 
       const removed = db.lab_subjects.splice(idx, 1)[0];
@@ -3257,79 +3279,158 @@ async function requestListener(req, res) {
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
-        message: `Subject "${removed.name}" deleted successfully.`
+        message: `Subject "${removed.name}" deleted successfully.`,
+        lab_subjects: db.lab_subjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
   }
 
-  // 8a-4. Add or Update Class under Subject
-  if (req.method === 'POST' && pathname === '/api/lab-classes/save') {
+  // 8a-4. Add or Update Class under Subject (supports /api/lab-classes/save and /api/classes/save)
+  if (req.method === 'POST' && (pathname === '/api/lab-classes/save' || pathname === '/api/classes/save')) {
     try {
       const data = await parseJSONBody(req);
       const db = readDB();
-      const subject = (db.lab_subjects || []).find(s => s.id === data.subject_id);
-      if (!subject) return sendJSON(res, 404, { success: false, message: "Subject not found." });
 
-      if (!subject.classes) subject.classes = [];
-      let classId = data.id;
-      const isNew = !classId;
-      if (isNew) {
-        classId = `CLS-${Date.now().toString().slice(-6)}`;
+      if (!data.name || !data.name.trim()) {
+        return sendJSON(res, 400, { success: false, message: "Class / Section Identifier is required." });
       }
 
-      let existingIndex = subject.classes.findIndex(c => c.id === classId);
-      const existingClass = existingIndex >= 0 ? subject.classes[existingIndex] : null;
-      const joinCode = (data.join_code || (existingClass ? existingClass.join_code : null) || ensureClassJoinCode(subject.code, data.name)).toUpperCase();
+      if (!db.classes) db.classes = [];
+      if (!db.lab_subjects) db.lab_subjects = [];
 
-      const updatedClass = {
+      const className = data.name.trim().toUpperCase();
+      let classId = data.id || `CLS-${className.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const session = (data.session || "2024-2028").trim();
+      const semester = (data.semester || "Semester 4").trim();
+      const degree = (data.degree || "BS Computer Science").trim();
+
+      // Check if specific subject requested
+      let targetSubject = null;
+      if (data.subject_id && data.subject_id !== 'all') {
+        targetSubject = db.lab_subjects.find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+      }
+
+      const baseCode = targetSubject ? targetSubject.code : (db.lab_subjects[0] ? db.lab_subjects[0].code : 'ACAD');
+      const joinCode = (data.join_code || ensureClassJoinCode(baseCode, className)).toUpperCase();
+
+      const classObj = {
         id: classId,
-        name: (data.name || "BSCS-1A").trim().toUpperCase(),
-        session: (data.session || "Fall").trim(),
-        semester: (data.semester || "Semester 1").trim(),
-        degree: (data.degree || "BS Computer Science").trim(),
+        name: className,
+        session: session,
+        semester: semester,
+        degree: degree,
         join_code: joinCode
       };
 
-      if (existingIndex >= 0) {
-        subject.classes[existingIndex] = updatedClass;
+      // 1. Maintain in global db.classes
+      const globalIdx = db.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+      if (globalIdx >= 0) {
+        db.classes[globalIdx] = { ...db.classes[globalIdx], ...classObj };
       } else {
-        subject.classes.push(updatedClass);
+        db.classes.push(classObj);
+      }
+
+      // 2. Add or update in target subject(s)
+      if (targetSubject) {
+        if (!targetSubject.classes) targetSubject.classes = [];
+        const subClassIdx = targetSubject.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+        const subJoinCode = ensureClassJoinCode(targetSubject.code, className);
+        const subClassObj = { ...classObj, join_code: data.join_code || subJoinCode };
+        if (subClassIdx >= 0) {
+          targetSubject.classes[subClassIdx] = subClassObj;
+        } else {
+          targetSubject.classes.push(subClassObj);
+        }
+      } else {
+        // If subject_id is 'all' or not specified, add/update across all existing subjects so the class is immediately accessible
+        if (db.lab_subjects.length > 0) {
+          db.lab_subjects.forEach(subj => {
+            if (!subj.classes) subj.classes = [];
+            const subClassIdx = subj.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+            const subJoinCode = ensureClassJoinCode(subj.code, className);
+            const subClassObj = { ...classObj, join_code: subJoinCode };
+            if (subClassIdx >= 0) {
+              subj.classes[subClassIdx] = { ...subj.classes[subClassIdx], ...subClassObj };
+            } else {
+              subj.classes.push(subClassObj);
+            }
+          });
+        } else {
+          // If no subjects exist at all, create an initial course subject
+          const defaultSubj = {
+            id: "SUBJ-CS101",
+            code: "CS-101",
+            name: "Introduction to Computing",
+            department: "Computer Science",
+            icon: "💻",
+            description: "Core computing concepts, algorithm design, and foundation of programming.",
+            classes: [
+              { ...classObj, join_code: `CS101-${className}` }
+            ],
+            updated_at: new Date().toISOString()
+          };
+          db.lab_subjects.push(defaultSubj);
+        }
       }
 
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
-        message: isNew ? "Class added successfully." : "Class updated successfully.",
-        class: updatedClass,
-        subject: subject
+        message: data.id ? "Class updated successfully." : "Class added successfully.",
+        class: classObj,
+        subject: targetSubject || db.lab_subjects[0] || null,
+        classes: db.classes,
+        lab_subjects: db.lab_subjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
   }
 
-  // 8a-5. Delete Class from Subject
-  if (req.method === 'POST' && pathname === '/api/lab-classes/delete') {
+  // 8a-5. Delete Class from Subject (supports /api/lab-classes/delete and /api/classes/delete)
+  if (req.method === 'POST' && (pathname === '/api/lab-classes/delete' || pathname === '/api/classes/delete')) {
     try {
       const data = await parseJSONBody(req);
       const db = readDB();
-      const subject = (db.lab_subjects || []).find(s => s.id === data.subject_id);
-      if (!subject) return sendJSON(res, 404, { success: false, message: "Subject not found." });
+      const targetId = data.class_id || data.id;
+      const targetName = (data.name || '').trim().toUpperCase();
 
-      const idx = (subject.classes || []).findIndex(c => c.id === data.class_id);
-      if (idx === -1) return sendJSON(res, 404, { success: false, message: "Class not found." });
-
-      const removed = subject.classes.splice(idx, 1)[0];
-      if (Array.isArray(db.labs)) {
-        db.labs = db.labs.filter(l => l.class_id !== data.class_id && !(l.class_section === removed.name && (l.subject_id === subject.id || l.course_code === subject.code)));
+      if (!targetId && !targetName) {
+        return sendJSON(res, 400, { success: false, message: "Class ID or Name required for deletion." });
       }
+
+      // Remove from global db.classes
+      if (Array.isArray(db.classes)) {
+        db.classes = db.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+      }
+
+      // Remove from target subject or all subjects
+      if (data.subject_id && data.subject_id !== 'all') {
+        const subject = (db.lab_subjects || []).find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+        if (subject && Array.isArray(subject.classes)) {
+          subject.classes = subject.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+        }
+      } else {
+        (db.lab_subjects || []).forEach(subj => {
+          if (Array.isArray(subj.classes)) {
+            subj.classes = subj.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+          }
+        });
+      }
+
+      // Clean up orphaned labs if any
+      if (Array.isArray(db.labs)) {
+        db.labs = db.labs.filter(l => l.class_id !== targetId && (!targetName || (l.class_section || '').trim().toUpperCase() !== targetName));
+      }
+
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
-        message: `Class "${removed.name}" removed successfully.`,
-        subject: subject
+        message: `Class "${targetName || targetId}" removed successfully.`,
+        lab_subjects: db.lab_subjects || [],
+        classes: db.classes || []
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });

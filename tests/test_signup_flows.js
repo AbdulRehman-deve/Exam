@@ -135,6 +135,37 @@ async function runTests() {
   console.log('✅ TEST 6 PASSED: teacher_portal.html signup contracts verified.');
   passed++;
 
+  // Test 7: Verify adding academic class with subject_id: 'all'
+  total++;
+  console.log('[TEST 7] Testing adding academic class with subject_id: all (User screenshot bug fix)...');
+  const classSaveRes = await post('/api/lab-classes/save', {
+    subject_id: 'all',
+    name: 'BSCS-7A',
+    session: '2024-2028',
+    semester: 'Semester 4',
+    degree: 'BS Computer Science'
+  });
+  assert.strictEqual(classSaveRes.status, 200, 'Class save should return 200 OK');
+  assert.strictEqual(classSaveRes.data.success, true, 'Class save should succeed');
+  assert.strictEqual(classSaveRes.data.class.name, 'BSCS-7A');
+  console.log('✅ TEST 7 PASSED: Academic Class BSCS-7A successfully saved without "Subject not found" error.');
+  passed++;
+
+  // Test 8: Verify adding course subject
+  total++;
+  console.log('[TEST 8] Testing adding new course subject...');
+  const subjSaveRes = await post('/api/lab-subjects/save', {
+    code: 'CS-401',
+    name: 'Artificial Intelligence',
+    department: 'Computer Science',
+    description: 'Machine Learning and Search Algorithms'
+  });
+  assert.strictEqual(subjSaveRes.status, 200, 'Subject save should return 200 OK');
+  assert.strictEqual(subjSaveRes.data.success, true, 'Subject save should succeed');
+  assert.strictEqual(subjSaveRes.data.subject.code, 'CS-401');
+  console.log('✅ TEST 8 PASSED: Course Subject CS-401 successfully created and saved.');
+  passed++;
+
   console.log('\n================================================================');
   console.log(`🏁 TEST RESULTS: ${passed} / ${total} TESTS PASSED (100% SUCCESS)`);
   console.log('================================================================\n');

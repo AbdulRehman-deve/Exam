@@ -7352,8 +7352,11 @@ int main() {
             labSubjectsList.push(data.subject);
           }
           closeModal('subjectModal');
-          showToast(data.message || 'Subject saved successfully!');
+          showToast(data.message || 'Subject saved successfully!', '✅');
           renderLabSubjects();
+          if (typeof renderExamSubjects === 'function' && currentExamClass) {
+            renderExamSubjects();
+          }
         } else {
           alert(data.message || 'Error saving subject');
         }
@@ -7406,7 +7409,8 @@ int main() {
       const semInput = document.getElementById('classModalSemester');
       const degInput = document.getElementById('classModalDegree');
 
-      subjIdInput.value = currentLabSubject ? currentLabSubject.id : 'all';
+      const activeSubject = currentExamSubject || currentLabSubject;
+      subjIdInput.value = activeSubject ? activeSubject.id : 'all';
 
       if (mode === 'create') {
         titleEl.innerText = 'Add New Academic Class & Session';
@@ -7443,8 +7447,14 @@ int main() {
       const degree = (document.getElementById('classModalDegree')?.value || 'BS Computer Science').trim();
 
       if (!name) {
-        alert('Please enter Class / Section Identifier (e.g. BSCS-4A).');
+        showToast('Please enter Class / Section Identifier (e.g. BSCS-4A).', '⚠️');
         return;
+      }
+
+      const submitBtn = document.getElementById('btnSaveClassSubmit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerText = '⏳ Saving Class...';
       }
 
       try {
@@ -7456,19 +7466,27 @@ int main() {
         const data = await res.json();
         if (data.success) {
           // Refresh subjects list from server
-          const refreshRes = await fetch('/api/subjects');
+          const refreshRes = await fetch('/api/lab-subjects');
           const refreshData = await refreshRes.json();
-          if (refreshData.success && refreshData.lab_subjects) {
-            labSubjectsList = refreshData.lab_subjects;
+          if (refreshData.success && (refreshData.lab_subjects || refreshData.subjects)) {
+            labSubjectsList = refreshData.lab_subjects || refreshData.subjects;
           }
           closeModal('classModal');
-          showToast(data.message || 'Academic Class saved successfully!');
+          showToast(data.message || 'Academic Class saved successfully!', '✅');
           renderLabClasses();
+          if (typeof renderExamClasses === 'function') {
+            renderExamClasses();
+          }
         } else {
           alert(data.message || 'Error saving class');
         }
       } catch (err) {
         alert('Network error while saving class: ' + err.message);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerText = id ? '💾 Save Changes' : '💾 Save Class';
+        }
       }
     }
 
@@ -7484,20 +7502,26 @@ int main() {
         const res = await fetch('/api/lab-classes/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ class_id: classId, name: cls?.name })
+          body: JSON.stringify({ class_id: classId, name: cls?.name, subject_id: currentLabSubject ? currentLabSubject.id : 'all' })
         });
         const data = await res.json();
         if (data.success) {
-          const refreshRes = await fetch('/api/subjects');
+          const refreshRes = await fetch('/api/lab-subjects');
           const refreshData = await refreshRes.json();
-          if (refreshData.success && refreshData.lab_subjects) {
-            labSubjectsList = refreshData.lab_subjects;
+          if (refreshData.success && (refreshData.lab_subjects || refreshData.subjects)) {
+            labSubjectsList = refreshData.lab_subjects || refreshData.subjects;
           }
           if (currentLabClass && (currentLabClass.id === classId || currentLabClass.name === classId)) {
             currentLabClass = null;
           }
-          showToast(data.message || 'Class removed.');
+          if (currentExamClass && (currentExamClass.id === classId || currentExamClass.name === classId)) {
+            currentExamClass = null;
+          }
+          showToast(data.message || 'Class removed.', '✅');
           renderLabClasses();
+          if (typeof renderExamClasses === 'function') {
+            renderExamClasses();
+          }
         } else {
           alert(data.message || 'Error deleting class');
         }
