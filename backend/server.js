@@ -4879,9 +4879,9 @@ async function requestListener(req, res) {
 
   if (portalPath === '/' || portalPath === '/index.html' || portalPath === '/main' || portalPath === '/portal' || portalPath === '/home' || portalPath === '/spa' || portalPath === '/unified') {
     targetFile = 'index.html';
-  } else if (portalPath === '/student' || portalPath === '/student_portal.html' || portalPath === '/student-portal') {
+  } else if (portalPath === '/student' || portalPath === '/student_portal.html' || portalPath === '/student-portal' || portalPath === '/student_portal') {
     targetFile = 'student_portal.html';
-  } else if (portalPath === '/teacher' || portalPath === '/teacher_portal.html' || portalPath === '/teacher-portal') {
+  } else if (portalPath === '/teacher' || portalPath === '/teacher_portal.html' || portalPath === '/teacher-portal' || portalPath === '/teacher_portal') {
     targetFile = 'teacher_portal.html';
   } else if (portalPath === '/legacy') {
     targetFile = 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html';

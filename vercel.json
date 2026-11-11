@@ -12,23 +12,31 @@
     },
     {
       "source": "/student",
-      "destination": "/student_portal.html"
+      "destination": "/frontend/student_portal.html"
     },
     {
       "source": "/student-portal",
-      "destination": "/student_portal.html"
+      "destination": "/frontend/student_portal.html"
+    },
+    {
+      "source": "/student_portal",
+      "destination": "/frontend/student_portal.html"
     },
     {
       "source": "/teacher",
-      "destination": "/teacher_portal.html"
+      "destination": "/frontend/teacher_portal.html"
     },
     {
       "source": "/teacher-portal",
-      "destination": "/teacher_portal.html"
+      "destination": "/frontend/teacher_portal.html"
+    },
+    {
+      "source": "/teacher_portal",
+      "destination": "/frontend/teacher_portal.html"
     },
     {
       "source": "/(.*)",
-      "destination": "/$1"
+      "destination": "/frontend/$1"
     }
   ]
 }
