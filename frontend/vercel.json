@@ -1,0 +1,13 @@
+{
+    "cleanUrls": true,
+    "rewrites": [
+        {
+            "source": "/student",
+            "destination": "/student_portal.html"
+        },
+        {
+            "source": "/teacher",
+            "destination": "/teacher_portal.html"
+        }
+    ]
+}
