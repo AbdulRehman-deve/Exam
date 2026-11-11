@@ -5,8 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 
-// Root uploads directory
-const ROOT_UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
+// Root uploads directory (inside backend)
+const ROOT_UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 const PROFILES_DIR = path.join(ROOT_UPLOAD_DIR, 'profiles');
 const STUDENT_PROFILES_DIR = path.join(PROFILES_DIR, 'students');
 const TEACHER_PROFILES_DIR = path.join(PROFILES_DIR, 'teachers');
