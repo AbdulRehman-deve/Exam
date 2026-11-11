@@ -2651,6 +2651,111 @@ int main() {
     let currentTeacher = null;
     let authGateMode = 'login'; // 'login' or 'register'
 
+    // Faculty Scoping & Ownership Engine
+    function cleanFacultyName(str) {
+      return (str || '')
+        .toLowerCase()
+        .replace(/\b(prof|dr|phd|engr|mr|mrs|ms)\b/gi, '')
+        .replace(/[^a-z0-9]/gi, '')
+        .trim();
+    }
+
+    function isCurrentUserAdmin() {
+      if (!currentTeacher) return false;
+      const u = (currentTeacher.username || '').toLowerCase();
+      const r = (currentTeacher.role || '').toLowerCase();
+      return u === 'admin' || r.includes('admin');
+    }
+
+    function isQuizOwnedByTeacher(quiz, teacher) {
+      if (!quiz) return false;
+      if (!teacher) return true;
+      const u = (teacher.username || '').toLowerCase();
+      const r = (teacher.role || '').toLowerCase();
+      if (u === 'admin' || r.includes('admin')) return true;
+
+      const tUser = (teacher.username || '').trim().toLowerCase();
+      const tEmail = (teacher.email || '').trim().toLowerCase();
+      const tName = cleanFacultyName(teacher.full_name || teacher.name || '');
+
+      const qUser = (quiz.teacher_username || quiz.instructor_username || quiz.author_username || quiz.username || '').trim().toLowerCase();
+      const qEmail = (quiz.teacher_email || '').trim().toLowerCase();
+      const rawQName = (quiz.teacher_name || quiz.instructor || quiz.author || '').trim();
+      const qName = cleanFacultyName(rawQName);
+
+      // Exclude generic template/seed placeholder authors from matching regular teachers
+      if (qName === 'courseinstructor' || qName === 'facultyinstructor') return false;
+
+      if (tUser && qUser && tUser === qUser) return true;
+      if (tEmail && qEmail && tEmail === qEmail) return true;
+      if (tName && qName && (tName === qName)) return true;
+
+      return false;
+    }
+
+    function isLabOwnedByTeacher(lab, teacher) {
+      if (!lab) return false;
+      if (!teacher) return true;
+      const u = (teacher.username || '').toLowerCase();
+      const r = (teacher.role || '').toLowerCase();
+      if (u === 'admin' || r.includes('admin')) return true;
+
+      const tUser = (teacher.username || '').trim().toLowerCase();
+      const tEmail = (teacher.email || '').trim().toLowerCase();
+      const tName = cleanFacultyName(teacher.full_name || teacher.name || '');
+
+      const lUser = (lab.teacher_username || lab.created_by || '').trim().toLowerCase();
+      const lEmail = (lab.teacher_email || '').trim().toLowerCase();
+      const rawLName = (lab.teacher_name || lab.assigned_by || lab.instructor || '').trim();
+      const lName = cleanFacultyName(rawLName);
+
+      if (lName === 'courseinstructor' || lName === 'facultyinstructor') return false;
+
+      if (tUser && lUser && tUser === lUser) return true;
+      if (tEmail && lEmail && tEmail === lEmail) return true;
+      if (tName && lName && (tName === lName)) return true;
+
+      return false;
+    }
+
+    function isSubmissionOwnedByTeacher(sub, teacher) {
+      if (!sub) return false;
+      if (!teacher) return true;
+      const u = (teacher.username || '').toLowerCase();
+      const r = (teacher.role || '').toLowerCase();
+      if (u === 'admin' || r.includes('admin')) return true;
+
+      if (sub.quiz_id) {
+        const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id);
+        if (matchedQuiz) return isQuizOwnedByTeacher(matchedQuiz, teacher);
+      }
+      if (sub.lab_id) {
+        const matchedLab = (labsList || []).find(l => l.id === sub.lab_id);
+        if (matchedLab) return isLabOwnedByTeacher(matchedLab, teacher);
+      }
+      return false;
+    }
+
+    function getTeacherQuizzes() {
+      if (!currentTeacher || isCurrentUserAdmin()) return allQuizzesList || [];
+      return (allQuizzesList || []).filter(q => isQuizOwnedByTeacher(q, currentTeacher));
+    }
+
+    function getTeacherLabs() {
+      if (!currentTeacher || isCurrentUserAdmin()) return labsList || [];
+      return (labsList || []).filter(l => isLabOwnedByTeacher(l, currentTeacher));
+    }
+
+    function getTeacherSubmissions() {
+      if (!currentTeacher || isCurrentUserAdmin()) return submissionsList || [];
+      return (submissionsList || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
+    }
+
+    function getTeacherLabSubmissions() {
+      if (!currentTeacher || isCurrentUserAdmin()) return allLabSubmissions || [];
+      return (allLabSubmissions || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
+    }
+
     function initTeacherSession() {
       // Clean up url trailing '?' or query parameters from browser address bar
       if (window.location.search) {
@@ -3194,6 +3299,11 @@ int main() {
       localStorage.removeItem('nigraan_teacher');
       localStorage.removeItem('eduguard_teacher');
       currentTeacher = null;
+      currentQuiz = null;
+      currentExamClass = null;
+      currentExamSubject = null;
+      currentLabClass = null;
+      currentLabSubject = null;
       closeModal('teacherProfileModal');
       showTeacherAuthGate('login');
       const alertBox = document.getElementById('teacherAuthAlert');
@@ -3575,14 +3685,8 @@ int main() {
             .catch(() => {});
 
           if (data.quizzes && data.quizzes.length > 0) {
-            let myQuiz = data.quizzes.find(q =>
-            (q.teacher_name && currentTeacher && (
-              q.teacher_name.toLowerCase() === (currentTeacher.full_name || '').toLowerCase() ||
-              q.teacher_name.toLowerCase() === (currentTeacher.username || '').toLowerCase() ||
-              (q.teacher_email && currentTeacher.email && q.teacher_email.toLowerCase() === currentTeacher.email.toLowerCase())
-            ))
-            );
-            if (!myQuiz && currentQuiz && currentQuiz.id) {
+            let myQuiz = data.quizzes.find(q => isQuizOwnedByTeacher(q, currentTeacher));
+            if (!myQuiz && currentQuiz && currentQuiz.id && isQuizOwnedByTeacher(currentQuiz, currentTeacher)) {
               myQuiz = data.quizzes.find(q => q.id === currentQuiz.id);
             }
 
@@ -3593,14 +3697,17 @@ int main() {
               } else {
                 currentQuiz.questions = myQuiz.questions || currentQuiz.questions;
               }
-            } else if (!currentQuiz) {
+            } else if (!currentQuiz || !isQuizOwnedByTeacher(currentQuiz, currentTeacher)) {
+              const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+              const defClass = allClasses.length > 0 ? allClasses[0].name : 'BSCS-4A';
               currentQuiz = {
                 id: `QUIZ-${Date.now().toString().slice(-6)}`,
-                title: 'CS-201: Object Oriented Programming Exam',
+                title: 'New Examination Paper',
                 course_code: 'CS-201',
                 quiz_type: 'Midterm Exam',
-                class_section: 'BSCS-4A',
+                class_section: defClass,
                 teacher_name: currentTeacher?.full_name || currentTeacher?.name || currentTeacher?.username || 'Faculty Instructor',
+                teacher_username: currentTeacher?.username || '',
                 teacher_email: currentTeacher?.email || '',
                 duration_minutes: 60,
                 access_code: Math.floor(100000 + Math.random() * 900000).toString(),
@@ -3652,16 +3759,18 @@ int main() {
       const totalMarks = (currentQuiz?.questions || []).reduce((acc, q) => acc + (parseInt(q.marks, 10) || 0), 0);
       document.getElementById('statTotalMarks').innerText = `${totalMarks} pts`;
 
-      document.getElementById('statCompletedSubmissions').innerText = submissionsList.length;
-      document.getElementById('submissionsCountBadge').innerText = submissionsList.length;
+      const teacherSubs = getTeacherSubmissions();
+      document.getElementById('statCompletedSubmissions').innerText = teacherSubs.length;
+      document.getElementById('submissionsCountBadge').innerText = teacherSubs.length;
 
       const labsBadge = document.getElementById('labsCountBadge');
+      const teacherLabs = getTeacherLabs();
       if (labsBadge) {
-        const c = labsList.length;
+        const c = teacherLabs.length;
         labsBadge.innerText = `${c} ${c === 1 ? 'Lab' : 'Labs'}`;
       }
       const labsSidebarBadge = document.getElementById('labsSidebarCountBadge');
-      if (labsSidebarBadge) labsSidebarBadge.innerText = `${labsList.length}`;
+      if (labsSidebarBadge) labsSidebarBadge.innerText = `${teacherLabs.length}`;
     }
 
     // Interactive Metric Details Breakdown
@@ -4533,6 +4642,7 @@ int main() {
         end_time: examEndTime,
         instructions,
         teacher_name: currentTeacher ? (currentTeacher.full_name || currentTeacher.username) : undefined,
+        teacher_username: currentTeacher?.username || undefined,
         teacher_email: currentTeacher?.email || undefined,
         questions: currentQuiz?.questions || []
       };
@@ -4927,8 +5037,9 @@ int main() {
 
       container.innerHTML = filtered.map(cls => {
         const cKey = cls.id || cls.name;
-        // Count exams configured for this class
-        const classExams = (allQuizzesList || []).filter(q => {
+        // Count exams configured for this class by current instructor
+        const teacherExams = getTeacherQuizzes();
+        const classExams = teacherExams.filter(q => {
           const qSec = (q.class_section || q.section || '').trim().toUpperCase();
           const cName = cls.name.trim().toUpperCase();
           if (qSec && qSec === cName) return true;
@@ -4944,8 +5055,9 @@ int main() {
           st.class_id === cls.id
         );
 
-        // Count submissions received for this class
-        const classSubs = (submissionsList || []).filter(s => {
+        // Count submissions received for this class for current instructor
+        const teacherSubs = getTeacherSubmissions();
+        const classSubs = teacherSubs.filter(s => {
           const sSec = getSubmissionSection(s).toUpperCase();
           return sSec === cls.name.toUpperCase();
         });
@@ -5115,8 +5227,9 @@ int main() {
       container.innerHTML = filtered.map(subject => {
         const sKey = subject.id || subject.subject_id || subject.code || subject._id;
         
-        // Find exams for this class + subject
-        const examsForThisClassSubj = (allQuizzesList || []).filter(q => {
+        // Find exams for this class + subject created by the current instructor
+        const teacherExams = getTeacherQuizzes();
+        const examsForThisClassSubj = teacherExams.filter(q => {
           const codeMatch = q.course_code && (
             q.course_code.toUpperCase().includes(subject.code.toUpperCase()) ||
             subject.code.toUpperCase().includes(q.course_code.toUpperCase())
@@ -5128,8 +5241,9 @@ int main() {
           return !qSec || qSec === cName || (q.title && q.title.toUpperCase().includes(cName));
         });
 
-        // Find labs for this class + subject
-        const labsForThisClassSubj = (labsList || []).filter(l => {
+        // Find labs for this class + subject created by the current instructor
+        const teacherLabs = getTeacherLabs();
+        const labsForThisClassSubj = teacherLabs.filter(l => {
           const lCode = (l.course_code || '').toUpperCase();
           const sCode = subject.code.toUpperCase();
           const codeMatch = lCode.includes(sCode) || sCode.includes(lCode) || (l.subject_id && String(l.subject_id) === String(subject.id));
@@ -5139,16 +5253,18 @@ int main() {
           return !lSec || lSec === currentExamClass.name.toUpperCase();
         });
 
-        // Find submissions for this class + subject
-        const subsForThisClassSubj = (submissionsList || []).filter(sub => {
+        // Find submissions for this class + subject for current instructor
+        const teacherSubs = getTeacherSubmissions();
+        const subsForThisClassSubj = teacherSubs.filter(sub => {
           const subSec = getSubmissionSection(sub).toUpperCase();
           if (currentExamClass && subSec !== currentExamClass.name.toUpperCase()) return false;
           const subj = getSubmissionSubject(sub).toUpperCase();
           return subj.includes(subject.code.toUpperCase()) || subj.includes((subject.name || '').toUpperCase());
         });
 
-        // Find lab submissions for this class + subject
-        const labSubsForThisClassSubj = (allLabSubmissions || []).filter(ls => {
+        // Find lab submissions for this class + subject for current instructor
+        const teacherLabSubs = getTeacherLabSubmissions();
+        const labSubsForThisClassSubj = teacherLabSubs.filter(ls => {
           const subSec = (ls.class_section || '').toUpperCase();
           if (currentExamClass && subSec !== currentExamClass.name.toUpperCase()) return false;
           const sCode = subject.code.toUpperCase();
@@ -5207,8 +5323,9 @@ int main() {
       );
       if (!currentExamSubject) return;
 
-      // Find an existing quiz matching this class and subject, or initialize a new draft
-      const existingExam = (allQuizzesList || []).find(q => {
+      // Find an existing quiz matching this class and subject created by this instructor, or initialize a new draft
+      const teacherExams = getTeacherQuizzes();
+      const existingExam = teacherExams.find(q => {
         const codeMatch = q.course_code && (
           q.course_code.toUpperCase().includes(currentExamSubject.code.toUpperCase()) ||
           currentExamSubject.code.toUpperCase().includes(q.course_code.toUpperCase())
@@ -5230,6 +5347,7 @@ int main() {
           quiz_type: 'Midterm Exam',
           class_section: clsName,
           teacher_name: currentTeacher?.full_name || currentTeacher?.username || 'Faculty Instructor',
+          teacher_username: currentTeacher?.username || '',
           teacher_email: currentTeacher?.email || '',
           duration_minutes: 60,
           access_code: Math.floor(100000 + Math.random() * 900000).toString(),
@@ -5269,8 +5387,9 @@ int main() {
       const clsName = currentExamClass ? currentExamClass.name.toUpperCase() : '';
       const subjCode = currentExamSubject ? currentExamSubject.code.toUpperCase() : '';
 
-      // Find all exams matching active class and subject
-      const matchingExams = (allQuizzesList || []).filter(q => {
+      // Find all exams matching active class and subject created by this instructor
+      const teacherExams = getTeacherQuizzes();
+      const matchingExams = teacherExams.filter(q => {
         let matchClass = true;
         if (clsName) {
           const qSec = (q.class_section || q.section || '').toUpperCase();
@@ -5285,8 +5404,9 @@ int main() {
         return matchClass && matchSubj;
       });
 
-      // Find all labs matching active class and subject
-      const matchingLabs = (labsList || []).filter(l => {
+      // Find all labs matching active class and subject created by this instructor
+      const teacherLabs = getTeacherLabs();
+      const matchingLabs = teacherLabs.filter(l => {
         let matchClass = true;
         if (clsName) {
           const lSec = (l.class_section || l.section || '').toUpperCase();
@@ -5442,6 +5562,7 @@ int main() {
         quiz_type: 'Midterm Exam',
         class_section: clsName,
         teacher_name: currentTeacher?.full_name || currentTeacher?.username || 'Faculty Instructor',
+        teacher_username: currentTeacher?.username || '',
         teacher_email: currentTeacher?.email || '',
         duration_minutes: 60,
         access_code: Math.floor(100000 + Math.random() * 900000).toString(),
@@ -5524,7 +5645,8 @@ int main() {
       if (!container) return;
 
       const allClasses = getAllDistinctClasses();
-      const totalSubs = (submissionsList || []).length;
+      const teacherSubs = getTeacherSubmissions();
+      const totalSubs = teacherSubs.length;
       const isAllActive = selectedSubmissionClass === 'all';
 
       let html = `
@@ -5534,7 +5656,7 @@ int main() {
       `;
 
       allClasses.forEach(cls => {
-        const classSubsCount = (submissionsList || []).filter(s => {
+        const classSubsCount = teacherSubs.filter(s => {
           const sSec = getSubmissionSection(s).toUpperCase();
           return sSec === cls.name.toUpperCase();
         }).length;
@@ -5594,7 +5716,7 @@ int main() {
       const select = document.getElementById('submissionExamSelect');
       if (!select) return;
 
-      let exams = allQuizzesList || [];
+      let exams = getTeacherQuizzes();
 
       if (selectedSubmissionClass !== 'all') {
         exams = exams.filter(q => {
@@ -5639,9 +5761,10 @@ int main() {
     }
 
     function getFilteredSubmissionsList() {
-      if (!submissionsList || submissionsList.length === 0) return [];
+      const teacherSubs = getTeacherSubmissions();
+      if (!teacherSubs || teacherSubs.length === 0) return [];
 
-      return submissionsList.filter(sub => {
+      return teacherSubs.filter(sub => {
         const sec = getSubmissionSection(sub);
 
         // 1. Class filter from class chips
@@ -7015,7 +7138,8 @@ int main() {
 
       container.innerHTML = filtered.map(cls => {
         const cKey = cls.id || cls.name;
-        const classLabs = labsList.filter(l =>
+        const teacherLabs = getTeacherLabs();
+        const classLabs = teacherLabs.filter(l =>
           (l.class_section && l.class_section.toUpperCase() === cls.name.toUpperCase()) ||
           l.class_id === cls.id
         );
@@ -7185,7 +7309,8 @@ int main() {
 
       container.innerHTML = filtered.map(subject => {
         const sKey = subject.id || subject.subject_id || subject.code || subject._id;
-        const labsForThisClassSubj = labsList.filter(l =>
+        const teacherLabs = getTeacherLabs();
+        const labsForThisClassSubj = teacherLabs.filter(l =>
           (l.course_code === subject.code || l.subject_id === subject.id || l.subject_id === subject.subject_id) &&
           (!currentLabClass || (l.class_section && l.class_section.toUpperCase() === currentLabClass.name.toUpperCase()) || l.class_id === currentLabClass.id)
         );
@@ -7967,7 +8092,9 @@ int main() {
         class_section,
         duration_minutes,
         description,
-        teacher_name: currentTeacher?.full_name || 'Course Instructor'
+        teacher_name: currentTeacher?.full_name || 'Course Instructor',
+        teacher_username: currentTeacher?.username || '',
+        teacher_email: currentTeacher?.email || ''
       };
 
       try {
