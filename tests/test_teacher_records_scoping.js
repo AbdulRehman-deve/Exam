@@ -100,7 +100,11 @@ async function runTests() {
   assert(regRes.status === 200 && regRes.data.success, 'New teacher account registered successfully');
 
   // Read database directly to test ownership matching logic
-  const dbData = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'nigraan_database.json'), 'utf8'));
+  const dbPath = [
+    path.join(__dirname, '..', 'backend', 'nigraan_database.json'),
+    path.join(__dirname, '..', 'nigraan_database.json')
+  ].find(p => fs.existsSync(p));
+  const dbData = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
   const allQuizzes = dbData.quizzes || [];
 
   // Simulate ownership filter as implemented in teacher_portal.html
@@ -170,7 +174,7 @@ async function runTests() {
   assert(savedQuiz.teacher_email === testEmail, 'Backend saved teacher_email correctly');
 
   // Refresh DB quizzes and recalculate
-  const updatedDb = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'nigraan_database.json'), 'utf8'));
+  const updatedDb = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
   const updatedQuizzes = updatedDb.quizzes || [];
   const updatedOwnedQuizzes = updatedQuizzes.filter(q => simulateIsQuizOwnedByTeacher(q, newTeacherObj));
 

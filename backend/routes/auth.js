@@ -201,7 +201,9 @@ async function handleRequestOtp(req, res) {
     try {
       const fs = require('fs');
       const path = require('path');
-      const dbFile = path.join(__dirname, '../../nigraan_database.json');
+      const dbFile = fs.existsSync(path.join(__dirname, '../nigraan_database.json'))
+        ? path.join(__dirname, '../nigraan_database.json')
+        : path.join(__dirname, '../../nigraan_database.json');
       if (fs.existsSync(dbFile)) {
         const d = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
         if (!d.otps) d.otps = {};
@@ -288,7 +290,9 @@ router.post('/verify-otp', async (req, res) => {
     try {
       const fs = require('fs');
       const path = require('path');
-      const dbFile = path.join(__dirname, '../../nigraan_database.json');
+      const dbFile = fs.existsSync(path.join(__dirname, '../nigraan_database.json'))
+        ? path.join(__dirname, '../nigraan_database.json')
+        : path.join(__dirname, '../../nigraan_database.json');
       if (fs.existsSync(dbFile)) {
         const d = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
         if (d.otps && d.otps[normEmail] && d.otps[normEmail].expires_at) {
@@ -306,7 +310,9 @@ router.post('/verify-otp', async (req, res) => {
       try {
         const fs = require('fs');
         const path = require('path');
-        const dbFile = path.join(__dirname, '../../nigraan_database.json');
+        const dbFile = fs.existsSync(path.join(__dirname, '../nigraan_database.json'))
+        ? path.join(__dirname, '../nigraan_database.json')
+        : path.join(__dirname, '../../nigraan_database.json');
         if (fs.existsSync(dbFile)) {
           const d = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
           if (d.otps) { delete d.otps[normEmail]; fs.writeFileSync(dbFile, JSON.stringify(d, null, 2), 'utf8'); }
@@ -352,7 +358,9 @@ router.post('/verify-otp', async (req, res) => {
     try {
       const fs = require('fs');
       const path = require('path');
-      const dbFile = path.join(__dirname, '../../nigraan_database.json');
+      const dbFile = fs.existsSync(path.join(__dirname, '../nigraan_database.json'))
+        ? path.join(__dirname, '../nigraan_database.json')
+        : path.join(__dirname, '../../nigraan_database.json');
       if (fs.existsSync(dbFile)) {
         const d = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
         if (d.otps) { delete d.otps[normEmail]; fs.writeFileSync(dbFile, JSON.stringify(d, null, 2), 'utf8'); }

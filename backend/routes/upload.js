@@ -12,7 +12,9 @@ const Teacher = require('../models/Teacher');
 // Helper to sync JSON database dual-layer if file exists
 function syncJsonDatabase(userType, userId, avatarUrl) {
   try {
-    const dbPath = path.join(__dirname, '..', '..', 'nigraan_database.json');
+    const dbPath = fs.existsSync(path.join(__dirname, '..', 'nigraan_database.json'))
+      ? path.join(__dirname, '..', 'nigraan_database.json')
+      : path.join(__dirname, '..', '..', 'nigraan_database.json');
     if (!fs.existsSync(dbPath)) return;
     const raw = fs.readFileSync(dbPath, 'utf8');
     const data = JSON.parse(raw);
