@@ -3,32 +3,19 @@
   "rewrites": [
     {
       "source": "/student",
-      "destination": "/student_portal.html"
+      "destination": "/student_portal"
     },
     {
       "source": "/student-portal",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/student_portal",
-      "destination": "/student_portal.html"
+      "destination": "/student_portal"
     },
     {
       "source": "/teacher",
-      "destination": "/teacher_portal.html"
+      "destination": "/teacher_portal"
     },
     {
       "source": "/teacher-portal",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/teacher_portal",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/$1"
+      "destination": "/teacher_portal"
     }
   ]
 }
-
