@@ -15738,6 +15738,20 @@
       "last_sent_at": 1794390377407,
       "attempts": 0,
       "max_attempts": 5
+    },
+    "abdulrehmanhamid107@gmail.com": {
+      "hash": "d2b82a277373bf719fdb5d5df27d1d413f55346d90d34eecec74801a8eba59d0",
+      "code": "345305",
+      "student_id": "FA22-BCS-005",
+      "full_name": "Abdul Rehman",
+      "section": "BSCS-4A",
+      "department": "Computer Science",
+      "is_registration": false,
+      "expires_at": "2026-11-11T15:26:32.096Z",
+      "created_at": "2026-11-11T15:21:38.859Z",
+      "last_sent_at": 1794410498859,
+      "attempts": 0,
+      "max_attempts": 5
     }
   },
   "submissions": [],
@@ -17668,6 +17682,32 @@
   },
   "sent_emails": [
     {
+      "id": "MAIL-1794410498823-543",
+      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+      "reply_to": "nigraan.exam.noreply@gmail.com",
+      "to": "abdulrehmanhamid107@gmail.com",
+      "subject": "Nigraan • Student Exam Verification OTP: 345305",
+      "sent_at": "2026-11-11T15:21:38.823Z",
+      "text": "Dear Abdul Rehman,\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: 345305\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: FA22-BCS-005\nSection: BSCS-4A\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System",
+      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px; letter-spacing: 0.5px;\">Nigraan • Secure Examination Portal</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Online Evaluation & Anti-Cheat Engine</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Abdul Rehman</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>FA22-BCS-005</strong> (Section: <strong>BSCS-4A</strong>).\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Your One-Time Password (OTP)</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;\">345305</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                For security reasons, never share this code with anyone. Passwords and codes are confidential.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
+      "smtp_delivered": true,
+      "delivery_method": "smtp",
+      "message_id": "<2617af2d-39e6-9b62-817a-0a0e5277043e@gmail.com>"
+    },
+    {
+      "id": "MAIL-1794410085463-682",
+      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+      "reply_to": "nigraan.exam.noreply@gmail.com",
+      "to": "abdulrehmanhamid107@gmail.com",
+      "subject": "Nigraan • Student Exam Verification OTP: 238617",
+      "sent_at": "2026-11-11T15:14:45.463Z",
+      "text": "Dear Abdul Rehman,\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: 238617\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: FA22-BCS-005\nSection: BSCS-4A\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System",
+      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px; letter-spacing: 0.5px;\">Nigraan • Secure Examination Portal</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Online Evaluation & Anti-Cheat Engine</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Abdul Rehman</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>FA22-BCS-005</strong> (Section: <strong>BSCS-4A</strong>).\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Your One-Time Password (OTP)</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;\">238617</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                For security reasons, never share this code with anyone. Passwords and codes are confidential.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
+      "smtp_delivered": true,
+      "delivery_method": "smtp",
+      "message_id": "<61f6ad42-6576-7ff6-c51d-2fbabdf9b255@gmail.com>"
+    },
+    {
       "id": "MAIL-1794390377586-955",
       "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
       "reply_to": "nigraan.exam.noreply@gmail.com",
@@ -18420,157 +18460,10 @@
       "smtp_delivered": true,
       "delivery_method": "smtp",
       "message_id": "<mock-1794366356448@nigraan.test>"
-    },
-    {
-      "id": "MAIL-1794366354152-677",
-      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
-      "reply_to": "nigraan.exam.noreply@gmail.com",
-      "to": "student.success.53998@university.edu.pk",
-      "subject": "Nigraan • Student Exam Verification OTP: 404194",
-      "sent_at": "2026-11-11T03:05:54.152Z",
-      "text": "Dear Success Student,\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: 404194\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: FA22-SUCCESS-53998\nSection: BSCS-4A\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System",
-      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px; letter-spacing: 0.5px;\">Nigraan • Secure Examination Portal</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Online Evaluation & Anti-Cheat Engine</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Success Student</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>FA22-SUCCESS-53998</strong> (Section: <strong>BSCS-4A</strong>).\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Your One-Time Password (OTP)</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;\">404194</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                For security reasons, never share this code with anyone. Passwords and codes are confidential.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
-      "smtp_delivered": true,
-      "delivery_method": "smtp",
-      "message_id": "<mock-1794366354146@nigraan.test>"
-    },
-    {
-      "id": "MAIL-1794366342207-998",
-      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
-      "reply_to": "nigraan.exam.noreply@gmail.com",
-      "to": "dr.ayesha.khan.3915856@university.edu.pk",
-      "subject": "Nigraan • Security Notice: Password Reset Successful",
-      "sent_at": "2026-11-11T03:05:42.207Z",
-      "text": "Dear Prof. Dr. Ayesha Khan (PhD),\n\nYour Nigraan account password has been updated successfully.\n\nYou can now log in using your new password.\n\nNigraan Security Team",
-      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #10b981; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px;\">Nigraan • Password Updated</h2>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Prof. Dr. Ayesha Khan (PhD)</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                Your Nigraan account password was successfully reset on <strong>11/11/2026, 8:05:42 AM</strong>.\n              </p>\n              <p style=\"font-size: 13px; color: #10b981; font-weight: 600;\">\n                ✅ You can now log into your account using your new password.\n              </p>\n            </div>\n          </div>\n        ",
-      "smtp_delivered": true,
-      "delivery_method": "smtp",
-      "message_id": "<mock-1794366342207@nigraan.test>"
     }
   ],
   "smtp_config": null,
-  "labs": [
-    {
-      "id": "LAB-139222",
-      "subject_id": "SUBJ-CS301",
-      "class_id": "CLS-BSCS-4A",
-      "lab_number": "Lab 03",
-      "title": "lab1",
-      "course_code": "CS-301",
-      "class_section": "BSCS-4A",
-      "teacher_name": "Abdul Rehman",
-      "description": "",
-      "duration_minutes": 90,
-      "total_marks": 20,
-      "is_active": true,
-      "created_at": "2026-11-05T12:35:39.223Z",
-      "updated_at": "2026-11-06T01:42:01.336Z",
-      "questions": [],
-      "assigned_students": [
-        "FA22-BCS-2174982",
-        "FA22-BCS-3118551",
-        "FA22-BCS-8177319",
-        "FA22-BCS-9550557",
-        "FA22-BCS-4579752",
-        "FA22-BCS-8472644",
-        "FA22-BCS-7453028",
-        "FA22-BCS-1976148",
-        "FA22-BCS-0355647",
-        "FA22-BCS-1799212",
-        "FA22-BCS-7892787",
-        "FA22-BCS-4905621",
-        "FA22-BCS-7494990",
-        "FA22-BCS-2781339",
-        "FA22-BCS-3223066",
-        "FA22-BCS-5672754",
-        "FA22-BCS-0401365",
-        "FA22-BCS-8647218",
-        "FA22-BCS-8787914",
-        "FA22-BCS-6952075",
-        "FA22-BCS-1372847",
-        "FA22-BCS-3915856",
-        "FA22-BCS-5719124",
-        "FA22-BCS-1950459",
-        "FA22-BCS-3743068",
-        "FA22-BCS-9861211",
-        "FA22-BCS-3033746",
-        "FA22-BCS-7582984"
-      ]
-    },
-    {
-      "id": "LAB-158385",
-      "subject_id": "SUBJ-CS201",
-      "class_id": "CLS-BSCS-4A",
-      "lab_number": "Lab 02",
-      "title": "qdxq",
-      "course_code": "CS-201",
-      "class_section": "BSCS-4A",
-      "teacher_name": "Abdul Rehman",
-      "description": "",
-      "duration_minutes": 90,
-      "total_marks": 30,
-      "is_active": true,
-      "created_at": "2026-10-27T16:55:58.386Z",
-      "updated_at": "2026-11-05T09:05:59.429Z",
-      "questions": [
-        {
-          "id": 1793846209073,
-          "title": "Imported Floyd Cycle Task",
-          "type": "coding",
-          "marks": 15,
-          "statement": "Imported from Question Bank: Detect cycle in linked list.",
-          "hints": "O(1) auxiliary space."
-        },
-        {
-          "id": 1793846237726,
-          "title": "Imported Floyd Cycle Task",
-          "type": "coding",
-          "marks": 15,
-          "statement": "Imported from Question Bank: Detect cycle in linked list.",
-          "hints": "O(1) auxiliary space."
-        }
-      ]
-    },
-    {
-      "id": "LAB-CS201-03",
-      "lab_number": "Lab 03",
-      "title": "Operator Overloading & Complex Algebra Engine",
-      "course_code": "CS-201",
-      "class_section": "BSCS-4A",
-      "teacher_name": "Abdul Rehman",
-      "description": "Implement custom operators for arithmetic and stream I/O in user-defined data structures.",
-      "duration_minutes": 60,
-      "total_marks": 20,
-      "is_active": true,
-      "created_at": "2026-10-23T04:09:29.560Z",
-      "questions": [
-        {
-          "id": 301,
-          "title": "Task 1: Overloading + and - Operators",
-          "type": "coding",
-          "statement": "Create a C++ class 'Complex' with real and imag parts (double). Overload operator+ to return the sum of two complex numbers and operator- to return the difference. Provide a display() member function.",
-          "starter_code": "",
-          "marks": 12,
-          "hints": "(a + bi) + (c + di) = (a+c) + (b+d)i.",
-          "options": []
-        },
-        {
-          "id": 302,
-          "title": "Task 2: Overloading Stream Operators << and >>",
-          "type": "coding",
-          "statement": "Overload friend functions 'operator<<' and 'operator>>' for the Complex class so you can read complex numbers directly with 'cin >> c' and output them with 'cout << c'.",
-          "starter_code": "",
-          "marks": 8,
-          "hints": "",
-          "options": []
-        }
-      ],
-      "updated_at": "2026-10-24T12:19:13.297Z",
-      "assigned_students": [],
-      "assigned_at": "2026-10-26T14:03:53.263Z",
-      "assigned_by": "Abdul Rehman"
-    }
-  ],
+  "labs": [],
   "lab_subjects": [
     {
       "id": "SUBJ-CS201",
@@ -18580,14 +18473,6 @@
       "icon": "💻",
       "description": "C++ Classes, Objects, Inheritance, Polymorphism, Operator Overloading, and Templates.",
       "classes": [
-        {
-          "id": "CLS-BSCS-4A",
-          "name": "BSCS-4A",
-          "semester": "Semester 4",
-          "degree": "BS Computer Science",
-          "session": "Fall",
-          "join_code": "CS201-BSCS4A"
-        },
         {
           "id": "CLS-BSCS-3A",
           "name": "BSCS-3A",
@@ -18603,6 +18488,14 @@
           "semester": "Semester 4",
           "degree": "BS Computer Science",
           "join_code": "CS201-BSCS7A"
+        },
+        {
+          "id": "CLS-BSCS8A",
+          "name": "BSCS-8A",
+          "session": "2024-2028",
+          "semester": "Semester 4",
+          "degree": "BS Computer Science",
+          "join_code": "CS201-BSCS8A"
         }
       ]
     },
@@ -18615,28 +18508,20 @@
       "description": "Arrays, Linked Lists, Stacks, Queues, Binary Search Trees, and Graphs.",
       "classes": [
         {
-          "id": "CLS-BSCS-3B",
-          "name": "BSCS-3B",
-          "semester": "Semester 3",
-          "degree": "BS Computer Science",
-          "session": "Fall",
-          "join_code": "CS301-BSCS3B"
-        },
-        {
-          "id": "CLS-758516",
-          "name": "BSCS-4A",
-          "session": "Fall",
-          "semester": "Semester 3",
-          "degree": "BS Computer Science",
-          "join_code": "CS301-BSCS4A"
-        },
-        {
           "id": "CLS-BSCS7A",
           "name": "BSCS-7A",
           "session": "2024-2028",
           "semester": "Semester 4",
           "degree": "BS Computer Science",
           "join_code": "CS301-BSCS7A"
+        },
+        {
+          "id": "CLS-BSCS8A",
+          "name": "BSCS-8A",
+          "session": "2024-2028",
+          "semester": "Semester 4",
+          "degree": "BS Computer Science",
+          "join_code": "CS301-BSCS8A"
         }
       ]
     },
@@ -18649,20 +18534,20 @@
       "description": "Machine Learning and Search Algorithms",
       "classes": [
         {
-          "id": "CLS-BSAI-5B",
-          "name": "BSAI-5B",
-          "semester": "Semester 5",
-          "degree": "BS Artificial Intelligence",
-          "session": "Fall",
-          "join_code": "CS401-BSAI5B"
-        },
-        {
           "id": "CLS-BSCS7A",
           "name": "BSCS-7A",
           "session": "2024-2028",
           "semester": "Semester 4",
           "degree": "BS Computer Science",
           "join_code": "CS401-BSCS7A"
+        },
+        {
+          "id": "CLS-BSCS8A",
+          "name": "BSCS-8A",
+          "session": "2024-2028",
+          "semester": "Semester 4",
+          "degree": "BS Computer Science",
+          "join_code": "CS401-BSCS8A"
         }
       ],
       "updated_at": "2026-11-11T09:25:28.169Z"
@@ -28510,6 +28395,106 @@
       "join_code": "CS301-BSCS3B",
       "enrolled_via": "TEAM_CODE",
       "joined_at": "2026-11-05T03:34:34.267Z"
+    },
+    {
+      "id": "ENR-1794409934152-0-7383",
+      "student_id": "FA22-BCS-001",
+      "student_name": "Abdul Rehman",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:12:14.152Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934152-1-9922",
+      "student_id": "FA22-BCS-042",
+      "student_name": "Zainab Fatima",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:11:14.152Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-2-8996",
+      "student_id": "FA22-BCS-099",
+      "student_name": "Usman Ali",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:10:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-3-4040",
+      "student_id": "FA22-BCS-8576",
+      "student_name": "Abdul Rehman",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:09:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-4-5639",
+      "student_id": "FA22-BCS-LATE-8576",
+      "student_name": "Zainab Fatima",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:08:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-5-4866",
+      "student_id": "FA22-BCS-EXP-8576",
+      "student_name": "Usman Ali",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:07:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-6-1641",
+      "student_id": "FA22-BCS-4289",
+      "student_name": "Abdul Rehman",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:06:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-7-5222",
+      "student_id": "FA22-BCS-LATE-4289",
+      "student_name": "Zainab Fatima",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:05:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-8-9955",
+      "student_id": "FA22-BCS-EXP-4289",
+      "student_name": "Usman Ali",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:04:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
+    },
+    {
+      "id": "ENR-1794409934153-9-8594",
+      "student_id": "FA22-BCS-0801",
+      "student_name": "Abdul Rehman",
+      "class_id": "CLS-BSCS8A",
+      "class_name": "BSCS-8A",
+      "section": "BSCS-8A",
+      "joined_at": "2026-11-11T15:03:14.153Z",
+      "enrolled_via": "CLASS_ROSTER"
     }
   ],
   "class_exclusions": [
@@ -32047,7 +32032,8 @@
     "CLS-BSCS-3B",
     "CLS-BSCS-4A",
     "CLS-BSCS-3A",
-    "CLS-BSAI-5B"
+    "CLS-BSAI-5B",
+    "CLS-BSCS8A"
   ],
   "question_bank": [
     {
@@ -32329,6 +32315,14 @@
       "semester": "Semester 4",
       "degree": "BS Computer Science",
       "join_code": "CS201-BSCS7A"
+    },
+    {
+      "id": "CLS-BSCS8A",
+      "name": "BSCS-8A",
+      "session": "2024-2028",
+      "semester": "Semester 4",
+      "degree": "BS Computer Science",
+      "join_code": "CS201-BSCS8A"
     }
   ]
 }
