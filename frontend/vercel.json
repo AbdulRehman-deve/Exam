@@ -1,7 +1,7 @@
 {
   "cleanUrls": true,
   "functions": {
-    "api/*.js": {
+    "api/**/*.js": {
       "includeFiles": "api/nigraan_database.json"
     }
   },
