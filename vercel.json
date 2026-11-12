@@ -7,7 +7,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/:match*",
       "destination": "/api/index.js"
     },
     {
@@ -35,8 +35,12 @@
       "destination": "/frontend/teacher_portal.html"
     },
     {
-      "source": "/(.*)",
-      "destination": "/frontend/$1"
+      "source": "/",
+      "destination": "/frontend/index.html"
+    },
+    {
+      "source": "/:match*",
+      "destination": "/frontend/:match*"
     }
   ]
 }
