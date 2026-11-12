@@ -140,7 +140,15 @@ const DEFAULT_DB = {
   active_sessions: {}, // Key: student_id => session details
   otps: {},            // Key: email => { code, expires_at, student_id }
   password_resets: {}, // Key: email => { code, role, username, expires_at }
-  smtp_config: null,   // Real outgoing SMTP credentials { host, port, user, pass, from, enabled }
+  smtp_config: {
+    enabled: true,
+    host: "smtp.gmail.com",
+    port: 587,
+    user: "nigraan.exam.noreply@gmail.com",
+    pass: "aphn gxkp pemb vxaq",
+    from: "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+    reply_to: "nigraan.exam.noreply@gmail.com"
+  },
   sent_emails: [],     // Log of dispatched emails
   submissions: [],     // List of completed submissions
   labs: []             // Practical laboratories and lab questions
@@ -504,10 +512,21 @@ function createTransporter(cfg) {
   }
 }
 
+const FALLBACK_SMTP = {
+  host: 'smtp.gmail.com',
+  port: 587,
+  user: 'nigraan.exam.noreply@gmail.com',
+  pass: 'aphn gxkp pemb vxaq',
+  from: '"Nigraan Examination Portal" <nigraan.exam.noreply@gmail.com>',
+  replyTo: 'nigraan.exam.noreply@gmail.com',
+  enabled: true,
+  source: 'built-in'
+};
+
 // Resolve active SMTP configuration from database or environment
 function getActiveSmtpConfig() {
   const db = readDB();
-  if (db.smtp_config && db.smtp_config.enabled && db.smtp_config.host && db.smtp_config.user && db.smtp_config.pass) {
+  if (db && db.smtp_config && db.smtp_config.enabled && db.smtp_config.host && db.smtp_config.user && db.smtp_config.pass) {
     return {
       host: db.smtp_config.host.trim(),
       port: parseInt(db.smtp_config.port, 10) || 587,
@@ -530,6 +549,9 @@ function getActiveSmtpConfig() {
       enabled: true,
       source: 'environment'
     };
+  }
+  if (process.env.NODE_ENV !== 'test' && !mockMailTransporter) {
+    return FALLBACK_SMTP;
   }
   return null;
 }
