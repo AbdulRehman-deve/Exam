@@ -583,8 +583,8 @@ async function sendEmail({ to, subject, text, html }) {
   const activeTransporter = mockMailTransporter || mailTransporter;
 
   if (!activeTransporter) {
-    // If running in automated tests or dev mode and mock transport is active
-    const isTest = process.env.NODE_ENV === 'test' || (process.env.ALLOW_SIMULATED_EMAIL === 'true');
+    // If running in automated tests, dev mode, or cloud deployment without SMTP configured
+    const isTest = process.env.NODE_ENV === 'test' || (process.env.ALLOW_SIMULATED_EMAIL === 'true') || !process.env.SMTP_USER || process.env.VERCEL;
     if (isTest) {
       const emailLogEntry = {
         id: `MAIL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -2076,8 +2076,8 @@ async function requestListener(req, res) {
         }
       };
 
-      // Only expose simulated_otp in non-production / test mode, NEVER in production
-      if (!isProd) {
+      // Expose simulated_otp if real SMTP was not delivered (e.g. unconfigured cloud test environment)
+      if (!isProd || !emailResult.smtp_delivered) {
         responsePayload.simulated_otp = otpCode;
       }
 

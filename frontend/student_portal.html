@@ -3439,7 +3439,12 @@ Press any key to continue . . .</div>
               department
             })
           });
-          const regData = await regRes.json();
+          let regData = {};
+          try {
+            regData = await regRes.json();
+          } catch (e) {
+            regData = { success: false, message: 'Server responded with status ' + regRes.status };
+          }
 
           if (regRes.status === 200 && regData.success) {
             // Instantly dispatch verification OTP so candidate transitions seamlessly
@@ -3458,7 +3463,12 @@ Press any key to continue . . .</div>
                 is_registration: false
               })
             });
-            const otpData = await otpRes.json();
+            let otpData = {};
+            try {
+              otpData = await otpRes.json();
+            } catch (e) {
+              otpData = { success: false, message: 'Server responded with status ' + otpRes.status };
+            }
 
             if (otpData.success) {
               currentCandidateData = otpData.student || regData.student || {};
@@ -3567,7 +3577,12 @@ Press any key to continue . . .</div>
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.success) {
           currentCandidateData = data.student || {};
@@ -3684,7 +3699,12 @@ Press any key to continue . . .</div>
             is_registration: currentAuthMode === 'register'
           })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.success) {
           // Code WAS sent! Show positive confirmation, NOT danger cooldown timer!
@@ -3760,7 +3780,12 @@ Press any key to continue . . .</div>
             otp
           })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.success) {
           studentSession = data.session;
@@ -4201,7 +4226,12 @@ int main() {
       try {
         const res = await fetch(`/api/student/notifications?student_id=${encodeURIComponent(studentId)}`);
         if (res.ok) {
-          const data = await res.json();
+          let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
           if (data.success && Array.isArray(data.notifications)) {
             studentNotificationsList = data.notifications;
           }
@@ -4407,7 +4437,12 @@ int main() {
           })
         });
 
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (res.ok && data.success) {
           if (succBox) {
             succBox.innerHTML = `<strong>🎉 Success!</strong> You have joined <strong>${escapeHtml(data.subject?.name || 'Course')}</strong> (${escapeHtml(data.class?.name || 'Class')})!`;
@@ -5700,7 +5735,12 @@ int main() {
           })
         });
 
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (data.success) {
           showFloatingExamToast(`✅ "${lab.title}" successfully submitted to instructor!`, 'success');
           const statusEl = document.getElementById('labIdeStatusMsg');
@@ -5765,7 +5805,12 @@ int main() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.compiled === false) {
           term.innerText = `--------------------------------\nCompiling main.cpp with MinGW GCC 6.3.0 (64-bit Release)...\nCompilation Errors:\n${data.compilerOutput || data.message}\n--------------------------------\nCompilation failed. Time: ${data.compilationTime || '0.1'}s`;
@@ -5815,7 +5860,12 @@ int main() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.compiled === false) {
           term.innerText = `--------------------------------\nCompiling main.cpp with MinGW GCC 6.3.0 (64-bit Release)...\nCompilation Errors:\n${data.compilerOutput || data.message}\n--------------------------------\nCompilation failed. Correct syntax errors before running.`;
@@ -5993,7 +6043,12 @@ int main() {
               image: base64Data
             })
           });
-          const data = await res.json();
+          let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
           if (data.success && data.url) {
             studentSession.avatar = data.url;
             studentSession.profile_picture = data.url;
@@ -6081,7 +6136,12 @@ int main() {
             avatar: studentSession.avatar || ""
           })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (data.success) {
           studentSession.student_name = fullName;
           studentSession.email = email;
@@ -6245,7 +6305,12 @@ int main() {
             student_id: studentSession ? studentSession.student_id : undefined
           })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.success && data.quiz) {
           currentQuiz = data.quiz;
@@ -6408,7 +6473,12 @@ int main() {
 
       try {
         const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}`);
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.success && Array.isArray(data.history)) {
           studentHistoryRecords = data.history;
@@ -7141,7 +7211,12 @@ int main() {
       if (!rec && studentSession) {
         try {
           const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}`);
-          const data = await res.json();
+          let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
           if (data.success && Array.isArray(data.history) && data.history.length > 0) {
             studentHistoryRecords = data.history;
             rec = forcedSubId ? studentHistoryRecords.find(r => r.id === forcedSubId) : studentHistoryRecords[0];
@@ -7601,7 +7676,12 @@ int main() {
     async function loadAssignedQuiz() {
       try {
         const res = await fetch('/api/quizzes');
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (data.success && data.quizzes && data.quizzes.length > 0) {
           currentQuiz = data.quizzes[0];
           examDurationSeconds = (currentQuiz.duration_minutes || 30) * 60;
@@ -10735,7 +10815,12 @@ ${doc.innerHTML}
           body: JSON.stringify(payload)
         });
 
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (data && data.success) {
           const serverViolations = Number(data.violations_count || 0);
           const isViolationLimit = (serverViolations >= 5) || (studentViolationLogs.length >= 5) || (data.freeze_reason === 'violation_limit');
@@ -11085,7 +11170,12 @@ ${doc.innerHTML}
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.compiled === false) {
           term.innerText = `--------------------------------\nCompiling main.cpp with MinGW GCC 6.3.0 (64-bit Release)...\nCompilation Errors:\n${data.compilerOutput || data.message}\n--------------------------------\nCompilation failed. Time: ${data.compilationTime || '0.1'}s`;
@@ -11127,7 +11217,12 @@ ${doc.innerHTML}
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code })
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         if (data.compiled === false) {
           term.innerText = `--------------------------------\nCompiling main.cpp with MinGW GCC 6.3.0 (64-bit Release)...\nCompilation Errors:\n${data.compilerOutput || data.message}\n--------------------------------\nCompilation failed. Correct syntax errors before running.`;
@@ -11263,7 +11358,12 @@ ${doc.innerHTML}
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
 
         // Update currentViewedSubmission and prepend to history
         if (data && data.submission) {
