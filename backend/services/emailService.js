@@ -68,7 +68,7 @@ function buildTransporter(cfg) {
 }
 
 function initSmtp() {
-  const cfg = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+  let cfg = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     ? {
         host: process.env.SMTP_HOST.trim(),
         port: parseInt(process.env.SMTP_PORT, 10) || 587,
@@ -78,6 +78,36 @@ function initSmtp() {
         replyTo: process.env.SMTP_REPLY_TO || 'no-reply@nigraan.com',
       }
     : null;
+
+  if (!cfg) {
+    try {
+      const fs = require('fs');
+      const path = require('path');
+      const dbPaths = [
+        path.join(__dirname, '../nigraan_database.json'),
+        path.join(__dirname, '../../nigraan_database.json'),
+        path.join(process.cwd(), 'backend/nigraan_database.json'),
+        path.join(process.cwd(), 'frontend/api/nigraan_database.json'),
+        path.join(process.cwd(), 'nigraan_database.json')
+      ];
+      for (const p of dbPaths) {
+        if (fs.existsSync(p)) {
+          const dbData = JSON.parse(fs.readFileSync(p, 'utf8'));
+          if (dbData && dbData.smtp_config && dbData.smtp_config.host && dbData.smtp_config.user && dbData.smtp_config.pass) {
+            cfg = {
+              host: dbData.smtp_config.host.trim(),
+              port: parseInt(dbData.smtp_config.port, 10) || 587,
+              user: dbData.smtp_config.user.trim(),
+              pass: sanitizeSmtpPass(dbData.smtp_config.pass),
+              from: dbData.smtp_config.from || '"Nigraan Portal" <no-reply@nigraan.com>',
+              replyTo: dbData.smtp_config.reply_to || 'no-reply@nigraan.com',
+            };
+            break;
+          }
+        }
+      }
+    } catch (e) {}
+  }
 
   if (cfg) {
     currentSmtpConfig = cfg;
@@ -138,7 +168,11 @@ async function sendEmail({ to, subject, text, html }) {
     return { success: false, error_code: 'SMTP_UNCONFIGURED', message: 'SMTP not configured.' };
   }
 
-  const activeTransporter = mockMailTransporter || mailTransporter;
+  let activeTransporter = mockMailTransporter || mailTransporter;
+  if (!activeTransporter && !mockMailTransporter) {
+    initSmtp();
+    activeTransporter = mockMailTransporter || mailTransporter;
+  }
 
   if (!activeTransporter) {
     const isTest = process.env.NODE_ENV === 'test' || process.env.ALLOW_SIMULATED_EMAIL === 'true' || process.env.NODE_ENV === 'development';

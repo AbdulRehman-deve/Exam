@@ -580,7 +580,11 @@ async function sendEmail({ to, subject, text, html }) {
   const replyToHeader = (currentSmtpConfig && currentSmtpConfig.replyTo) || process.env.SMTP_REPLY_TO || "no-reply@Nigraan.com";
 
   // Active transporter: prefer mock for tests, else live mailTransporter
-  const activeTransporter = mockMailTransporter || mailTransporter;
+  let activeTransporter = mockMailTransporter || mailTransporter;
+  if (!activeTransporter && !mockMailTransporter) {
+    initMailTransporter();
+    activeTransporter = mockMailTransporter || mailTransporter;
+  }
 
   if (!activeTransporter) {
     // If running in automated tests, dev mode, or cloud deployment without SMTP configured

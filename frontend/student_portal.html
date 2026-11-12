@@ -2679,8 +2679,8 @@ Press any key to continue . . .</div>
     </div>
   </div>
 
-  <!-- Mailbox Simulator Modal (for immediate offline testing) -->
-  <div id="mailboxModal" class="mailbox-modal">
+  <!-- Mailbox Simulator Modal (Disabled: candidate verification OTPs are delivered via real SMTP email) -->
+  <div id="mailboxModal" class="mailbox-modal" style="display: none !important;">
     <div class="mailbox-header">
       <div style="font-size: 0.85rem; font-weight: 700;">📬 Simulated Mailbox</div>
       <button style="background: transparent; border: none; color: var(--text-muted); cursor: pointer;"
@@ -3502,20 +3502,6 @@ Press any key to continue . . .</div>
                 otpInput.focus();
               }
 
-              if (otpData.simulated_otp && !otpData.smtp_delivered) {
-                const mailbox = document.getElementById('mailboxModal');
-                if (mailbox) {
-                  document.getElementById('mailboxContent').innerHTML = `
-                    <div><strong>From:</strong> Nigraan Exam Proctor &lt;evaluations@university.edu.pk&gt;</div>
-                    <div style="margin-top: 4px;"><strong>To:</strong> ${email}</div>
-                    <div style="margin: 0.75rem 0; font-size: 1.1rem; font-weight: 700; color: var(--primary-light); font-family: var(--font-code);">
-                      OTP Code: ${otpData.simulated_otp}
-                    </div>
-                    <div style="font-size: 0.75rem; color: var(--text-muted);">Valid for 5 minutes. (Local Test Simulator)</div>
-                  `;
-                  mailbox.classList.add('active');
-                }
-              }
               return;
             } else {
               alertBox.className = 'alert-box warning';
@@ -3604,13 +3590,13 @@ Press any key to continue . . .</div>
           // Code was sent successfully! Show positive confirmation, NOT danger cooldown timer!
           alertBox.className = 'alert-box success';
           alertBox.style.display = 'block';
-          alertBox.innerHTML = `✅ Verification code has been sent to <strong>${escapeHtml(email)}</strong>.`;
+          alertBox.innerHTML = `✅ A 6-digit verification code has been dispatched to <strong>${escapeHtml(email)}</strong>. Please check your personal inbox (and spam/junk folder) to retrieve your code.`;
           setTimeout(() => {
             if (alertBox && alertBox.classList.contains('success')) {
               alertBox.style.display = 'none';
               alertBox.innerHTML = '';
             }
-          }, 4500);
+          }, 6000);
 
           startResendCountdown(data.resend_cooldown_seconds || 60, false);
 
@@ -3619,22 +3605,6 @@ Press any key to continue . . .</div>
           if (otpInput) {
             otpInput.value = '';
             otpInput.focus();
-          }
-
-          // In dev/test simulation only, show preview modal if present
-          if (data.simulated_otp && !data.smtp_delivered) {
-            const mailbox = document.getElementById('mailboxModal');
-            if (mailbox) {
-              document.getElementById('mailboxContent').innerHTML = `
-                <div><strong>From:</strong> Nigraan Exam Proctor &lt;evaluations@university.edu.pk&gt;</div>
-                <div style="margin-top: 4px;"><strong>To:</strong> ${email}</div>
-                <div style="margin: 0.75rem 0; font-size: 1.1rem; font-weight: 700; color: var(--primary-light); font-family: var(--font-code);">
-                  OTP Code: ${data.simulated_otp}
-                </div>
-                <div style="font-size: 0.75rem; color: var(--text-muted);">Valid for 5 minutes. (Local Test Simulator)</div>
-              `;
-              mailbox.classList.add('active');
-            }
           }
         } else {
           alertBox.className = 'alert-box danger';

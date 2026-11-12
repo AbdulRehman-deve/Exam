@@ -18676,7 +18676,15 @@
       "message_id": "<mock-1794367758435@nigraan.test>"
     }
   ],
-  "smtp_config": null,
+  "smtp_config": {
+    "enabled": true,
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "user": "nigraan.exam.noreply@gmail.com",
+    "pass": "aphn gxkp pemb vxaq",
+    "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+    "reply_to": "nigraan.exam.noreply@gmail.com"
+  },
   "labs": [],
   "lab_subjects": [
     {
