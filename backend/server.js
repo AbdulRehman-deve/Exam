@@ -4790,8 +4790,9 @@ async function requestListener(req, res) {
       if (!gppPath) {
         return sendJSON(res, 200, {
           success: false,
+          compiled: false,
           noCompiler: true,
-          message: "MinGW GCC compiler not found in local environment. Using client syntax engine."
+          message: "MinGW GCC compiler not found in host environment. Utilizing client syntax and execution engine."
         });
       }
 
