@@ -5,6 +5,11 @@
       "includeFiles": "api/nigraan_database.json"
     }
   },
+  "functions": {
+    "api/**/*.js": {
+      "includeFiles": "api/nigraan_database.json"
+    }
+  },
   "rewrites": [
     {
       "source": "/student",
