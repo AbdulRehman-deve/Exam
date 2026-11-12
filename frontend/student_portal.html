@@ -14,7 +14,7 @@
     rel="stylesheet">
 
   <!-- External Stylesheet with cache bust -->
-  <link rel="stylesheet" href="student_portal.css?v=2.7.0">
+  <link rel="stylesheet" href="student_portal.css?v=2.8.0">
 
   <!-- Instant Theme Engine for Login Card -->
   <style>
@@ -490,36 +490,38 @@
         </div>
 
         <!-- Enrolled Subjects & Assessments Summary in Tab 1 -->
-        <div id="examGateSubjectSummary" class="card" style="margin-top: 1rem; padding: 1.25rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; flex-wrap: wrap; gap: 0.5rem;">
+        <div id="examGateSubjectSummary" class="gate-subject-summary-card">
+          <div class="gate-subject-header-row">
             <div>
-              <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--primary-light); letter-spacing: 0.5px;">Academic Coursework</span>
-              <h4 style="font-family: var(--font-heading); font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin: 2px 0 0 0;">
-                📚 Enrolled Course Subjects &amp; Assessment Counts
+              <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--primary-light); letter-spacing: 0.75px;">Academic Coursework &amp; Enrollment</span>
+              <h4 style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 3px 0 0 0; display: flex; align-items: center; gap: 8px;">
+                <span>📚</span> Enrolled Course Subjects &amp; Assessment Counts
               </h4>
+              <p style="font-size: 0.82rem; color: var(--text-muted); margin: 4px 0 0 0;">
+                Overview of active curriculum subjects, scheduled examination papers, Dev-C++ labs, and your completed assessment record.
+              </p>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" onclick="switchBriefingTab('history')" style="font-size: 0.78rem;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchBriefingTab('history')" style="font-size: 0.82rem; padding: 0.55rem 1rem;">
               📜 View Full Subject Dossier &amp; Grades →
             </button>
           </div>
-          <div id="gateSubjectCardsRow" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem;">
+          <div id="gateSubjectCardsRow" class="gate-course-grid">
             <!-- Populated via renderGateSubjectCards() -->
           </div>
         </div>
 
         <!-- Assessment Particulars Card (Locked vs Unlocked States) -->
         <div id="examLockedState" class="locked-placeholder-card">
-          <div style="font-size: 3rem; margin-bottom: 0.75rem;">🔒</div>
-          <h3 style="font-family: var(--font-heading); font-size: 1.2rem; font-weight: 700; color: var(--text-main);">
+          <div class="locked-icon-shield">🔒</div>
+          <h3 style="font-family: var(--font-heading); font-size: 1.35rem; font-weight: 800; color: var(--text-main); letter-spacing: 0.3px;">
             Examination Workspace Locked
           </h3>
-          <p style="font-size: 0.85rem; color: var(--text-muted); max-width: 440px; margin: 0.5rem auto 1.5rem;">
+          <p style="font-size: 0.88rem; color: var(--text-muted); max-width: 480px; margin: 0.65rem auto 1.5rem; line-height: 1.6;">
             Please enter your instructor's 6-digit Exam Access Key in the box above to load exam particulars, review the
             proctoring guidelines, and enter the assessment.
           </p>
-          <div
-            style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--primary-light); background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.25); padding: 4px 12px; border-radius: 9999px;">
-            <span>ℹ️ Waiting for authorized teacher access key</span>
+          <div class="gate-lock-status-pill">
+            <span>🛡️ Secure Examination Terminal &bull; Waiting for authorized teacher access key</span>
           </div>
         </div>
 
@@ -6651,26 +6653,45 @@ int main() {
 
       const subjects = summaries || [];
       if (subjects.length === 0) {
-        container.innerHTML = `<div style="grid-column: 1 / -1; color: var(--text-muted); font-size: 0.85rem;">No course subjects enrolled.</div>`;
+        container.innerHTML = `<div style="grid-column: 1 / -1; color: var(--text-muted); font-size: 0.88rem; padding: 2rem 1rem; text-align: center; background: rgba(15, 23, 42, 0.4); border-radius: 10px; border: 1px dashed var(--border-subtle);">No course subjects currently enrolled. Join a class via Classroom code.</div>`;
         return;
       }
 
       container.innerHTML = subjects.map(subj => {
+        const completedCount = subj.student_assessments_completed || 0;
+        const hasCompleted = completedCount > 0;
         return `
-          <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.85rem 1rem; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 1.4rem;">${escapeHtml(subj.icon || '📚')}</span>
-              <div>
-                <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-main);">${escapeHtml(subj.code)}: ${escapeHtml(subj.name)}</div>
-                <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">
-                  📝 ${subj.total_quizzes_conducted} Quizzes • 💻 ${subj.total_labs_conducted} Lab Evaluations
+          <div class="gate-course-card" onclick="switchBriefingTab('history'); setHistorySubjectFilter('${escapeHtml(subj.code)}');" title="Click to view academic dossier for ${escapeHtml(subj.code)}">
+            <div>
+              <div class="gate-course-card-top">
+                <div class="gate-course-icon-badge">
+                  ${escapeHtml(subj.icon || '📚')}
+                </div>
+                <div class="gate-course-badges">
+                  <span class="gate-code-badge">${escapeHtml(subj.code)}</span>
+                  <span class="gate-completed-pill ${hasCompleted ? 'has-completed' : ''}">
+                    ${hasCompleted ? '✓ ' + completedCount + ' Completed' : '0 Completed'}
+                  </span>
                 </div>
               </div>
+
+              <div class="gate-course-title">${escapeHtml(subj.name)}</div>
+              <div class="gate-course-dept">🏛️ ${escapeHtml(subj.department || 'Computer Science')}</div>
             </div>
-            <div style="text-align: right; font-size: 0.75rem;">
-              <span class="brand-badge" style="background: rgba(99, 102, 241, 0.12); color: var(--primary-light); font-weight: 700; padding: 2px 8px; border-radius: 4px;">
-                ${subj.student_assessments_completed} Completed
-              </span>
+
+            <div class="gate-course-metrics-row">
+              <div class="gate-course-metric-item">
+                <span class="gate-course-metric-label">Quizzes</span>
+                <span class="gate-course-metric-val">
+                  <span>📝</span> ${subj.total_quizzes_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
+                </span>
+              </div>
+              <div class="gate-course-metric-item">
+                <span class="gate-course-metric-label">Lab Evaluations</span>
+                <span class="gate-course-metric-val">
+                  <span>💻</span> ${subj.total_labs_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
+                </span>
+              </div>
             </div>
           </div>
         `;

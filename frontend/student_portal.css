@@ -1650,16 +1650,225 @@
       border: 1px solid rgba(16, 185, 129, 0.4);
       border-radius: var(--radius-lg);
       padding: 2rem;
+      margin-top: 2rem;
+      margin-bottom: 2rem;
       box-shadow: 0 10px 30px rgba(16, 185, 129, 0.08);
       animation: fadeInSlideUp 0.35s ease forwards;
     }
 
     .locked-placeholder-card {
-      background: var(--bg-card);
-      border: 1px dashed var(--border-subtle);
+      background: linear-gradient(180deg, rgba(22, 27, 46, 0.75) 0%, rgba(15, 23, 42, 0.95) 100%);
+      border: 1px dashed rgba(99, 102, 241, 0.35);
       border-radius: var(--radius-lg);
-      padding: 3rem 2rem;
+      padding: 3.5rem 2rem;
       text-align: center;
+      margin-top: 2.25rem;
+      margin-bottom: 2rem;
+      box-shadow: 0 12px 35px -10px rgba(0, 0, 0, 0.45);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .locked-icon-shield {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.22) 0%, rgba(99, 102, 241, 0.05) 70%);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.2rem;
+      margin: 0 auto 1.25rem;
+      box-shadow: 0 0 35px rgba(99, 102, 241, 0.25);
+      animation: pulseGateLockGlow 3s infinite alternate;
+    }
+
+    @keyframes pulseGateLockGlow {
+      0% { box-shadow: 0 0 20px rgba(99, 102, 241, 0.15); transform: scale(1); }
+      100% { box-shadow: 0 0 35px rgba(99, 102, 241, 0.35); transform: scale(1.03); }
+    }
+
+    .gate-lock-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--primary-light);
+      background: rgba(99, 102, 241, 0.1);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      padding: 6px 16px;
+      border-radius: 9999px;
+      margin-top: 0.5rem;
+    }
+
+    /* Coursework Gateway Overview Card & Cards Grid */
+    .gate-subject-summary-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.75rem 2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 2.25rem;
+      box-shadow: 0 6px 24px -4px rgba(0, 0, 0, 0.3);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .gate-subject-summary-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #6366f1 0%, #a855f7 50%, #06b6d4 100%);
+    }
+
+    .gate-subject-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5rem;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .gate-course-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .gate-course-card {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.9) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 1.35rem 1.4rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 185px;
+      transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .gate-course-card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(99, 102, 241, 0.5);
+      box-shadow: 0 12px 28px -4px rgba(99, 102, 241, 0.25);
+      background: linear-gradient(145deg, rgba(37, 51, 74, 0.8) 0%, rgba(17, 26, 48, 0.95) 100%);
+    }
+
+    .gate-course-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.85rem;
+    }
+
+    .gate-course-icon-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      flex-shrink: 0;
+      box-shadow: 0 0 15px rgba(99, 102, 241, 0.15);
+    }
+
+    .gate-course-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .gate-code-badge {
+      font-family: var(--font-code);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #c7d2fe;
+      background: rgba(99, 102, 241, 0.18);
+      border: 1px solid rgba(99, 102, 241, 0.32);
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+    }
+
+    .gate-completed-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #94a3b8;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 3px 9px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .gate-completed-pill.has-completed {
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.32);
+    }
+
+    .gate-course-title {
+      font-family: var(--font-heading);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.35;
+      margin-bottom: 0.25rem;
+    }
+
+    .gate-course-dept {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-bottom: 1rem;
+    }
+
+    .gate-course-metrics-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      padding: 0.65rem 0.85rem;
+    }
+
+    .gate-course-metric-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .gate-course-metric-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .gate-course-metric-val {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
 
     .exam-particulars-grid {
