@@ -5,12 +5,27 @@
       "includeFiles": "api/nigraan_database.json"
     }
   },
-  "functions": {
-    "api/**/*.js": {
-      "includeFiles": "api/nigraan_database.json"
-    }
-  },
   "rewrites": [
+    {
+      "source": "/api/upload/:path*",
+      "destination": "/api/upload/:path*"
+    },
+    {
+      "source": "/api/student/profile/update",
+      "destination": "/api/student/profile/update"
+    },
+    {
+      "source": "/api/student/:path*",
+      "destination": "/api/student/:path*"
+    },
+    {
+      "source": "/api/teacher/profile/update",
+      "destination": "/api/teacher/profile/update"
+    },
+    {
+      "source": "/api/teacher/:path*",
+      "destination": "/api/teacher/:path*"
+    },
     {
       "source": "/student",
       "destination": "/student_portal"

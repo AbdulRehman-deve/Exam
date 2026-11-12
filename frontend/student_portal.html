@@ -6063,11 +6063,11 @@ int main() {
             })
           });
           let data = {};
-        try {
-          data = await res.json();
-        } catch (e) {
-          data = { success: false, message: 'Server responded with status ' + res.status };
-        }
+          try {
+            data = await res.json();
+          } catch (e) {
+            data = { success: false, message: 'Server responded with status ' + res.status };
+          }
           if (data.success && data.url) {
             studentSession.avatar = data.url;
             studentSession.profile_picture = data.url;
@@ -6075,9 +6075,20 @@ int main() {
               localStorage.setItem(`student_avatar_${studentSession.student_id}`, data.url);
             } catch (e) { }
             updateAvatarDisplays(data.url, initials);
+          } else {
+            studentSession.avatar = base64Data;
+            studentSession.profile_picture = base64Data;
+            try {
+              localStorage.setItem(`student_avatar_${studentSession.student_id}`, base64Data);
+            } catch (e) { }
           }
         } catch (uploadErr) {
           console.error('Avatar upload error:', uploadErr);
+          studentSession.avatar = base64Data;
+          studentSession.profile_picture = base64Data;
+          try {
+            localStorage.setItem(`student_avatar_${studentSession.student_id}`, base64Data);
+          } catch (e) { }
         }
 
         const alertBox = document.getElementById('profileAlertBox');

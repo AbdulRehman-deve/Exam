@@ -699,6 +699,19 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+let storageService = null;
+try {
+  storageService = require('./services/storageService');
+} catch (e1) {
+  try {
+    storageService = require('../backend/services/storageService');
+  } catch (e2) {
+    try {
+      storageService = require('./backend/services/storageService');
+    } catch (e3) {}
+  }
+}
+
 // Helper to parse JSON body
 function parseJSONBody(req) {
   if (req.body && typeof req.body === 'object') {
@@ -715,7 +728,7 @@ function parseJSONBody(req) {
     let body = '';
     req.on('data', chunk => {
       body += chunk.toString();
-      if (body.length > 5 * 1024 * 1024) { // 5MB limit
+      if (body.length > 10 * 1024 * 1024) { // 10MB limit
         reject(new Error('Payload too large'));
       }
     });
@@ -2669,6 +2682,7 @@ async function requestListener(req, res) {
           full_name: student.full_name,
           email: student.email,
           avatar: student.avatar || "",
+          profile_picture: student.profile_picture || student.avatar || "",
           department: student.department || "Computer Science",
           academic_batch: student.academic_batch || "BS Computer Science (4th Semester)",
           section: student.section || "BSCS-4A",
@@ -2704,6 +2718,22 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: "Student ID and Full Name are required." });
       }
 
+      let avatarUrl = body.avatar !== undefined ? body.avatar : undefined;
+      if (avatarUrl && typeof avatarUrl === 'string' && avatarUrl.startsWith('data:image/')) {
+        try {
+          if (storageService && typeof storageService.saveProfilePicture === 'function') {
+            const saved = await storageService.saveProfilePicture({
+              userType: 'student',
+              userId: studentId,
+              dataOrBuffer: avatarUrl
+            });
+            avatarUrl = saved.relativeUrl || avatarUrl;
+          }
+        } catch (imgErr) {
+          console.warn('⚠️ [Student Profile Picture Save Warning]:', imgErr.message);
+        }
+      }
+
       const db = readDB();
       if (!db.students) db.students = [];
 
@@ -2713,7 +2743,8 @@ async function requestListener(req, res) {
           student_id: studentId,
           full_name: fullName,
           email: (body.email || "").trim().toLowerCase() || `${studentId.toLowerCase()}@university.edu.pk`,
-          avatar: body.avatar || "",
+          avatar: avatarUrl || "",
+          profile_picture: avatarUrl || "",
           department: department || "Computer Science",
           academic_batch: academicBatch || "BS Computer Science (4th Semester)",
           section: section || "BSCS-4A",
@@ -2728,7 +2759,10 @@ async function requestListener(req, res) {
         if (section) student.section = section;
         if (phone) student.phone = phone;
         if (body.email) student.email = body.email.trim().toLowerCase();
-        if (body.avatar !== undefined) student.avatar = body.avatar;
+        if (avatarUrl !== undefined) {
+          student.avatar = avatarUrl;
+          student.profile_picture = avatarUrl;
+        }
         student.updated_at = new Date().toISOString();
       }
 
@@ -2736,7 +2770,10 @@ async function requestListener(req, res) {
       if (db.active_sessions && db.active_sessions[studentId]) {
         db.active_sessions[studentId].student_name = fullName;
         if (body.email) db.active_sessions[studentId].email = student.email;
-        if (body.avatar !== undefined) db.active_sessions[studentId].avatar = student.avatar;
+        if (avatarUrl !== undefined) {
+          db.active_sessions[studentId].avatar = student.avatar;
+          db.active_sessions[studentId].profile_picture = student.profile_picture;
+        }
       }
 
       // Sync submissions student_name
@@ -2758,6 +2795,211 @@ async function requestListener(req, res) {
         success: true,
         message: "Student profile updated successfully.",
         student: student
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // Profile Picture Upload, Retrieval & Removal (/api/upload/profile-picture & /api/upload/avatar)
+  if (req.method === 'POST' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const body = await parseJSONBody(req);
+      const { user_type, user_id, image, roll_number, username } = body || {};
+      const rawUserType = (user_type || (roll_number ? 'student' : (username ? 'teacher' : 'student'))).toLowerCase();
+      const isStudent = rawUserType === 'student';
+      const targetUserId = (user_id || (isStudent ? roll_number : username) || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: isStudent ? 'Student Roll Number / ID is required.' : 'Teacher Username / ID is required.'
+        });
+      }
+
+      if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: 'Valid image base64 data URL is required (e.g. data:image/jpeg;base64,...).'
+        });
+      }
+
+      let savedUrl = image;
+      let filename = `${targetUserId}.jpg`;
+
+      if (storageService && typeof storageService.saveProfilePicture === 'function') {
+        try {
+          const result = await storageService.saveProfilePicture({
+            userType: isStudent ? 'student' : 'teacher',
+            userId: targetUserId,
+            dataOrBuffer: image
+          });
+          savedUrl = result.relativeUrl || image;
+          filename = result.filename || filename;
+        } catch (saveErr) {
+          console.warn('⚠️ [Storage Service Warning]:', saveErr.message);
+          savedUrl = image;
+        }
+      }
+
+      const db = readDB();
+      if (isStudent) {
+        const normStudentId = targetUserId.toUpperCase();
+        if (!db.students) db.students = [];
+        let student = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (student) {
+          student.avatar = savedUrl;
+          student.profile_picture = savedUrl;
+          student.updated_at = new Date().toISOString();
+        } else {
+          student = {
+            student_id: normStudentId,
+            full_name: 'Candidate',
+            email: `${normStudentId.toLowerCase()}@university.edu.pk`,
+            avatar: savedUrl,
+            profile_picture: savedUrl,
+            department: 'Computer Science',
+            section: 'BSCS-4A',
+            created_at: new Date().toISOString()
+          };
+          db.students.push(student);
+        }
+        if (db.active_sessions && db.active_sessions[normStudentId]) {
+          db.active_sessions[normStudentId].avatar = savedUrl;
+          db.active_sessions[normStudentId].profile_picture = savedUrl;
+        }
+      } else {
+        const normUsername = targetUserId.toLowerCase();
+        if (!db.teachers) db.teachers = [];
+        let teacher = db.teachers.find(t =>
+          (t.username && t.username.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+        );
+        if (teacher) {
+          teacher.avatar_url = savedUrl;
+          teacher.profile_picture = savedUrl;
+          teacher.avatar = savedUrl;
+          teacher.updated_at = new Date().toISOString();
+        } else {
+          teacher = {
+            teacher_id: targetUserId,
+            username: normUsername,
+            full_name: 'Faculty Instructor',
+            email: `${normUsername}@university.edu.pk`,
+            avatar_url: savedUrl,
+            profile_picture: savedUrl,
+            avatar: savedUrl,
+            department: 'Computer Science'
+          };
+          db.teachers.push(teacher);
+        }
+      }
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `${isStudent ? 'Student' : 'Faculty'} profile photo uploaded and saved successfully to backend storage.`,
+        url: savedUrl,
+        filename: filename,
+        user_type: isStudent ? 'student' : 'teacher',
+        user_id: targetUserId
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'DELETE' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const body = await parseJSONBody(req).catch(() => ({}));
+      const userType = (body.user_type || parsedUrl.searchParams.get('user_type') || 'student').toLowerCase();
+      const isStudent = userType === 'student';
+      const targetUserId = (body.user_id || parsedUrl.searchParams.get('user_id') || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, { success: false, message: 'User ID is required.' });
+      }
+
+      if (storageService && typeof storageService.removeProfilePicture === 'function') {
+        try {
+          await storageService.removeProfilePicture({
+            userType: isStudent ? 'student' : 'teacher',
+            userId: targetUserId
+          });
+        } catch (e) {}
+      }
+
+      const db = readDB();
+      if (isStudent) {
+        const normStudentId = targetUserId.toUpperCase();
+        let student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (student) {
+          student.avatar = '';
+          student.profile_picture = '';
+          student.updated_at = new Date().toISOString();
+        }
+        if (db.active_sessions && db.active_sessions[normStudentId]) {
+          db.active_sessions[normStudentId].avatar = '';
+          db.active_sessions[normStudentId].profile_picture = '';
+        }
+      } else {
+        const normUsername = targetUserId.toLowerCase();
+        let teacher = (db.teachers || []).find(t =>
+          (t.username && t.username.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+        );
+        if (teacher) {
+          teacher.avatar_url = '';
+          teacher.profile_picture = '';
+          teacher.avatar = '';
+          teacher.updated_at = new Date().toISOString();
+        }
+      }
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: 'Profile picture removed successfully from backend storage and database.'
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'GET' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const userType = (parsedUrl.searchParams.get('user_type') || 'student').toLowerCase();
+      const targetUserId = (parsedUrl.searchParams.get('user_id') || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, { success: false, message: 'User ID is required.' });
+      }
+
+      let url = null;
+      if (storageService && typeof storageService.getProfilePictureUrl === 'function') {
+        url = storageService.getProfilePictureUrl({ userType, userId: targetUserId });
+      }
+
+      const db = readDB();
+      if (!url) {
+        if (userType === 'student') {
+          const normStudentId = targetUserId.toUpperCase();
+          const student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+          if (student) url = student.avatar || student.profile_picture || null;
+        } else {
+          const normUsername = targetUserId.toLowerCase();
+          const teacher = (db.teachers || []).find(t =>
+            (t.username && t.username.toLowerCase() === normUsername) ||
+            (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+          );
+          if (teacher) url = teacher.avatar_url || teacher.profile_picture || null;
+        }
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        exists: !!url,
+        url: url || ''
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -4925,11 +5167,17 @@ async function requestListener(req, res) {
     path.join(__dirname, '..', 'frontend', targetFile),
     path.join(process.cwd(), 'frontend', targetFile),
     path.join(__dirname, targetFile),
-    path.join(process.cwd(), targetFile)
+    path.join(process.cwd(), targetFile),
+    path.join(__dirname, '..', targetFile),
+    path.join(__dirname, '..', 'backend', targetFile)
   ];
 
   let filePath = candidateFilePaths.find(p => fs.existsSync(p));
   if (!filePath) {
+    if (pathname.startsWith('/uploads/') || pathname.startsWith('/api/')) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, message: 'Resource not found' }));
+    }
     const fallbackCandidates = [
       path.join(__dirname, 'frontend', 'index.html'),
       path.join(__dirname, '..', 'frontend', 'index.html'),

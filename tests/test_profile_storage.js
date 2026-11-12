@@ -11,6 +11,16 @@ const BASE_URL = 'http://localhost:3000';
 const SAMPLE_BASE64_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SAMPLE_BASE64_JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
+function getDiskPath(...parts) {
+  const candidates = [
+    path.join(__dirname, '..', 'backend', ...parts),
+    path.join(__dirname, ...parts),
+    path.join(process.cwd(), 'backend', ...parts),
+    path.join(process.cwd(), ...parts)
+  ];
+  return candidates.find(p => fs.existsSync(p)) || candidates[0];
+}
+
 async function runTests() {
   console.log('================================================================================');
   console.log('📁 STARTING PROFILE STORAGE & BACKEND ORGANIZATION TEST SUITE');
@@ -54,7 +64,7 @@ async function runTests() {
     studentPhotoUrl = data.url;
 
     // Verify physical file on disk
-    const diskPath = path.join(__dirname, 'uploads', 'profiles', 'students', 'FA22-BCS-9999001.png');
+    const diskPath = getDiskPath('uploads', 'profiles', 'students', 'FA22-BCS-9999001.png');
     assert(fs.existsSync(diskPath), `Physical file must exist on disk at: ${diskPath}`);
     const stat = fs.statSync(diskPath);
     assert(stat.size > 0, 'File must not be empty');
@@ -97,21 +107,21 @@ async function runTests() {
     assert(data.url.includes(`/uploads/profiles/teachers/${testTeacherUser}.jpg`), `Teacher photo must be in /uploads/profiles/teachers/: ${data.url}`);
     teacherPhotoUrl = data.url;
 
-    const diskPath = path.join(__dirname, 'uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`);
+    const diskPath = getDiskPath('uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`);
     assert(fs.existsSync(diskPath), `Physical teacher file must exist on disk at: ${diskPath}`);
   });
 
   // TEST 5: Verify Isolation between Students and Teachers folders
   await test('Strict Isolation: Student and Teacher photos stored in separated directories', async () => {
-    const studentDiskPath = path.join(__dirname, 'uploads', 'profiles', 'students', 'FA22-BCS-9999001.png');
-    const teacherDiskPath = path.join(__dirname, 'uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`);
+    const studentDiskPath = getDiskPath('uploads', 'profiles', 'students', 'FA22-BCS-9999001.png');
+    const teacherDiskPath = getDiskPath('uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`);
 
     assert(fs.existsSync(studentDiskPath), 'Student file exists in students/ folder');
     assert(fs.existsSync(teacherDiskPath), 'Teacher file exists in teachers/ folder');
 
     // Cross-check: student file must NOT be in teachers folder, and vice versa
-    const studentInTeacherDir = path.join(__dirname, 'uploads', 'profiles', 'teachers', 'FA22-BCS-9999001.png');
-    const teacherInStudentDir = path.join(__dirname, 'uploads', 'profiles', 'students', `${testTeacherUser}.jpg`);
+    const studentInTeacherDir = getDiskPath('uploads', 'profiles', 'teachers', 'FA22-BCS-9999001.png');
+    const teacherInStudentDir = getDiskPath('uploads', 'profiles', 'students', `${testTeacherUser}.jpg`);
 
     assert(!fs.existsSync(studentInTeacherDir), 'Student file must not leak into teachers directory');
     assert(!fs.existsSync(teacherInStudentDir), 'Teacher file must not leak into students directory');
@@ -136,7 +146,7 @@ async function runTests() {
     assert(data.student.avatar.startsWith('/uploads/profiles/students/FA22-BCS-9999002'), `Saved URL should be relative path: ${data.student.avatar}`);
     assert(!data.student.avatar.startsWith('data:image'), 'Must NOT save raw base64 data to MongoDB');
 
-    const diskPath = path.join(__dirname, 'uploads', 'profiles', 'students', 'FA22-BCS-9999002.png');
+    const diskPath = getDiskPath('uploads', 'profiles', 'students', 'FA22-BCS-9999002.png');
     assert(fs.existsSync(diskPath), 'Photo file must exist on backend disk');
   });
 
@@ -156,8 +166,8 @@ async function runTests() {
     assert.strictEqual(data.success, true);
     assert(data.url.endsWith('.jpg'), `New file should be .jpg: ${data.url}`);
 
-    const oldPngPath = path.join(__dirname, 'uploads', 'profiles', 'students', `${testStudentId}.png`);
-    const newJpgPath = path.join(__dirname, 'uploads', 'profiles', `${data.url.replace('/uploads/profiles/', '')}`);
+    const oldPngPath = getDiskPath('uploads', 'profiles', 'students', `${testStudentId}.png`);
+    const newJpgPath = getDiskPath('uploads', 'profiles', `${data.url.replace('/uploads/profiles/', '')}`);
 
     assert(fs.existsSync(newJpgPath), 'New JPG file must exist');
     assert(!fs.existsSync(oldPngPath), 'Old PNG file should have been cleaned up automatically');
@@ -178,7 +188,7 @@ async function runTests() {
     assert.strictEqual(data.success, true);
 
     // Verify file deleted from disk
-    const jpgPath = path.join(__dirname, 'uploads', 'profiles', 'students', `${testStudentId}.jpg`);
+    const jpgPath = getDiskPath('uploads', 'profiles', 'students', `${testStudentId}.jpg`);
     assert(!fs.existsSync(jpgPath), 'File must be deleted from backend disk');
 
     // Verify database record has cleared avatar
@@ -189,10 +199,10 @@ async function runTests() {
 
   // Clean up student 2 and teacher test files
   try {
-    fs.unlinkSync(path.join(__dirname, 'uploads', 'profiles', 'students', 'FA22-BCS-9999002.png'));
+    fs.unlinkSync(getDiskPath('uploads', 'profiles', 'students', 'FA22-BCS-9999002.png'));
   } catch (e) { }
   try {
-    fs.unlinkSync(path.join(__dirname, 'uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`));
+    fs.unlinkSync(getDiskPath('uploads', 'profiles', 'teachers', `${testTeacherUser}.jpg`));
   } catch (e) { }
 
   console.log('\n================================================================================');

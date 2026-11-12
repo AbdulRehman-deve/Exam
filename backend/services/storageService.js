@@ -14,11 +14,15 @@ const DOCUMENTS_DIR = path.join(ROOT_UPLOAD_DIR, 'documents');
 
 // Ensure all organized storage directories exist
 function ensureDirectories() {
-  [ROOT_UPLOAD_DIR, PROFILES_DIR, STUDENT_PROFILES_DIR, TEACHER_PROFILES_DIR, DOCUMENTS_DIR].forEach(dir => {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  });
+  try {
+    [ROOT_UPLOAD_DIR, PROFILES_DIR, STUDENT_PROFILES_DIR, TEACHER_PROFILES_DIR, DOCUMENTS_DIR].forEach(dir => {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    });
+  } catch (e) {
+    // Graceful on read-only serverless filesystems
+  }
 }
 ensureDirectories();
 
@@ -93,7 +97,23 @@ async function saveProfilePicture({ userType, userId, dataOrBuffer, mimeType }) 
 
   const filename = `${cleanId}${ext}`;
   const absolutePath = path.join(targetDir, filename);
-  fs.writeFileSync(absolutePath, buffer);
+  try {
+    fs.writeFileSync(absolutePath, buffer);
+  } catch (err) {
+    if (err.code === 'EROFS' || (err.message && err.message.includes('read-only'))) {
+      const fallbackUrl = typeof dataOrBuffer === 'string'
+        ? dataOrBuffer
+        : `data:${mimeType || (ext === '.png' ? 'image/png' : 'image/jpeg')};base64,${buffer.toString('base64')}`;
+      return {
+        relativeUrl: fallbackUrl,
+        absolutePath: '',
+        filename,
+        userType: isStudent ? 'student' : 'teacher',
+        userId: cleanId
+      };
+    }
+    throw err;
+  }
 
   const relativeFolder = isStudent ? 'students' : 'teachers';
   const relativeUrl = `/uploads/profiles/${relativeFolder}/${filename}`;
