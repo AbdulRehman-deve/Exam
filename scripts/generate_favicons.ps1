@@ -76,3 +76,4 @@ $favBmp128.Dispose()
 $favBmp64.Dispose()
 
 Write-Host "SUCCESS: Generated all logo and favicon assets!"
+
