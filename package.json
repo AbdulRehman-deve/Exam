@@ -16,7 +16,8 @@
     "test:urdu": "node tests/test_urdu.js",
     "test:signup": "node tests/test_signup_flows.js",
     "test:scoping": "node tests/test_teacher_records_scoping.js",
-    "test:all": "node tests/test_suite.js && node tests/test_email_otp.js && node tests/test_exam_hierarchy_and_submissions.js && node tests/test_urdu.js && node tests/test_signup_flows.js && node tests/test_teacher_records_scoping.js",
+    "test:pdf": "node tests/test_pdf_export_structure.js",
+    "test:all": "node tests/test_suite.js && node tests/test_email_otp.js && node tests/test_exam_hierarchy_and_submissions.js && node tests/test_urdu.js && node tests/test_signup_flows.js && node tests/test_teacher_records_scoping.js && node tests/test_pdf_export_structure.js",
     "db:migrate:mongo": "node backend/scripts/migrate_to_mongo.js",
     "push": "git add -A && git commit -m \"chore: auto commit updates\" && git push origin main"
   },
