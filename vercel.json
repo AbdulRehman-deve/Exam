@@ -1,25 +1,23 @@
 {
+  "version": 2,
   "cleanUrls": true,
   "functions": {
-    "api/**/*.js": {
+    "api/index.js": {
       "includeFiles": "backend/nigraan_database.json"
-    },
-    "frontend/api/**/*.js": {
-      "includeFiles": "frontend/api/nigraan_database.json"
     }
   },
   "rewrites": [
     {
-      "source": "/api/upload/:path*",
-      "destination": "/frontend/api/upload/:path*"
+      "source": "/api",
+      "destination": "/api/index.js"
     },
     {
-      "source": "/api/student/profile/update",
-      "destination": "/frontend/api/student/profile/update"
+      "source": "/api/(.*)",
+      "destination": "/api/index.js?__api_path=$1"
     },
     {
-      "source": "/api/teacher/profile/update",
-      "destination": "/frontend/api/teacher/profile/update"
+      "source": "/uploads/(.*)",
+      "destination": "/api/index.js?__upload_path=$1"
     },
     {
       "source": "/student",
@@ -50,8 +48,8 @@
       "destination": "/frontend/index.html"
     },
     {
-      "source": "/:match*",
-      "destination": "/frontend/:match*"
+      "source": "/((?!api|uploads).*)",
+      "destination": "/frontend/$1"
     }
   ]
 }

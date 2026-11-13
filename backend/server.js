@@ -767,7 +767,7 @@ async function requestListener(req, res) {
   }
 
   const matchedPath = req.headers['x-matched-path'] || req.headers['x-invoke-path'];
-  const effectiveUrl = (matchedPath && matchedPath !== '/api' && matchedPath !== '/api/')
+  const effectiveUrl = (matchedPath && matchedPath !== '/api' && matchedPath !== '/api/' && matchedPath !== '/api/index' && matchedPath !== '/api/index.js')
     ? matchedPath
     : req.url;
   const parsedUrl = new URL(effectiveUrl, `http://${req.headers.host || 'localhost'}`);
