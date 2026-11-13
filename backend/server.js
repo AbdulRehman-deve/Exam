@@ -1,8 +1,9 @@
 // ============================================================================
 // Nigraan - Secure Examination & Evaluation Backend Server
-// Built-in Lightweight Database & Real-Time Session Engine (Zero External Dependencies)
+// Built-in Lightweight Database & Real-Time Session Engine (Express & Zero External Dependencies)
 // ============================================================================
 
+const express = require('express');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -5206,7 +5207,25 @@ async function requestListener(req, res) {
   });
 }
 
-const server = http.createServer(requestListener);
+const app = express();
+
+app.use(async (req, res, next) => {
+  try {
+    await requestListener(req, res);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err);
+  if (!res.headersSent) {
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, message: 'Internal Server Error', error: err.message }));
+  }
+});
+
+const server = http.createServer(app);
 
 if (require.main === module) {
   server.listen(PORT, async () => {
@@ -5220,6 +5239,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = requestListener;
+module.exports = app;
+module.exports.app = app;
 module.exports.server = server;
 module.exports.requestListener = requestListener;

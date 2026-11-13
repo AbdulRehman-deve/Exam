@@ -1,4 +1,6 @@
-const requestListener = require('../backend/server.js');
+const express = require('express');
+const serverExport = require('../backend/server.js');
+const requestListener = serverExport.requestListener || serverExport;
 
 module.exports = async (req, res) => {
   try {
