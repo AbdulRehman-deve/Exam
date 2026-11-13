@@ -62,3 +62,4 @@ check('Student PDF restores user scroll position in finally block',
 console.log('\n================================================================');
 console.log(`🏁 TEST RESULTS: ${passed} / ${total} PASSED`);
 console.log('================================================================');
+
