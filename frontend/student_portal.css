@@ -1871,6 +1871,115 @@
       gap: 5px;
     }
 
+    .gate-metric-mini-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.2);
+      flex-shrink: 0;
+    }
+
+    /* Light Theme Styling for Coursework Gateway & Locked Workspace */
+    [data-theme="light"] .gate-subject-summary-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
+    }
+
+    [data-theme="light"] .gate-course-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+
+    [data-theme="light"] .gate-course-card:hover {
+      background: #ffffff;
+      border-color: #6366f1;
+      transform: translateY(-3px);
+      box-shadow: 0 14px 28px -4px rgba(79, 70, 229, 0.15), 0 4px 8px -2px rgba(15, 23, 42, 0.04);
+    }
+
+    [data-theme="light"] .gate-course-icon-badge {
+      background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+      border: 1px solid #c7d2fe;
+      box-shadow: 0 2px 8px rgba(79, 70, 229, 0.08);
+    }
+
+    [data-theme="light"] .gate-code-badge {
+      color: #4338ca;
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+    }
+
+    [data-theme="light"] .gate-completed-pill {
+      color: #64748b;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+    }
+
+    [data-theme="light"] .gate-completed-pill.has-completed {
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+    }
+
+    [data-theme="light"] .gate-course-title {
+      color: #0f172a;
+    }
+
+    [data-theme="light"] .gate-course-dept {
+      color: #64748b;
+    }
+
+    [data-theme="light"] .gate-course-metrics-row {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    [data-theme="light"] .gate-course-metric-label {
+      color: #64748b;
+    }
+
+    [data-theme="light"] .gate-course-metric-val {
+      color: #0f172a;
+    }
+
+    [data-theme="light"] .gate-metric-mini-badge {
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+    }
+
+    [data-theme="light"] .locked-placeholder-card {
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+      border: 1.5px dashed #c7d2fe;
+      box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.05);
+    }
+
+    [data-theme="light"] .locked-placeholder-card h3 {
+      color: #0f172a !important;
+    }
+
+    [data-theme="light"] .locked-placeholder-card p {
+      color: #475569 !important;
+    }
+
+    [data-theme="light"] .locked-icon-shield {
+      background: radial-gradient(circle, #fef3c7 0%, #fffbeb 60%, #ffffff 100%);
+      border: 1.5px solid #fde68a;
+      box-shadow: 0 0 25px rgba(245, 158, 11, 0.18);
+    }
+
+    [data-theme="light"] .gate-lock-status-pill {
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+      color: #4338ca;
+    }
+
     .exam-particulars-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

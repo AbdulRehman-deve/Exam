@@ -4496,7 +4496,7 @@ int main() {
         id: 'SUBJ-CS401',
         code: 'CS-401',
         name: 'Database Systems & SQL',
-        icon: '🗄️',
+        icon: '🤖',
         department: 'Computer Science',
         description: 'Relational algebra, schema normalization, SQL queries, indexing, transactions, and backend connectivity.',
         classes: [
@@ -6659,19 +6659,20 @@ int main() {
 
       const subjects = summaries || [];
       if (subjects.length === 0) {
-        container.innerHTML = `<div style="grid-column: 1 / -1; color: var(--text-muted); font-size: 0.88rem; padding: 2rem 1rem; text-align: center; background: rgba(15, 23, 42, 0.4); border-radius: 10px; border: 1px dashed var(--border-subtle);">No course subjects currently enrolled. Join a class via Classroom code.</div>`;
+        container.innerHTML = `<div style="grid-column: 1 / -1; color: var(--text-muted); font-size: 0.88rem; padding: 2rem 1rem; text-align: center; background: var(--bg-surface); border-radius: 10px; border: 1px dashed var(--border-subtle);">No course subjects currently enrolled. Join a class via Classroom code.</div>`;
         return;
       }
 
       container.innerHTML = subjects.map(subj => {
         const completedCount = subj.student_assessments_completed || 0;
         const hasCompleted = completedCount > 0;
+        const subjectIcon = (subj.icon === '🗄️' || (!subj.icon && subj.code === 'CS-401')) ? '🤖' : (subj.icon || '📚');
         return `
           <div class="gate-course-card" onclick="switchBriefingTab('history'); setHistorySubjectFilter('${escapeHtml(subj.code)}');" title="Click to view academic dossier for ${escapeHtml(subj.code)}">
             <div>
               <div class="gate-course-card-top">
                 <div class="gate-course-icon-badge">
-                  ${escapeHtml(subj.icon || '📚')}
+                  ${escapeHtml(subjectIcon)}
                 </div>
                 <div class="gate-course-badges">
                   <span class="gate-code-badge">${escapeHtml(subj.code)}</span>
@@ -6689,13 +6690,13 @@ int main() {
               <div class="gate-course-metric-item">
                 <span class="gate-course-metric-label">Quizzes</span>
                 <span class="gate-course-metric-val">
-                  <span>📝</span> ${subj.total_quizzes_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
+                  <span class="gate-metric-mini-badge">📝</span> ${subj.total_quizzes_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
                 </span>
               </div>
               <div class="gate-course-metric-item">
                 <span class="gate-course-metric-label">Lab Evaluations</span>
                 <span class="gate-course-metric-val">
-                  <span>💻</span> ${subj.total_labs_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
+                  <span class="gate-metric-mini-badge">💻</span> ${subj.total_labs_conducted} <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: normal;">Total</span>
                 </span>
               </div>
             </div>

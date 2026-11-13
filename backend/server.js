@@ -241,7 +241,7 @@ function readDB() {
           code: "CS-401",
           name: "Database Systems",
           department: "Computer Science",
-          icon: "🗄️",
+          icon: "🤖",
           description: "Relational Algebra, SQL Queries, Schema Normalization, and Transaction Management.",
           classes: [
             { id: "CLS-BSAI-5B", name: "BSAI-5B", session: "Fall", semester: "Semester 5", degree: "BS Artificial Intelligence" }
