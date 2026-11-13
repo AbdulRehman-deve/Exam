@@ -31,30 +31,37 @@ jobs:
             cp .env.example .env
           fi
 
-      - name: Start EduGuard Pro Server
+      - name: Start Nigraan Examination Server
         run: |
-          node server.js &
+          node backend/server.js &
           # Wait for server to bind to port 3000
           for i in {1..30}; do
-            if curl -s http://localhost:3000/api/health | grep -q "EduGuard Pro"; then
-              echo "Server is healthy and ready!"
+            if curl -s http://localhost:3000/api/health | grep -qi "online"; then
+              echo "Nigraan Server is healthy and ready!"
               break
             fi
             sleep 1
           done
 
-      - name: Run EduGuard Security & Email OTP Tests
-        run: node test_email_otp.js
-
       - name: Run Core Examination & Surveillance Test Suite
-        run: node test_suite.js
+        run: npm test
+
+      - name: Run Teacher Scoping & Zero-Record Isolation Tests
+        run: npm run test:scoping
+
+      - name: Run PDF Dossier Generation Tests
+        run: npm run test:pdf
+
+      - name: Run Codebase Localization & Cleanliness Check
+        run: npm run test:urdu
 
       - name: Install Postman CLI
+        if: ${{ secrets.POSTMAN_API_KEY != '' }}
         run: |
           curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh
 
       - name: Authenticate with Postman
-        if: ${{ env.POSTMAN_API_KEY != '' }}
+        if: ${{ secrets.POSTMAN_API_KEY != '' }}
         env:
           POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
         run: |
@@ -62,15 +69,16 @@ jobs:
           echo "Authenticated with Postman CLI successfully."
 
       - name: Postman Workspace Sync Verification
-        if: ${{ env.POSTMAN_API_KEY != '' }}
+        if: ${{ secrets.POSTMAN_API_KEY != '' }}
         env:
           POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
         run: |
-          echo "Verifying configured Postman workspace a0aff00b-13e2-434e-8473-0c7420bba71d..."
-          # If collection JSON files exist in postman/collections, run collection tests
+          echo "Verifying configured Postman workspace..."
           if compgen -G "postman/collections/*.json" > /dev/null; then
             for col in postman/collections/*.json; do
               echo "Executing Postman collection: $col"
               postman collection run "$col"
             done
+          else
+            echo "No Postman collections found in postman/collections, skipping collection run."
           fi
