@@ -3549,7 +3549,12 @@ int main() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
         if (data.success) {
           statusBox.style.display = 'block';
           statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
