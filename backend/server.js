@@ -1134,7 +1134,7 @@ async function requestListener(req, res) {
   }
 
   // 3b. Teacher Registration Flow
-  if (req.method === 'POST' && pathname === '/api/teacher/register') {
+  if (req.method === 'POST' && (pathname === '/api/teacher/register' || pathname === '/api/auth/teacher-register')) {
     try {
       const { full_name, email, department, username, password } = await parseJSONBody(req);
       const db = readDB();
@@ -1215,7 +1215,7 @@ async function requestListener(req, res) {
   }
 
   // 3c. Teacher Login Authentication
-  if (req.method === 'POST' && pathname === '/api/teacher/login') {
+  if (req.method === 'POST' && (pathname === '/api/teacher/login' || pathname === '/api/auth/teacher-login')) {
     try {
       const { username, password } = await parseJSONBody(req);
       const db = readDB();
@@ -1245,7 +1245,11 @@ async function requestListener(req, res) {
       const teacher = db.teachers.find(t =>
         (t.username && t.username.toLowerCase() === inputUser) ||
         (t.email && t.email.toLowerCase() === inputUser) ||
-        (t.full_name && t.full_name.toLowerCase() === inputUser)
+        (t.teacher_id && t.teacher_id.toLowerCase() === inputUser) ||
+        (t.id && t.id.toLowerCase() === inputUser) ||
+        (t.full_name && t.full_name.toLowerCase() === inputUser) ||
+        (t.email && t.email.toLowerCase().split('@')[0] === inputUser) ||
+        (t.email && t.email.toLowerCase().startsWith(inputUser))
       );
 
       // Check if user is not registered
