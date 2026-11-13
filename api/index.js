@@ -22,6 +22,8 @@ module.exports = async (req, res) => {
       req.url = req.headers['x-matched-path'];
     } else if (req.headers['x-forwarded-url'] && (req.headers['x-forwarded-url'].startsWith('/api') || req.headers['x-forwarded-url'].startsWith('/uploads'))) {
       req.url = req.headers['x-forwarded-url'];
+    } else if (req.url === '/api' || req.url === '/api/' || req.url === '/api/index.js') {
+      req.url = '/api/health';
     }
 
     return await requestListener(req, res);

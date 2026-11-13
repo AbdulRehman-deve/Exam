@@ -2,10 +2,8 @@ mongodb_data/
 scratch/
 backups/
 *.log
+tests/
 test_*.js
 .env
 .git
 .github
-index.js
-
-
