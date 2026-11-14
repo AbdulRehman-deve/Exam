@@ -321,7 +321,7 @@ function pruneStaleActiveSessions(db) {
 // ============================================================================
 // Cryptographically Secure OTP & Hash Engine
 // ============================================================================
-const OTP_SECRET = process.env.OTP_SECRET || 'nigraan-otp-secure-salt-2026';
+const OTP_SECRET = process.env.OTP_SECRET || '8e8c7ef3c8cb00c682df5885dc7413a5bd389286bcc548f2d8afed7c4f785be4';
 
 // Strict email address validator
 function isValidEmail(email) {
@@ -2050,6 +2050,7 @@ async function requestListener(req, res) {
         responsePayload.simulated_otp = otpCode;
       }
 
+      res.setHeader('Set-Cookie', `nigraan_otp_token=${encodeURIComponent(otpToken)}; Path=/; Max-Age=300; SameSite=Lax`);
       return sendJSON(res, 200, responsePayload);
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -2073,11 +2074,17 @@ async function requestListener(req, res) {
         });
       }
 
+      let tokenCandidate = otp_token || req.headers['x-otp-token'];
+      if (!tokenCandidate && req.headers.cookie) {
+        const match = req.headers.cookie.match(/nigraan_otp_token=([^;]+)/);
+        if (match) tokenCandidate = decodeURIComponent(match[1]);
+      }
+
       // 1. Stateless serverless verification: check cryptographically signed OTP token
       let record = null;
       let isTokenRecord = false;
-      if (otp_token) {
-        const verifiedPayload = verifySignedOtpToken(otp_token);
+      if (tokenCandidate) {
+        const verifiedPayload = verifySignedOtpToken(tokenCandidate);
         if (verifiedPayload && verifiedPayload.email === normEmail) {
           record = verifiedPayload;
           isTokenRecord = true;

@@ -3491,6 +3491,10 @@ Press any key to continue . . .</div>
             }
 
             if (otpData.success) {
+              if (otpData.otp_token) {
+                sessionStorage.setItem('nigraan_otp_token', otpData.otp_token);
+                localStorage.setItem('nigraan_otp_token', otpData.otp_token);
+              }
               currentCandidateData = otpData.student || regData.student || {};
               if (currentCandidateData.student_id) document.getElementById('studentIdInput').value = currentCandidateData.student_id;
               if (currentCandidateData.full_name) document.getElementById('studentNameInput').value = currentCandidateData.full_name;
@@ -3593,6 +3597,7 @@ Press any key to continue . . .</div>
         if (data.success) {
           if (data.otp_token) {
             sessionStorage.setItem('nigraan_otp_token', data.otp_token);
+            localStorage.setItem('nigraan_otp_token', data.otp_token);
           }
           currentCandidateData = data.student || {};
 
@@ -3705,6 +3710,7 @@ Press any key to continue . . .</div>
         if (data.success) {
           if (data.otp_token) {
             sessionStorage.setItem('nigraan_otp_token', data.otp_token);
+            localStorage.setItem('nigraan_otp_token', data.otp_token);
           }
           // Code WAS sent! Show positive confirmation, NOT danger cooldown timer!
           alertBox.className = 'alert-box success';
@@ -3753,7 +3759,7 @@ Press any key to continue . . .</div>
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
       const rawOtp = document.getElementById('otpCodeInput').value;
       const otp = (rawOtp || '').replace(/\D/g, '').trim();
-      const otp_token = sessionStorage.getItem('nigraan_otp_token') || undefined;
+      const otp_token = sessionStorage.getItem('nigraan_otp_token') || localStorage.getItem('nigraan_otp_token') || undefined;
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnVerifyOtp');
 
@@ -3773,7 +3779,10 @@ Press any key to continue . . .</div>
       try {
         const res = await fetch('/api/auth/verify-otp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(otp_token ? { 'X-OTP-Token': otp_token } : {})
+          },
           body: JSON.stringify({
             student_id,
             full_name,
@@ -3791,6 +3800,7 @@ Press any key to continue . . .</div>
 
         if (data.success) {
           sessionStorage.removeItem('nigraan_otp_token');
+          localStorage.removeItem('nigraan_otp_token');
           studentSession = data.session;
           closeMailbox();
 
