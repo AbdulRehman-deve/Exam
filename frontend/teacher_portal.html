@@ -288,6 +288,17 @@
   </style>
 
   <script>
+    // Auto-route local dev servers (Live Server port 5500/5501, file://) to Nigraan API backend on port 3000
+    (function () {
+      const origFetch = window.fetch;
+      window.fetch = function (url, options) {
+        if (typeof url === 'string' && url.startsWith('/api') && (window.location.port === '5500' || window.location.port === '5501' || window.location.protocol === 'file:')) {
+          url = 'http://localhost:3000' + url;
+        }
+        return origFetch.call(this, url, options);
+      };
+    })();
+
     // Early theme initialization & Clean URL routing
     (function () {
       const saved = localStorage.getItem('nigraan_theme') || localStorage.getItem('eduguard_theme') || 'dark';

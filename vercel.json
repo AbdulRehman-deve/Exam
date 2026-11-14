@@ -4,23 +4,20 @@
   "functions": {
     "api/index.js": {
       "includeFiles": "backend/nigraan_database.json"
-    },
-    "api/[...path].js": {
-      "includeFiles": "backend/nigraan_database.json"
     }
   },
   "rewrites": [
     {
       "source": "/api",
-      "destination": "/api/index.js"
+      "destination": "/api"
     },
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.js"
+      "destination": "/api?__api_path=$1"
     },
     {
       "source": "/uploads/(.*)",
-      "destination": "/api/index.js"
+      "destination": "/api?__upload_path=$1"
     },
     {
       "source": "/student",
