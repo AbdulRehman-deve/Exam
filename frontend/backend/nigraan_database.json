@@ -23,11 +23,11 @@
   "lab_subjects": [],
   "lab_submissions": [],
   "notifications": [],
-  "student_enrollments": {},
+  "student_enrollments": [],
   "classes": [],
   "question_bank": [],
   "password_resets": {},
   "sent_emails": [],
-  "class_exclusions": {},
-  "class_roster_initialized": false
+  "class_exclusions": [],
+  "class_roster_initialized": []
 }
