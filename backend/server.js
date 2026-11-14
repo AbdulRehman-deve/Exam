@@ -1063,13 +1063,17 @@ async function requestListener(req, res) {
   // 3b. Teacher Registration Flow
   if (req.method === 'POST' && (pathname === '/api/teacher/register' || pathname === '/api/auth/teacher-register')) {
     try {
-      const { full_name, email, department, username, password } = await parseJSONBody(req);
+      const { full_name, email, department, username, password, phone } = await parseJSONBody(req);
       const db = readDB();
 
-      if (!full_name || !email || !department || !username || !password) {
+      const effectiveEmail = (email || username || '').trim();
+      const effectiveUsername = (username || email || '').trim();
+      const effectiveDept = (department || 'Computer Science & Engineering').trim();
+
+      if (!full_name || !effectiveEmail || !effectiveDept || !password) {
         return sendJSON(res, 400, {
           success: false,
-          message: "All fields are required: Full Name, Official Email, Department, Username, and Password."
+          message: "All fields are required: Full Name, Email, Department, and Password."
         });
       }
 
@@ -1080,8 +1084,8 @@ async function requestListener(req, res) {
         });
       }
 
-      const normUsername = username.trim().toLowerCase();
-      const normEmail = email.trim().toLowerCase();
+      const normUsername = effectiveUsername.toLowerCase();
+      const normEmail = effectiveEmail.toLowerCase();
 
       if (!db.teachers) db.teachers = [];
 
@@ -1093,18 +1097,19 @@ async function requestListener(req, res) {
       if (duplicate) {
         return sendJSON(res, 400, {
           success: false,
-          message: duplicate.username.toLowerCase() === normUsername
-            ? `Username '${username}' is already taken. Please choose a different username.`
-            : `Email '${email}' is already registered with an instructor account.`
+          message: duplicate.email && duplicate.email.toLowerCase() === normEmail
+            ? `Email '${effectiveEmail}' is already registered with an instructor account.`
+            : `Username '${effectiveUsername}' is already taken. Please choose a different username.`
         });
       }
 
       const newTeacher = {
         id: `TCH-${Date.now()}`,
-        username: username.trim(),
+        username: effectiveUsername,
         full_name: full_name.trim(),
         email: normEmail,
-        department: department.trim(),
+        department: effectiveDept,
+        phone: (phone || '').trim(),
         password: password.trim(),
         created_at: new Date().toISOString()
       };

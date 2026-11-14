@@ -381,19 +381,13 @@
                 </div>
 
                 <div class="split-input-group">
-                  <label for="authRegEmail">Official Academic Email *</label>
-                  <input type="email" id="authRegEmail" class="split-input-control"
-                    placeholder="e.g. tariq.mahmood@university.edu.pk" />
-                </div>
-
-                <div class="split-input-group">
                   <label for="authRegDept">Academic Department *</label>
                   <input type="text" id="authRegDept" class="split-input-control"
                     placeholder="e.g. Computer Science & Engineering" />
                 </div>
 
                 <div class="split-input-group">
-                  <label for="authRegPhone">Contact Phone Number</label>
+                  <label for="authRegPhone">Phone Number</label>
                   <input type="tel" id="authRegPhone" class="split-input-control"
                     placeholder="e.g. +92 300 1234567" />
                 </div>
@@ -2882,11 +2876,11 @@ int main() {
         if (tabRegister) tabRegister.classList.add('active');
         if (regFields) regFields.style.display = 'block';
         if (fullNameInput) fullNameInput.required = true;
-        if (emailInput) emailInput.required = true;
+        if (emailInput) emailInput.required = false;
         if (deptInput) deptInput.required = true;
         if (title) title.innerText = 'Sign up';
         if (desc) desc.innerText = 'Enter your faculty details';
-        if (labelUser) labelUser.innerText = 'Desired Username or Email';
+        if (labelUser) labelUser.innerText = 'Email *';
         if (submitBtn) submitBtn.innerHTML = 'Sign up';
         if (heroSub) heroSub.innerText = 'Sign up to create your faculty account';
         if (prompt) prompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'login\')">Login</button>';
@@ -2901,12 +2895,8 @@ int main() {
         const emailInput = document.getElementById('authRegEmail');
         const fullNameInput = document.getElementById('authRegFullName');
 
-        if (userVal.includes('@')) {
-          if (emailInput) emailInput.value = userVal;
-          if (usernameInput) usernameInput.value = userVal.split('@')[0];
-        } else {
-          if (usernameInput) usernameInput.value = userVal;
-        }
+        if (usernameInput) usernameInput.value = userVal;
+        if (emailInput) emailInput.value = userVal;
 
         if (fullNameInput) {
           fullNameInput.focus();
@@ -3252,6 +3242,7 @@ int main() {
         const emailInput = document.getElementById('authRegEmail');
         const deptInput = document.getElementById('authRegDept');
         const phoneInput = document.getElementById('authRegPhone');
+        const usernameInput = document.getElementById('authUsernameInput');
 
         let full_name = fullNameInput ? fullNameInput.value.trim() : '';
         let email = emailInput ? emailInput.value.trim() : '';
@@ -3259,12 +3250,12 @@ int main() {
         let phone = phoneInput ? phoneInput.value.trim() : '';
         let userVal = username || '';
 
-        // Smart field fallback: auto-detect if email was entered into username field or vice-versa
-        if (!email && userVal.includes('@')) {
+        // Smart field fallback: auto-detect email/username from auth inputs
+        if (!email && userVal) {
           email = userVal;
         }
         if (!userVal && email) {
-          userVal = email.split('@')[0];
+          userVal = email;
         }
         if (!department) {
           department = 'Computer Science & Engineering';
@@ -3274,11 +3265,10 @@ int main() {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert error';
-            alertBox.innerText = 'Please fill out all registration fields: Full Name, Official Email, Department, and Password.';
+            alertBox.innerText = 'Please fill out all registration fields: Full Name, Department, Email, and Password.';
           }
           if (!full_name && fullNameInput) fullNameInput.focus();
-          else if (!email && emailInput) emailInput.focus();
-          else if (!userVal) document.getElementById('authUsernameInput')?.focus();
+          else if (!userVal && usernameInput) usernameInput.focus();
           else if (!password) document.getElementById('authPasswordInput')?.focus();
           submitBtn.disabled = false;
           submitBtn.innerHTML = 'Sign up';
