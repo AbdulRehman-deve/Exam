@@ -45,6 +45,31 @@ function verifyOTPHash(candidateOtp, email, expectedHash) {
   }
 }
 
+function generateSignedOtpToken(payload) {
+  const dataStr = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = crypto.createHmac('sha256', OTP_SECRET).update(dataStr).digest('base64url');
+  return `${dataStr}.${signature}`;
+}
+
+function verifySignedOtpToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [dataStr, signature] = parts;
+  if (!dataStr || !signature) return null;
+  const expectedSig = crypto.createHmac('sha256', OTP_SECRET).update(dataStr).digest('base64url');
+  try {
+    const a = Buffer.from(signature);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const json = JSON.parse(Buffer.from(dataStr, 'base64url').toString('utf8'));
+    if (!json.exp || Date.now() > json.exp) return null;
+    return json;
+  } catch (e) {
+    return null;
+  }
+}
+
 function buildTransporter(cfg) {
   if (!cfg || !cfg.host || !cfg.user || !cfg.pass) return null;
   try {
@@ -304,6 +329,8 @@ module.exports = {
   generateSecureOTP,
   hashOTP,
   verifyOTPHash,
+  generateSignedOtpToken,
+  verifySignedOtpToken,
   isValidEmail,
   sanitizeSmtpPass,
 };

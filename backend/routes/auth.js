@@ -14,6 +14,8 @@ const {
   generateSecureOTP,
   hashOTP,
   verifyOTPHash,
+  generateSignedOtpToken,
+  verifySignedOtpToken,
   isValidEmail,
 } = require('../services/emailService');
 
@@ -219,11 +221,22 @@ async function handleRequestOtp(req, res) {
     } catch (e) {}
 
     const isProd = process.env.NODE_ENV === 'production';
+    const otpToken = generateSignedOtpToken({
+      email: normEmail,
+      student_id: normStudentId,
+      full_name: normFullName || "Student",
+      section: normSection || "BSCS-4A",
+      department: normDept || "Computer Science",
+      hash: otpHash,
+      exp: Date.now() + OTP_EXPIRY_MIN * 60 * 1000
+    });
+
     const payload = {
       success: true,
       smtp_delivered: emailResult.smtp_delivered,
       message: `A 6-digit verification code has been dispatched to ${normEmail}. Please check your inbox.`,
       expires_at: otpExpires.toISOString(),
+      otp_token: otpToken,
     };
 
     if (!isProd) {
@@ -241,9 +254,9 @@ router.post('/request-otp', handleRequestOtp);
 // POST /api/auth/verify-otp
 router.post('/verify-otp', async (req, res) => {
   try {
-    const { student_id, email, full_name, otp, quiz_id, client_info } = req.body;
+    const { student_id, email, full_name, otp, quiz_id, client_info, otp_token } = req.body;
     const normEmail = (email || '').trim().toLowerCase();
-    const candidateOtp = (otp || '').trim();
+    const candidateOtp = (otp || '').toString().replace(/\D/g, '').trim();
 
     if (!candidateOtp || !/^\d{6}$/.test(candidateOtp)) {
       return res.status(400).json({
@@ -251,6 +264,14 @@ router.post('/verify-otp', async (req, res) => {
         error_code: 'INVALID_OTP_FORMAT',
         message: 'Please enter a valid 6-digit verification code.',
       });
+    }
+
+    let tokenPayload = null;
+    if (otp_token) {
+      const verified = verifySignedOtpToken(otp_token);
+      if (verified && verified.email === normEmail) {
+        tokenPayload = verified;
+      }
     }
 
     const cached = inMemoryOtps.get(normEmail);
@@ -261,7 +282,7 @@ router.post('/verify-otp', async (req, res) => {
       ],
     });
 
-    if (!cached && (!student || !student.otp_hash)) {
+    if (!tokenPayload && !cached && (!student || !student.otp_hash)) {
       return res.status(400).json({
         success: false,
         error_code: 'NO_OTP_FOUND',
@@ -269,10 +290,10 @@ router.post('/verify-otp', async (req, res) => {
       });
     }
 
-    const normStudentId = ((student_id || (student && student.student_id) || (cached && cached.student_id)) || '').trim().toUpperCase();
-    const studentName = (full_name || (student && student.full_name) || (cached && cached.full_name) || 'Student').trim();
-    const studentSection = (student && student.section) || (cached && cached.section) || 'BSCS-4A';
-    const studentDept = (student && student.department) || (cached && cached.department) || 'Computer Science';
+    const normStudentId = ((student_id || (tokenPayload && tokenPayload.student_id) || (student && student.student_id) || (cached && cached.student_id)) || '').trim().toUpperCase();
+    const studentName = (full_name || (tokenPayload && tokenPayload.full_name) || (student && student.full_name) || (cached && cached.full_name) || 'Student').trim();
+    const studentSection = (tokenPayload && tokenPayload.section) || (student && student.section) || (cached && cached.section) || 'BSCS-4A';
+    const studentDept = (tokenPayload && tokenPayload.department) || (student && student.department) || (cached && cached.department) || 'Computer Science';
 
     // Concurrent check
     const currentActive = await ActiveSession.findOne({ student_id: normStudentId, status: 'ACTIVE' });
@@ -301,7 +322,7 @@ router.post('/verify-otp', async (req, res) => {
       }
     } catch (e) {}
 
-    const expectedHash = (student && student.otp_hash) || (cached && cached.hash);
+    const expectedHash = (tokenPayload && tokenPayload.hash) || (student && student.otp_hash) || (cached && cached.hash);
     const expiresAt = fileExpiresAt || (student && student.otp_expires) || (cached && cached.expires_at);
 
     if (expiresAt && Date.now() > new Date(expiresAt).getTime()) {

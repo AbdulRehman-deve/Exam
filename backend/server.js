@@ -470,6 +470,33 @@ function verifyOTPHash(candidateOtp, email, expectedHash) {
   }
 }
 
+// Generate signed stateless OTP token for resilient verification across serverless lambdas
+function generateSignedOtpToken(payload) {
+  const dataStr = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = crypto.createHmac('sha256', OTP_SECRET).update(dataStr).digest('base64url');
+  return `${dataStr}.${signature}`;
+}
+
+// Verify signed stateless OTP token
+function verifySignedOtpToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [dataStr, signature] = parts;
+  if (!dataStr || !signature) return null;
+  const expectedSig = crypto.createHmac('sha256', OTP_SECRET).update(dataStr).digest('base64url');
+  try {
+    const a = Buffer.from(signature);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const json = JSON.parse(Buffer.from(dataStr, 'base64url').toString('utf8'));
+    if (!json.exp || Date.now() > json.exp) return null;
+    return json;
+  } catch (e) {
+    return null;
+  }
+}
+
 // Sanitize SMTP password by trimming surrounding whitespace while preserving internal spacing (essential for 16-character Google App Passwords like 'abcd efgh ijkl mnop')
 function sanitizeSmtpPass(pass) {
   if (typeof pass !== 'string') return '';
@@ -603,13 +630,25 @@ async function sendEmail({ to, subject, text, html }) {
   const replyToHeader = (currentSmtpConfig && currentSmtpConfig.replyTo) || process.env.SMTP_REPLY_TO || "no-reply@Nigraan.com";
 
   // Active transporter: prefer mock for tests, else live mailTransporter
-  let activeTransporter = mockMailTransporter || mailTransporter;
-  if (!activeTransporter && !mockMailTransporter) {
-    initMailTransporter();
-    activeTransporter = mockMailTransporter || mailTransporter;
+  let activeTransporter = null;
+  if (mockMailTransporter === 'UNCONFIGURED') {
+    activeTransporter = null;
+  } else if (mockMailTransporter) {
+    activeTransporter = mockMailTransporter;
+  } else {
+    if (!mailTransporter) initMailTransporter();
+    activeTransporter = mailTransporter;
   }
 
   if (!activeTransporter) {
+    if (mockMailTransporter === 'UNCONFIGURED') {
+      console.error(`❌ SMTP Delivery Failed: No SMTP provider configured. Cannot send email to ${normTo}.`);
+      return {
+        success: false,
+        error_code: 'SMTP_UNCONFIGURED',
+        message: 'SMTP email delivery service is not configured on the server. Please configure SMTP credentials in .env or via system settings.'
+      };
+    }
     // If running in automated tests, dev mode, or cloud deployment without SMTP configured
     const isTest = process.env.NODE_ENV === 'test' || (process.env.ALLOW_SIMULATED_EMAIL === 'true') || !process.env.SMTP_USER || process.env.VERCEL;
     if (isTest) {
@@ -1862,7 +1901,7 @@ async function requestListener(req, res) {
         };
         return sendJSON(res, 200, { success: true, message: "Mock SMTP set to NETWORK_FAILURE" });
       } else if (mode === 'unconfigured') {
-        mockMailTransporter = null;
+        mockMailTransporter = 'UNCONFIGURED';
         mailTransporter = null;
         currentSmtpConfig = null;
         return sendJSON(res, 200, { success: true, message: "Mock SMTP set to UNCONFIGURED" });
@@ -2101,6 +2140,16 @@ async function requestListener(req, res) {
       };
       writeDB(currentDb);
 
+      const otpToken = generateSignedOtpToken({
+        email: normEmail,
+        student_id: normStudentId,
+        full_name: normFullName || "Student",
+        section: normSection || "BSCS-4A",
+        department: normDept || "Computer Science",
+        hash: hashedCode,
+        exp: Date.now() + 5 * 60 * 1000
+      });
+
       const isProd = process.env.NODE_ENV === 'production';
       const responsePayload = {
         success: true,
@@ -2108,6 +2157,7 @@ async function requestListener(req, res) {
         message: emailResult.smtp_delivered
           ? `A 6-digit verification code has been dispatched to ${normEmail}. Please check your inbox (and spam folder).`
           : `Verification code generated for testing.`,
+        otp_token: otpToken,
         expires_in_minutes: 5,
         resend_cooldown_seconds: 60,
         student: {
@@ -2134,10 +2184,10 @@ async function requestListener(req, res) {
   // 5. Verify OTP & Establish Single Active Session
   if (req.method === 'POST' && pathname === '/api/auth/verify-otp') {
     try {
-      const { student_id, email, full_name, otp, quiz_id, client_info } = await parseJSONBody(req);
+      const { student_id, email, full_name, otp, quiz_id, client_info, otp_token } = await parseJSONBody(req);
       const db = readDB();
       const normEmail = (email || "").trim().toLowerCase();
-      const candidateOtp = (otp || "").trim();
+      const candidateOtp = (otp || "").toString().replace(/\D/g, '').trim();
 
       // Validate 6-digit format
       if (!candidateOtp || !/^\d{6}$/.test(candidateOtp)) {
@@ -2148,8 +2198,22 @@ async function requestListener(req, res) {
         });
       }
 
-      // Check if OTP record exists
-      const record = (db.otps || {})[normEmail];
+      // 1. Stateless serverless verification: check cryptographically signed OTP token
+      let record = null;
+      let isTokenRecord = false;
+      if (otp_token) {
+        const verifiedPayload = verifySignedOtpToken(otp_token);
+        if (verifiedPayload && verifiedPayload.email === normEmail) {
+          record = verifiedPayload;
+          isTokenRecord = true;
+        }
+      }
+
+      // 2. Stateful local verification: fallback to in-memory/database OTP record
+      if (!record) {
+        record = (db.otps || {})[normEmail];
+      }
+
       if (!record) {
         return sendJSON(res, 400, {
           success: false,
@@ -2164,7 +2228,7 @@ async function requestListener(req, res) {
       const studentDept = record.department || "Computer Science";
 
       // Check concurrent login again
-      const currentActive = db.active_sessions[normStudentId];
+      const currentActive = (db.active_sessions || {})[normStudentId];
       if (currentActive && currentActive.status === 'ACTIVE') {
         const lastSeen = (Date.now() - new Date(currentActive.last_heartbeat).getTime()) / 1000;
         if (lastSeen < 90) {
@@ -2175,27 +2239,29 @@ async function requestListener(req, res) {
         }
       }
 
-      // Check verification attempt limits (max 5 attempts to prevent brute-force)
-      const maxAttempts = record.max_attempts || 5;
-      if (record.attempts >= maxAttempts) {
-        delete db.otps[normEmail];
-        writeDB(db);
-        return sendJSON(res, 429, {
-          success: false,
-          error_code: 'TOO_MANY_ATTEMPTS',
-          message: "Too many incorrect verification attempts. This verification code has been invalidated for security. Please request a new code."
-        });
-      }
+      // Check verification attempt limits (for db records)
+      if (!isTokenRecord) {
+        const maxAttempts = record.max_attempts || 5;
+        if (record.attempts >= maxAttempts) {
+          if (db.otps) delete db.otps[normEmail];
+          writeDB(db);
+          return sendJSON(res, 429, {
+            success: false,
+            error_code: 'TOO_MANY_ATTEMPTS',
+            message: "Too many incorrect verification attempts. This verification code has been invalidated for security. Please request a new code."
+          });
+        }
 
-      // Check expiration
-      if (Date.now() > new Date(record.expires_at).getTime()) {
-        delete db.otps[normEmail];
-        writeDB(db);
-        return sendJSON(res, 400, {
-          success: false,
-          error_code: 'OTP_EXPIRED',
-          message: "This verification code has expired. Please request a new code."
-        });
+        // Check expiration
+        if (Date.now() > new Date(record.expires_at).getTime()) {
+          if (db.otps) delete db.otps[normEmail];
+          writeDB(db);
+          return sendJSON(res, 400, {
+            success: false,
+            error_code: 'OTP_EXPIRED',
+            message: "This verification code has expired. Please request a new code."
+          });
+        }
       }
 
       // Verify OTP via timing-safe hash comparison (or fallback to legacy code)
@@ -2204,28 +2270,39 @@ async function requestListener(req, res) {
         : (record.code === candidateOtp);
 
       if (!isValid) {
-        record.attempts = (record.attempts || 0) + 1;
-        const remainingAttempts = maxAttempts - record.attempts;
-        if (remainingAttempts <= 0) {
-          delete db.otps[normEmail];
+        if (!isTokenRecord) {
+          record.attempts = (record.attempts || 0) + 1;
+          const maxAttempts = record.max_attempts || 5;
+          const remainingAttempts = maxAttempts - record.attempts;
+          if (remainingAttempts <= 0) {
+            if (db.otps) delete db.otps[normEmail];
+            writeDB(db);
+            return sendJSON(res, 400, {
+              success: false,
+              error_code: 'TOO_MANY_ATTEMPTS',
+              message: "Incorrect verification code. Maximum attempts exceeded. This code has been invalidated. Please request a new code."
+            });
+          }
           writeDB(db);
           return sendJSON(res, 400, {
             success: false,
-            error_code: 'TOO_MANY_ATTEMPTS',
-            message: "Incorrect verification code. Maximum attempts exceeded. This code has been invalidated. Please request a new code."
+            error_code: 'INVALID_OTP',
+            message: `Incorrect verification code entered. ${remainingAttempts} attempt(s) remaining.`,
+            attempts_remaining: remainingAttempts
+          });
+        } else {
+          return sendJSON(res, 400, {
+            success: false,
+            error_code: 'INVALID_OTP',
+            message: "Incorrect verification code entered. Please check the 6-digit code in your email and try again."
           });
         }
-        writeDB(db);
-        return sendJSON(res, 400, {
-          success: false,
-          error_code: 'INVALID_OTP',
-          message: `Incorrect verification code entered. ${remainingAttempts} attempt(s) remaining.`,
-          attempts_remaining: remainingAttempts
-        });
       }
 
       // Successful OTP verification! Immediately consume & invalidate OTP to prevent reuse
-      delete db.otps[normEmail];
+      if (db.otps && db.otps[normEmail]) {
+        delete db.otps[normEmail];
+      }
 
       const sessionToken = crypto.randomUUID();
       const nowIso = new Date().toISOString();

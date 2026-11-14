@@ -3592,6 +3592,9 @@ Press any key to continue . . .</div>
         }
 
         if (data.success) {
+          if (data.otp_token) {
+            sessionStorage.setItem('nigraan_otp_token', data.otp_token);
+          }
           currentCandidateData = data.student || {};
 
           // Synchronize input fields
@@ -3698,6 +3701,9 @@ Press any key to continue . . .</div>
         }
 
         if (data.success) {
+          if (data.otp_token) {
+            sessionStorage.setItem('nigraan_otp_token', data.otp_token);
+          }
           // Code WAS sent! Show positive confirmation, NOT danger cooldown timer!
           alertBox.className = 'alert-box success';
           alertBox.style.display = 'block';
@@ -3743,7 +3749,9 @@ Press any key to continue . . .</div>
       const student_id = document.getElementById('studentIdInput').value.trim().toUpperCase() || (currentCandidateData && currentCandidateData.student_id);
       const full_name = document.getElementById('studentNameInput').value.trim() || (currentCandidateData && currentCandidateData.full_name);
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
-      const otp = document.getElementById('otpCodeInput').value.trim();
+      const rawOtp = document.getElementById('otpCodeInput').value;
+      const otp = (rawOtp || '').replace(/\D/g, '').trim();
+      const otp_token = sessionStorage.getItem('nigraan_otp_token') || undefined;
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnVerifyOtp');
 
@@ -3768,7 +3776,8 @@ Press any key to continue . . .</div>
             student_id,
             full_name,
             email,
-            otp
+            otp,
+            otp_token
           })
         });
         let data = {};
@@ -3779,6 +3788,7 @@ Press any key to continue . . .</div>
         }
 
         if (data.success) {
+          sessionStorage.removeItem('nigraan_otp_token');
           studentSession = data.session;
           closeMailbox();
 
