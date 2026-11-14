@@ -4573,3 +4573,414 @@
   color: #f87171;
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
+
+/* ==========================================================================
+   ADAPTIVE RESPONSIVE ENGINE: MOBILE & LAPTOP SEPARATION
+   Guarantees clean, non-conflicting layout between mobile and desktop/laptop
+   ========================================================================== */
+
+/* Laptop & Desktop Enhancements (min-width: 769px) */
+@media (min-width: 769px) {
+  .portal-navbar {
+    padding: 0 2rem;
+  }
+  .briefing-wrapper {
+    max-width: 1040px;
+    margin: 2rem auto;
+  }
+  .access-key-input-row {
+    flex-wrap: nowrap;
+  }
+  .access-key-input {
+    max-width: 260px;
+  }
+}
+
+/* Tablets & Mobile Screens (max-width: 768px) */
+@media (max-width: 768px) {
+  /* 1. Global Viewport & Container resets */
+  html, body {
+    overflow-x: hidden;
+  }
+
+  .view-screen {
+    padding: 0;
+  }
+
+  /* 2. Authentication Container & Cards */
+  .split-auth-container {
+    padding: 1.25rem 0.75rem;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .split-auth-card {
+    grid-template-columns: 1fr !important;
+    max-width: 480px !important;
+    width: 100% !important;
+    border-radius: 18px !important;
+    margin: 0 auto !important;
+  }
+
+  .split-auth-hero-panel {
+    display: none !important;
+  }
+
+  .split-auth-form-panel {
+    padding: 2rem 1.25rem 1.75rem 1.25rem !important;
+  }
+
+  .split-auth-title {
+    font-size: 1.55rem !important;
+  }
+
+  .split-auth-subtitle {
+    font-size: 0.85rem !important;
+    margin-bottom: 1.25rem !important;
+  }
+
+  .split-input-group {
+    margin-bottom: 1rem !important;
+  }
+
+  .split-input-control {
+    font-size: 16px !important; /* Prevents auto-zoom on mobile safari/chrome */
+    padding: 0.65rem 0 !important;
+  }
+
+  .btn-split-purple {
+    height: 48px !important;
+    font-size: 0.95rem !important;
+    border-radius: 12px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    touch-action: manipulation;
+  }
+
+  /* 3. Top Navigation Bar on Mobile */
+  .portal-navbar {
+    height: auto !important;
+    min-height: 58px !important;
+    padding: 0.5rem 0.85rem !important;
+    gap: 0.5rem !important;
+    flex-wrap: wrap !important;
+  }
+
+  .brand {
+    gap: 0.5rem !important;
+  }
+
+  .brand-icon {
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 1rem !important;
+    border-radius: 8px !important;
+  }
+
+  .brand-title {
+    font-size: 0.92rem !important;
+    letter-spacing: 0.2px !important;
+  }
+
+  .student-badge {
+    padding: 3px 8px !important;
+    gap: 6px !important;
+  }
+
+  #navAvatarThumbnail {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 0.72rem !important;
+  }
+
+  #briefingStudentName {
+    font-size: 0.78rem !important;
+    max-width: 120px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  #briefingStudentId {
+    font-size: 0.68rem !important;
+  }
+
+  .portal-navbar .btn-sm {
+    padding: 5px 9px !important;
+    font-size: 0.76rem !important;
+    border-radius: 6px !important;
+  }
+
+  /* 4. Candidate Dashboard Briefing Wrapper & Tabs */
+  .briefing-wrapper {
+    margin: 1rem auto !important;
+    padding: 0 0.75rem 2.5rem !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .briefing-nav-tabs {
+    display: flex !important;
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    gap: 0.5rem !important;
+    margin-bottom: 1.25rem !important;
+    padding-bottom: 0.5rem !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+  }
+
+  .briefing-nav-tabs::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .briefing-nav-tab {
+    flex-shrink: 0 !important;
+    padding: 0.6rem 0.95rem !important;
+    font-size: 0.82rem !important;
+    border-radius: 8px !important;
+    touch-action: manipulation;
+  }
+
+  /* 5. Access Key Authorization Card on Mobile */
+  .access-key-card {
+    padding: 1.35rem 1rem !important;
+    border-radius: 14px !important;
+    margin-bottom: 1.25rem !important;
+  }
+
+  .access-key-card h3 {
+    font-size: 1.15rem !important;
+  }
+
+  .access-key-card p {
+    font-size: 0.82rem !important;
+  }
+
+  .access-key-input-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.75rem !important;
+    width: 100% !important;
+    margin-top: 0.85rem !important;
+  }
+
+  .access-key-input {
+    max-width: 100% !important;
+    width: 100% !important;
+    font-size: 1.25rem !important;
+    letter-spacing: 4px !important;
+    padding: 0.75rem !important;
+    text-align: center !important;
+    border-radius: 10px !important;
+  }
+
+  #btnVerifyAccessCode {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 0.85rem !important;
+    font-size: 0.95rem !important;
+    border-radius: 10px !important;
+    touch-action: manipulation;
+  }
+
+  /* 6. Locked State Card on Mobile */
+  .locked-placeholder-card {
+    padding: 2.25rem 1rem !important;
+    border-radius: 14px !important;
+  }
+
+  .locked-icon-shield {
+    width: 56px !important;
+    height: 56px !important;
+    font-size: 1.65rem !important;
+    margin: 0 auto 0.75rem auto !important;
+  }
+
+  .locked-placeholder-card h3 {
+    font-size: 1.15rem !important;
+    margin-bottom: 0.4rem !important;
+  }
+
+  .locked-placeholder-card p {
+    font-size: 0.82rem !important;
+    margin: 0.5rem auto 1.25rem auto !important;
+    line-height: 1.5 !important;
+  }
+
+  .gate-lock-status-pill {
+    font-size: 0.72rem !important;
+    padding: 6px 10px !important;
+    width: 100% !important;
+    text-align: center !important;
+    justify-content: center !important;
+    border-radius: 8px !important;
+  }
+
+  /* 7. Unlocked Assessment Card & Particulars Grid */
+  .unlocked-exam-card {
+    padding: 1.25rem 1rem !important;
+    border-radius: 14px !important;
+  }
+
+  #briefingExamTitle {
+    font-size: 1.2rem !important;
+  }
+
+  .exam-particulars-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0.65rem !important;
+  }
+
+  .particular-item {
+    padding: 0.75rem !important;
+    border-radius: 8px !important;
+  }
+
+  .particular-label {
+    font-size: 0.7rem !important;
+  }
+
+  .particular-value {
+    font-size: 0.88rem !important;
+  }
+
+  /* 8. Practical Labs Modules on Mobile */
+  .labs-container {
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .labs-sidebar-card {
+    position: static !important;
+    width: 100% !important;
+    border-radius: 12px !important;
+    padding: 1rem !important;
+  }
+
+  .lab-classes-grid,
+  .lab-subjects-grid {
+    grid-template-columns: 1fr !important;
+    gap: 0.75rem !important;
+  }
+
+  .lab-question-card {
+    padding: 1rem !important;
+    border-radius: 12px !important;
+  }
+
+  /* 9. Exam Records & History Tab */
+  .history-container {
+    padding: 0 !important;
+  }
+
+  .history-filter-bar {
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  .history-item-card {
+    padding: 1rem !important;
+    border-radius: 12px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.75rem !important;
+  }
+
+  .history-item-actions {
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.5rem !important;
+  }
+
+  .history-item-actions .btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* 10. Exam Running Workspace (Adaptive Mobile Stack) */
+  .exam-interface-layout,
+  .exam-workspace {
+    grid-template-columns: 1fr !important;
+    height: auto !important;
+    gap: 1rem !important;
+  }
+
+  .exam-top-ribbon {
+    flex-wrap: wrap !important;
+    gap: 0.5rem !important;
+    padding: 0.5rem 0.75rem !important;
+  }
+
+  .exam-timer-pill {
+    font-size: 0.95rem !important;
+    padding: 4px 10px !important;
+  }
+
+  .devcpp-toolbar-container {
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    padding: 0.4rem 0.5rem !important;
+    gap: 4px !important;
+  }
+
+  .devcpp-btn {
+    padding: 4px 8px !important;
+    font-size: 0.74rem !important;
+  }
+
+  /* 11. Responsive Modals on Mobile */
+  .modal-overlay {
+    padding: 0.5rem !important;
+  }
+
+  .modal-content,
+  .dossier-modal-content {
+    max-width: 96vw !important;
+    width: 96vw !important;
+    max-height: 92vh !important;
+    padding: 1.25rem 0.95rem !important;
+    border-radius: 14px !important;
+  }
+}
+
+/* Compact Smartphones (max-width: 480px) */
+@media (max-width: 480px) {
+  .split-auth-card {
+    border-radius: 14px !important;
+  }
+
+  .split-auth-form-panel {
+    padding: 1.5rem 1rem 1.25rem 1rem !important;
+  }
+
+  .split-auth-title {
+    font-size: 1.4rem !important;
+  }
+
+  #otpCodeInput {
+    font-size: 1.3rem !important;
+    letter-spacing: 3px !important;
+  }
+
+  .portal-navbar .brand-badge {
+    display: none !important;
+  }
+
+  #briefingStudentName {
+    max-width: 90px !important;
+  }
+
+  .exam-particulars-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .gate-lock-status-pill {
+    font-size: 0.68rem !important;
+  }
+}

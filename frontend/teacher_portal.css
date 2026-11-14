@@ -3601,3 +3601,215 @@
   }
 }
 
+/* ==========================================================================
+   ADAPTIVE RESPONSIVE ENGINE: TEACHER PORTAL MOBILE & LAPTOP ADAPTATION
+   Guarantees clean, non-conflicting layout between mobile and desktop/laptop
+   ========================================================================== */
+
+/* Laptop & Desktop Enhancements (min-width: 769px) */
+@media (min-width: 769px) {
+  .navbar {
+    padding: 0 2rem;
+  }
+  .container {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 1.5rem;
+  }
+  .metrics-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .workstation-grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
+/* Tablets & Mobile Screens (max-width: 768px) */
+@media (max-width: 768px) {
+  html, body {
+    overflow-x: hidden;
+  }
+
+  /* 1. Authentication Card on Mobile */
+  .split-auth-card {
+    grid-template-columns: 1fr !important;
+    max-width: 480px !important;
+    width: 100% !important;
+    border-radius: 18px !important;
+  }
+
+  .split-auth-hero-panel {
+    display: none !important;
+  }
+
+  .split-auth-form-panel {
+    padding: 2rem 1.25rem 1.75rem 1.25rem !important;
+  }
+
+  /* 2. Top Navigation Bar */
+  .navbar {
+    padding: 0.6rem 0.85rem !important;
+    height: auto !important;
+    min-height: 58px !important;
+    flex-wrap: wrap !important;
+    gap: 0.5rem !important;
+  }
+
+  .brand-name {
+    font-size: 1.05rem !important;
+  }
+
+  .brand-badge {
+    display: none !important;
+  }
+
+  .faculty-badge {
+    padding: 3px 8px !important;
+    gap: 6px !important;
+  }
+
+  .faculty-avatar-mini {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .faculty-name-truncate {
+    max-width: 110px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* 3. Main Dashboard Container */
+  .container {
+    padding: 0.75rem !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* 4. Dashboard Tabs (Swipeable on Mobile) */
+  .nav-tabs {
+    display: flex !important;
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    gap: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+    border-bottom: 1px solid var(--border-subtle) !important;
+  }
+
+  .nav-tabs::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .tab-btn {
+    flex-shrink: 0 !important;
+    padding: 0.6rem 0.9rem !important;
+    font-size: 0.82rem !important;
+    border-radius: 8px !important;
+    touch-action: manipulation;
+  }
+
+  /* 5. Metrics & Stat Cards Grid on Mobile */
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.65rem !important;
+  }
+
+  .stat-card {
+    padding: 1rem 0.85rem !important;
+    border-radius: 12px !important;
+  }
+
+  .stat-card .stat-icon {
+    font-size: 1.4rem !important;
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .stat-card .stat-value {
+    font-size: 1.35rem !important;
+  }
+
+  .stat-card .stat-label {
+    font-size: 0.74rem !important;
+  }
+
+  /* 6. Surveillance Workstation Grid (Proctoring Feeds) */
+  .workstation-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .workstation-card {
+    border-radius: 12px !important;
+  }
+
+  /* 7. Class & Subject Cards Grid */
+  .class-grid,
+  .lab-classes-grid,
+  .lab-subjects-grid {
+    grid-template-columns: 1fr !important;
+    gap: 0.85rem !important;
+  }
+
+  .class-card {
+    padding: 1rem !important;
+    border-radius: 12px !important;
+  }
+
+  /* 8. Question Bank & Exam Configuration Controls */
+  .class-qb-filter-bar {
+    grid-template-columns: 1fr !important;
+    gap: 0.6rem !important;
+  }
+
+  .exam-form-grid,
+  .responsive-form-row-2 {
+    grid-template-columns: 1fr !important;
+    gap: 0.6rem !important;
+  }
+
+  /* 9. Submissions Table & Cards */
+  .submissions-table-wrapper {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  /* 10. Modals on Mobile */
+  .modal-overlay {
+    padding: 0.5rem !important;
+  }
+
+  .modal-content {
+    max-width: 96vw !important;
+    width: 96vw !important;
+    max-height: 92vh !important;
+    padding: 1.25rem 0.95rem !important;
+    border-radius: 14px !important;
+  }
+}
+
+/* Compact Mobile (max-width: 480px) */
+@media (max-width: 480px) {
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.5rem !important;
+  }
+
+  .stat-card {
+    padding: 0.85rem 0.65rem !important;
+  }
+
+  .stat-card .stat-value {
+    font-size: 1.2rem !important;
+  }
+
+  .faculty-name-truncate {
+    display: none !important;
+  }
+}
+
