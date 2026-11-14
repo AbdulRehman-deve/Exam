@@ -3447,6 +3447,24 @@ Press any key to continue . . .</div>
           }
 
           if (regRes.status === 200 && regData.success) {
+            // Permanently cache registered student profile in localStorage
+            const savedProfile = {
+              student_id,
+              full_name,
+              email,
+              phone,
+              section,
+              department
+            };
+            try {
+              localStorage.setItem('nigraan_student_profile', JSON.stringify(savedProfile));
+              let regMap = {};
+              try { regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}'); } catch(e){}
+              regMap[email.toLowerCase()] = savedProfile;
+              regMap[student_id.toUpperCase()] = savedProfile;
+              localStorage.setItem('nigraan_registered_students', JSON.stringify(regMap));
+            } catch(e){}
+
             // Instantly dispatch verification OTP so candidate transitions seamlessly
             btn.innerText = '⏳ Dispatching Verification OTP...';
             const otpRes = await fetch('/api/auth/request-otp', {
@@ -3550,15 +3568,28 @@ Press any key to continue . . .</div>
       btn.disabled = true;
       btn.innerText = '⏳ Verifying & Dispatching OTP...';
 
+      // Check if we have registered student profile cached in localStorage
+      let cachedProfile = null;
+      try {
+        const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
+        cachedProfile = regMap[email.toLowerCase()] || JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
+      } catch(e){}
+
+      const effectiveStudentId = student_id || (cachedProfile && cachedProfile.student_id) || undefined;
+      const effectiveFullName = full_name || (cachedProfile && cachedProfile.full_name) || undefined;
+      const effectivePhone = phone || (cachedProfile && cachedProfile.phone) || undefined;
+      const effectiveSection = section || (cachedProfile && cachedProfile.section) || 'BSCS-4A';
+      const effectiveDept = department || (cachedProfile && cachedProfile.department) || 'Computer Science';
+
       try {
         const payload = {
           email,
-          student_id: student_id || undefined,
-          full_name: full_name || undefined,
-          phone: phone || undefined,
-          phone_number: phone || undefined,
-          section: section,
-          department: department,
+          student_id: effectiveStudentId,
+          full_name: effectiveFullName,
+          phone: effectivePhone,
+          phone_number: effectivePhone,
+          section: effectiveSection,
+          department: effectiveDept,
           is_registration: false
         };
 
@@ -3618,10 +3649,34 @@ Press any key to continue . . .</div>
           alertBox.className = 'alert-box danger';
           alertBox.style.display = 'block';
           if (res.status === 404 || data.not_registered) {
+            // Check if we have registered details in localStorage to auto-repair seamlessly
+            if (cachedProfile && (cachedProfile.student_id || cachedProfile.full_name)) {
+              btn.innerText = '⏳ Restoring Account & Sending OTP...';
+              try {
+                const autoRegRes = await fetch('/api/student/register', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    student_id: cachedProfile.student_id,
+                    registration_number: cachedProfile.student_id,
+                    full_name: cachedProfile.full_name,
+                    email: email,
+                    phone: cachedProfile.phone,
+                    phone_number: cachedProfile.phone,
+                    section: cachedProfile.section || 'BSCS-4A',
+                    department: cachedProfile.department || 'Computer Science'
+                  })
+                });
+                if (autoRegRes.ok) {
+                  return requestStudentOTP();
+                }
+              } catch(reRegErr) {}
+            }
+
             const notRegMsg = (data.message && !data.message.includes('Server responded with status'))
               ? data.message
-              : `Student account for [${email}] is not registered. Please register first so that your account is created.`;
-            alertBox.innerHTML = `⚠️ <strong>Candidate Not Found:</strong> ${escapeHtml(notRegMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Switch to First-Time Registration / Sign up</button>`;
+              : `Student account for [${email}] is not registered yet. Please click Sign up below to register your account once.`;
+            alertBox.innerHTML = `⚠️ <strong>Account Not Found:</strong> ${escapeHtml(notRegMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Switch to Sign up</button>`;
             btn.disabled = false;
             btn.innerText = 'Login';
           } else if (data.retry_after_seconds || data.error_code === 'RESEND_RATE_LIMITED' || (data.message && (data.message.includes('second(s) before requesting') || data.message.includes('Please wait')))) {
@@ -3782,6 +3837,10 @@ Press any key to continue . . .</div>
           sessionStorage.removeItem('nigraan_otp_token');
           localStorage.removeItem('nigraan_otp_token');
           studentSession = data.session;
+          try {
+            localStorage.setItem('nigraan_student_session', JSON.stringify(studentSession));
+            localStorage.setItem('nigraan_student_email', email);
+          } catch(e){}
           closeMailbox();
 
           // Initialize Candidate Dashboard with Hero Profile & History
@@ -5915,6 +5974,9 @@ int main() {
     // Sign out of current student workstation session
     function logoutStudent() {
       if (confirm('Are you sure you want to end your candidate session on this workstation?')) {
+        try {
+          localStorage.removeItem('nigraan_student_session');
+        } catch(e){}
         studentSession = null;
         currentQuiz = null;
         showScreen('screenLogin');
@@ -11519,13 +11581,37 @@ ${doc.innerHTML}
     }
 
     // Auto-bootstrap notifications and lab data on page load
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       try {
         checkRestoredOtpCooldown();
         loadStudentNotifications();
         initStudentHierarchicalLabs();
         updateLabDevCppGutter();
         updateExamDevCppGutter();
+
+        // Auto-restore student session if previously authenticated
+        const savedSession = localStorage.getItem('nigraan_student_session');
+        if (savedSession) {
+          try {
+            const parsed = JSON.parse(savedSession);
+            if (parsed && (parsed.student_id || parsed.id)) {
+              studentSession = parsed;
+              await initCandidateDashboard();
+              showScreen('screenBriefing');
+            }
+          } catch (e) {
+            console.warn('Session parse error:', e);
+          }
+        } else {
+          // Pre-fill email from last registered/logged in student
+          try {
+            const lastEmail = localStorage.getItem('nigraan_student_email') || (JSON.parse(localStorage.getItem('nigraan_student_profile') || '{}').email);
+            if (lastEmail) {
+              const emailEl = document.getElementById('studentEmailInput');
+              if (emailEl && !emailEl.value) emailEl.value = lastEmail;
+            }
+          } catch (e) {}
+        }
       } catch (e) {
         console.warn('Bootstrap error:', e);
       }

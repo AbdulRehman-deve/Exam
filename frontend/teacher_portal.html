@@ -2803,6 +2803,15 @@ int main() {
         showTeacherDashboard();
       } else {
         showTeacherAuthGate('login');
+        try {
+          const regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
+          const keys = Object.keys(regTeachers);
+          if (keys.length > 0) {
+            const lastUser = keys[keys.length - 1];
+            const inputUser = document.getElementById('authUsernameInput');
+            if (inputUser && !inputUser.value) inputUser.value = lastUser;
+          }
+        } catch(e){}
       }
     }
 
@@ -3216,10 +3225,30 @@ int main() {
               alertBox.style.display = 'block';
               alertBox.className = 'auth-alert error';
               if (res.status === 404 || data.not_registered) {
+                // Auto-repair from cached registration credentials if present
+                let savedCred = null;
+                try {
+                  const regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
+                  savedCred = regTeachers[username.toLowerCase()];
+                } catch(e){}
+                if (savedCred && savedCred.password === password) {
+                  submitBtn.innerHTML = '⏳ Restoring Account...';
+                  try {
+                    const autoReg = await fetch('/api/teacher/register', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(savedCred)
+                    });
+                    if (autoReg.ok) {
+                      return loginTeacher();
+                    }
+                  } catch(e){}
+                }
+
                 const notRegTeacherMsg = (data.message && !data.message.includes('Server responded with status'))
                   ? data.message
                   : `Instructor account [${username}] was not found in registered faculty. Please register first.`;
-                alertBox.innerHTML = `❌ <strong>Account Not Found:</strong> ${escapeHtml(notRegTeacherMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Register as New Instructor</button>`;
+                alertBox.innerHTML = `❌ <strong>Account Not Found:</strong> ${escapeHtml(notRegTeacherMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchTeacherAuthGate('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Register as New Instructor</button>`;
               } else {
                 alertBox.innerText = '❌ ' + (data.message || 'Invalid email/username or password.');
               }
@@ -3298,6 +3327,21 @@ int main() {
               role: 'Instructor / Examiner'
             };
             localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+            // Cache credentials and profile for zero-friction persistence
+            const teacherCred = {
+              username: userVal,
+              email,
+              full_name,
+              department,
+              phone,
+              password
+            };
+            try {
+              let regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
+              regTeachers[email.toLowerCase()] = teacherCred;
+              regTeachers[userVal.toLowerCase()] = teacherCred;
+              localStorage.setItem('nigraan_registered_teachers', JSON.stringify(regTeachers));
+            } catch(e){}
             showTeacherDashboard();
             showToast(`Faculty [${currentTeacher.full_name}] registered successfully!`);
           } else {
