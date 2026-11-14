@@ -203,17 +203,6 @@
   </style>
 
   <script>
-    // Auto-route local dev servers (Live Server port 5500/5501, file://) to Nigraan API backend on port 3000
-    (function () {
-      const origFetch = window.fetch;
-      window.fetch = function (url, options) {
-        if (typeof url === 'string' && url.startsWith('/api') && (window.location.port === '5500' || window.location.port === '5501' || window.location.protocol === 'file:')) {
-          url = 'http://localhost:3000' + url;
-        }
-        return origFetch.call(this, url, options);
-      };
-    })();
-
     // Early theme initialization & Clean URL routing
     (function () {
       const saved = localStorage.getItem('nigraan_theme') || localStorage.getItem('eduguard_theme') || 'dark';
@@ -3162,6 +3151,17 @@ Press any key to continue . . .</div>
   <!-- JAVASCRIPT LOGIC                                                          -->
   <!-- ========================================================================= -->
   <script>
+    // Automatic backend bridge when running from Live Server (port 5500) or file://
+    if (window.location.protocol === 'file:' || (window.location.port && window.location.port !== '3000' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))) {
+      const _origFetch = window.fetch;
+      window.fetch = function(url, options) {
+        if (typeof url === 'string' && url.startsWith('/api/')) {
+          url = 'http://localhost:3000' + url;
+        }
+        return _origFetch(url, options);
+      };
+    }
+
     // State Variables
     let currentQuiz = null;
     let studentSession = null;
