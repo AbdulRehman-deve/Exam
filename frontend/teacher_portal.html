@@ -6723,11 +6723,18 @@ int main() {
       // Save scroll position and reset to 0 so html2canvas renders from origin
       const prevScrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
       const prevScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+      const prevHtmlScroll = document.documentElement.style.scrollBehavior;
+      const prevBodyScroll = document.body.style.scrollBehavior;
+      document.documentElement.style.scrollBehavior = 'auto';
+      document.body.style.scrollBehavior = 'auto';
       window.scrollTo(0, 0);
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
 
       const progressOverlay = document.createElement('div');
       progressOverlay.id = 'teacherPdfProgressOverlay';
-      progressOverlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(6px); z-index: 999999; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; padding: 20px; box-sizing: border-box;';
+      progressOverlay.setAttribute('data-html2canvas-ignore', 'true');
+      progressOverlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(6px); z-index: 999980; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; padding: 20px; box-sizing: border-box;';
       progressOverlay.innerHTML = `
         <div style="font-size: 2.8rem; margin-bottom: 0.75rem;">📑</div>
         <h2 style="font-size: 1.35rem; font-weight: 700; margin: 0 0 6px 0; color: #fff;">Compiling Faculty Evaluation Dossier</h2>
@@ -6899,8 +6906,8 @@ int main() {
       document.body.appendChild(wrapper);
       document.body.appendChild(progressOverlay);
 
-      // Wait 120ms for DOM layout and decode images
-      await new Promise(r => setTimeout(r, 120));
+      // Wait 300ms for DOM layout and decode images
+      await new Promise(r => setTimeout(r, 300));
 
       const images = Array.from(printContainer.querySelectorAll('img'));
       if (images.length > 0) {
@@ -6954,6 +6961,8 @@ int main() {
         if (progressOverlay && progressOverlay.parentNode) {
           progressOverlay.parentNode.removeChild(progressOverlay);
         }
+        if (typeof prevHtmlScroll !== 'undefined') document.documentElement.style.scrollBehavior = prevHtmlScroll;
+        if (typeof prevBodyScroll !== 'undefined') document.body.style.scrollBehavior = prevBodyScroll;
         window.scrollTo(prevScrollX, prevScrollY);
         if (btn) {
           btn.disabled = false;

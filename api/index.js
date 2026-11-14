@@ -27,7 +27,16 @@ app.use(async (req, res, next) => {
       req.url = req.headers['x-matched-path'];
     } else if (req.headers['x-forwarded-url'] && (req.headers['x-forwarded-url'].startsWith('/api') || req.headers['x-forwarded-url'].startsWith('/uploads'))) {
       req.url = req.headers['x-forwarded-url'];
-    } else if (req.url === '/api' || req.url === '/api/' || req.url === '/api/index.js' || req.url === '/api/index') {
+    } else if (parsed.searchParams.has('path')) {
+      const pathSegments = parsed.searchParams.getAll('path');
+      parsed.searchParams.delete('path');
+      const queryStr = parsed.search ? parsed.search : '';
+      req.url = '/api/' + pathSegments.join('/') + queryStr;
+    } else if (!req.url.startsWith('/api') && !req.url.startsWith('/uploads')) {
+      req.url = '/api' + (req.url.startsWith('/') ? req.url : '/' + req.url);
+    }
+
+    if (req.url === '/api' || req.url === '/api/' || req.url === '/api/index.js' || req.url === '/api/index') {
       req.url = '/api/health';
     }
 

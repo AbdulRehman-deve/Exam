@@ -57,25 +57,19 @@ jobs:
       - name: Run Codebase Localization & Cleanliness Check
         run: npm run test:urdu
 
-      - name: Install Postman CLI
-        if: env.POSTMAN_API_KEY != ''
+      - name: Postman CLI Automation & Workspace Sync
+        env:
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
         run: |
+          if [ -z "$POSTMAN_API_KEY" ]; then
+            echo "ℹ️ POSTMAN_API_KEY secret is not configured. Skipping Postman CLI workspace sync."
+            exit 0
+          fi
+          echo "Installing Postman CLI..."
           curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh
-
-      - name: Authenticate with Postman
-        if: env.POSTMAN_API_KEY != ''
-        env:
-          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
-        run: |
-          postman login --with-api-key "${{ secrets.POSTMAN_API_KEY }}"
-          echo "Authenticated with Postman CLI successfully."
-
-      - name: Postman Workspace Sync Verification
-        if: env.POSTMAN_API_KEY != ''
-        env:
-          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
-        run: |
-          echo "Verifying configured Postman workspace..."
+          echo "Authenticating with Postman CLI..."
+          postman login --with-api-key "$POSTMAN_API_KEY"
+          echo "Verifying configured Postman collections..."
           if compgen -G "postman/collections/*.json" > /dev/null; then
             for col in postman/collections/*.json; do
               echo "Executing Postman collection: $col"
