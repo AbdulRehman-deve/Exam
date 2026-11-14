@@ -2607,13 +2607,12 @@ int main() {
   <!-- JAVASCRIPT LOGIC                                                          -->
   <!-- ========================================================================= -->
   <script>
-    // Automatic backend bridge to Vercel deployment
-    const VERCEL_API_URL = 'https://exam-portal-frontend-sigma.vercel.app';
-    if (window.location.protocol === 'file:' || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    // Automatic backend bridge when running from Live Server (port 5500) or file://
+    if (window.location.protocol === 'file:' || (window.location.port && window.location.port !== '3000' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))) {
       const _origFetch = window.fetch;
       window.fetch = function(url, options) {
         if (typeof url === 'string' && url.startsWith('/api/')) {
-          url = VERCEL_API_URL + url;
+          url = 'http://localhost:3000' + url;
         }
         return _origFetch(url, options);
       };
@@ -3226,8 +3225,11 @@ int main() {
             if (alertBox) {
               alertBox.style.display = 'block';
               alertBox.className = 'auth-alert error';
-              if (data.not_registered) {
-                alertBox.innerHTML = `❌ <strong>Account Not Found:</strong> ${escapeHtml(data.message)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Register as New Instructor</button>`;
+              if (res.status === 404 || data.not_registered) {
+                const notRegTeacherMsg = (data.message && !data.message.includes('Server responded with status'))
+                  ? data.message
+                  : `Instructor account [${username}] was not found in registered faculty. Please register first.`;
+                alertBox.innerHTML = `❌ <strong>Account Not Found:</strong> ${escapeHtml(notRegTeacherMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Register as New Instructor</button>`;
               } else {
                 alertBox.innerText = '❌ ' + (data.message || 'Invalid email/username or password.');
               }

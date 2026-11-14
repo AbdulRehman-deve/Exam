@@ -3151,13 +3151,12 @@ Press any key to continue . . .</div>
   <!-- JAVASCRIPT LOGIC                                                          -->
   <!-- ========================================================================= -->
   <script>
-    // Automatic backend bridge to Vercel deployment
-    const VERCEL_API_URL = 'https://exam-portal-frontend-sigma.vercel.app';
-    if (window.location.protocol === 'file:' || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    // Automatic backend bridge when running from Live Server (port 5500) or file://
+    if (window.location.protocol === 'file:' || (window.location.port && window.location.port !== '3000' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))) {
       const _origFetch = window.fetch;
       window.fetch = function(url, options) {
         if (typeof url === 'string' && url.startsWith('/api/')) {
-          url = VERCEL_API_URL + url;
+          url = 'http://localhost:3000' + url;
         }
         return _origFetch(url, options);
       };
@@ -3633,8 +3632,11 @@ Press any key to continue . . .</div>
         } else {
           alertBox.className = 'alert-box danger';
           alertBox.style.display = 'block';
-          if (data.not_registered) {
-            alertBox.innerHTML = `⚠️ <strong>Candidate Not Found:</strong> ${data.message}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main);">👉 Switch to First-Time Registration</button>`;
+          if (res.status === 404 || data.not_registered) {
+            const notRegMsg = (data.message && !data.message.includes('Server responded with status'))
+              ? data.message
+              : `Student account for [${email}] is not registered. Please register first so that your account is created.`;
+            alertBox.innerHTML = `⚠️ <strong>Candidate Not Found:</strong> ${escapeHtml(notRegMsg)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Switch to First-Time Registration / Sign up</button>`;
             btn.disabled = false;
             btn.innerText = 'Login';
           } else if (data.retry_after_seconds || data.error_code === 'RESEND_RATE_LIMITED' || (data.message && (data.message.includes('second(s) before requesting') || data.message.includes('Please wait')))) {
