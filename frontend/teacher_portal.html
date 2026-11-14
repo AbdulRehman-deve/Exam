@@ -2621,6 +2621,7 @@ int main() {
     let editingQuestionId = null;
     let labsList = [];
     let labSubjectsList = [];
+    let academicClassesList = [];
     let currentLabSubject = null;
     let currentLabClass = null;
     let currentLabView = 'classes';
@@ -3736,6 +3737,7 @@ int main() {
           allQuizzesList = data.quizzes || [];
           labsList = data.labs || [];
           labSubjectsList = data.lab_subjects || [];
+          academicClassesList = data.classes || [];
           if (data.lab_submissions) {
             allLabSubmissions = data.lab_submissions;
             if (currentLabClass && (!currentLabSubmissions || currentLabSubmissions.length === 0)) {
@@ -5261,14 +5263,11 @@ int main() {
 
       const query = (examSubjectSearchQuery || '').trim().toLowerCase();
 
+      // Filter subjects that belong strictly to currentExamClass
       let candidateSubjects = (labSubjectsList || []).filter(s => {
         if (!currentExamClass) return true;
-        return (s.classes || []).some(c => c.name.toUpperCase() === currentExamClass.name.toUpperCase());
+        return (s.classes || []).some(c => (c.name || '').toUpperCase() === currentExamClass.name.toUpperCase());
       });
-
-      if (candidateSubjects.length === 0 && labSubjectsList.length > 0) {
-        candidateSubjects = labSubjectsList;
-      }
 
       const filtered = candidateSubjects.filter(s => {
         if (!query) return true;
@@ -7210,10 +7209,28 @@ int main() {
       }
     }
 
-    // Helper: Collect all distinct academic classes across all subjects
+    // Helper: Collect all distinct academic classes across all subjects and classes list
     function getAllDistinctClasses() {
       const classMap = new Map();
 
+      // 1. Include all standalone created academic classes
+      (academicClassesList || []).forEach(cls => {
+        if (!cls || !cls.name) return;
+        const key = cls.name.trim().toUpperCase();
+        if (!classMap.has(key)) {
+          classMap.set(key, {
+            id: cls.id || `CLS-${key}`,
+            name: key,
+            session: cls.session || '2024-2028',
+            semester: cls.semester || 'Semester 4',
+            degree: cls.degree || 'BS Computer Science',
+            join_code: cls.join_code || '',
+            subjects: []
+          });
+        }
+      });
+
+      // 2. Include all classes linked in course subjects
       (labSubjectsList || []).forEach(subj => {
         (subj.classes || []).forEach(cls => {
           const key = cls.name ? cls.name.trim().toUpperCase() : (cls.id || 'CLS');
@@ -7419,15 +7436,11 @@ int main() {
 
       const query = (subjectSearchQuery || '').trim().toLowerCase();
 
-      // Show subjects associated with currentLabClass (or all subjects if class is new)
+      // Show subjects associated strictly with currentLabClass
       let candidateSubjects = (labSubjectsList || []).filter(s => {
         if (!currentLabClass) return true;
-        return (s.classes || []).some(c => c.name.toUpperCase() === currentLabClass.name.toUpperCase());
+        return (s.classes || []).some(c => (c.name || '').toUpperCase() === currentLabClass.name.toUpperCase());
       });
-
-      if (candidateSubjects.length === 0 && labSubjectsList.length > 0) {
-        candidateSubjects = labSubjectsList; // Show all subjects available for this class
-      }
 
       const filtered = candidateSubjects.filter(s => {
         if (!query) return true;
@@ -7554,14 +7567,16 @@ int main() {
       const deptInput = document.getElementById('subjectModalDept');
       const descInput = document.getElementById('subjectModalDesc');
 
+      const activeClass = currentExamClass || currentLabClass;
+
       if (mode === 'create') {
-        titleEl.innerText = currentLabClass ? `Add Subject to ${currentLabClass.name}` : 'Add New Course Subject';
+        titleEl.innerText = activeClass ? `Add Subject to ${activeClass.name}` : 'Add New Course Subject';
         submitBtn.innerText = '💾 Save Subject';
         idInput.value = '';
         codeInput.value = '';
         if (iconInput) iconInput.value = '💻';
         nameInput.value = '';
-        deptInput.value = 'Computer Science';
+        deptInput.value = (activeClass && activeClass.degree) ? activeClass.degree : 'Computer Science';
         descInput.value = '';
       } else {
         const subj = labSubjectsList.find(s =>
@@ -7599,27 +7614,41 @@ int main() {
         return;
       }
 
-      // If created while inside a class view, ensure class is included
-      let classes = existingSub?.classes || [];
-      if (currentLabClass && !classes.some(c => c.name.toUpperCase() === currentLabClass.name.toUpperCase())) {
+      // If created while inside an Exam or Lab class view, ensure class is linked!
+      let classes = existingSub?.classes ? [...existingSub.classes] : [];
+      const activeClass = currentExamClass || currentLabClass;
+      if (activeClass && !classes.some(c => (c.name || '').toUpperCase() === activeClass.name.toUpperCase())) {
         classes.push({
-          id: currentLabClass.id || `CLS-${currentLabClass.name}`,
-          name: currentLabClass.name,
-          session: currentLabClass.session || '2024-2028',
-          semester: currentLabClass.semester || 'Semester 4',
-          degree: currentLabClass.degree || 'BS Computer Science',
-          join_code: currentLabClass.join_code || `${code}-${currentLabClass.name}`
+          id: activeClass.id || `CLS-${activeClass.name}`,
+          name: activeClass.name,
+          session: activeClass.session || '2024-2028',
+          semester: activeClass.semester || 'Semester 4',
+          degree: activeClass.degree || 'BS Computer Science',
+          join_code: activeClass.join_code || `${code}-${activeClass.name}`
         });
       }
+
+      const payload = {
+        id: id || undefined,
+        code,
+        icon,
+        name,
+        department,
+        description,
+        classes,
+        class_name: activeClass ? activeClass.name : undefined,
+        class_id: activeClass ? activeClass.id : undefined
+      };
 
       try {
         const res = await fetch('/api/lab-subjects/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: id || undefined, code, icon, name, department, description, classes })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
-        if (data.success) {
+        if (data.success && data.subject) {
+          if (!labSubjectsList) labSubjectsList = [];
           const idx = labSubjectsList.findIndex(s => s.id === data.subject.id || s.code === data.subject.code);
           if (idx >= 0) {
             labSubjectsList[idx] = data.subject;
@@ -7629,7 +7658,7 @@ int main() {
           closeModal('subjectModal');
           showToast(data.message || 'Subject saved successfully!', '✅');
           renderLabSubjects();
-          if (typeof renderExamSubjects === 'function' && currentExamClass) {
+          if (typeof renderExamSubjects === 'function') {
             renderExamSubjects();
           }
         } else {
@@ -7664,8 +7693,14 @@ int main() {
           if (currentLabSubject && (currentLabSubject.id === subjId || currentLabSubject.code === subjId)) {
             currentLabSubject = null;
           }
+          if (currentExamSubject && (currentExamSubject.id === subjId || currentExamSubject.code === subjId)) {
+            currentExamSubject = null;
+          }
           showToast(data.message || 'Subject deleted.');
           renderLabSubjects();
+          if (typeof renderExamSubjects === 'function') {
+            renderExamSubjects();
+          }
         } else {
           alert(data.message || 'Error deleting subject');
         }

@@ -697,12 +697,63 @@ async function requestListener(req, res) {
     return res.end();
   }
 
-  const matchedPath = req.headers['x-matched-path'] || req.headers['x-invoke-path'];
-  const effectiveUrl = (matchedPath && matchedPath !== '/api' && matchedPath !== '/api/' && matchedPath !== '/api/index' && matchedPath !== '/api/index.js')
-    ? matchedPath
-    : req.url;
-  const parsedUrl = new URL(effectiveUrl, `http://${req.headers.host || 'localhost'}`);
-  const pathname = parsedUrl.pathname;
+  // Resilient Path Resolution for Localhost and Vercel Serverless Functions
+  const host = req.headers.host || 'localhost';
+  let resolvedPath = '';
+
+  // 1. Check if request URL contains an explicit __api_path parameter (from vercel.json rewrite)
+  try {
+    const rawParsed = new URL(req.url, `http://${host}`);
+    const apiParam = rawParsed.searchParams.get('__api_path');
+    if (apiParam) {
+      resolvedPath = '/api/' + apiParam.replace(/^\/+/, '').replace(/\.js$/, '');
+    }
+  } catch (e) { }
+
+  // 2. Check x-matched-path header (from Vercel routing)
+  if (!resolvedPath && req.headers['x-matched-path']) {
+    try {
+      const matchParsed = new URL(req.headers['x-matched-path'], `http://${host}`);
+      const matchApiParam = matchParsed.searchParams.get('__api_path');
+      if (matchApiParam) {
+        resolvedPath = '/api/' + matchApiParam.replace(/^\/+/, '').replace(/\.js$/, '');
+      } else if (matchParsed.pathname && matchParsed.pathname.startsWith('/api') && !matchParsed.pathname.includes('[...')) {
+        resolvedPath = matchParsed.pathname.replace(/\.js$/, '');
+      }
+    } catch (e) { }
+  }
+
+  // 3. Check x-forwarded-url header
+  if (!resolvedPath && req.headers['x-forwarded-url'] && req.headers['x-forwarded-url'].startsWith('/api')) {
+    try {
+      const fwdParsed = new URL(req.headers['x-forwarded-url'], `http://${host}`);
+      resolvedPath = fwdParsed.pathname.replace(/\.js$/, '');
+    } catch (e) { }
+  }
+
+  // 4. Fallback to raw req.url
+  if (!resolvedPath) {
+    try {
+      const defaultParsed = new URL(req.url, `http://${host}`);
+      resolvedPath = defaultParsed.pathname.replace(/\.js$/, '');
+    } catch (e) {
+      resolvedPath = (req.url || '/').split('?')[0].replace(/\.js$/, '');
+    }
+  }
+
+  // Normalize trailing slashes
+  if (resolvedPath.length > 1 && resolvedPath.endsWith('/')) {
+    resolvedPath = resolvedPath.slice(0, -1);
+  }
+
+  // Normalize root /api to /api/health
+  if (resolvedPath === '/api' || resolvedPath === '/api/index') {
+    resolvedPath = '/api/health';
+  }
+
+  const effectiveUrl = req.url.includes('?') ? (resolvedPath + req.url.slice(req.url.indexOf('?'))) : resolvedPath;
+  const parsedUrl = new URL(effectiveUrl, `http://${host}`);
+  const pathname = resolvedPath;
 
   // --------------------------------------------------------------------------
   // API ROUTES
@@ -3155,7 +3206,8 @@ async function requestListener(req, res) {
       students: db.students || [],
       labs: db.labs || [],
       lab_subjects: db.lab_subjects || [],
-      lab_submissions: db.lab_submissions || []
+      lab_submissions: db.lab_submissions || [],
+      classes: db.classes || []
     });
   }
 
@@ -3468,10 +3520,23 @@ async function requestListener(req, res) {
           }
         });
       }
-      if (mergedClasses.length === 0) {
-        mergedClasses = [
-          { id: `CLS-${subjId}-A`, name: "BSCS-1A", semester: "Semester 1", degree: "BS Computer Science", session: "2024-2028", join_code: `${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '')}-BSCS1A` }
-        ];
+      if (data.class_name) {
+        const cName = data.class_name.trim().toUpperCase();
+        const existingClsIdx = mergedClasses.findIndex(c => c.name && c.name.toUpperCase() === cName);
+        const jCode = data.join_code || ensureClassJoinCode(data.code || (existingSubj ? existingSubj.code : "CS"), cName);
+        const classObj = {
+          id: data.class_id || `CLS-${cName.replace(/[^a-zA-Z0-9]/g, '')}`,
+          name: cName,
+          semester: data.semester || "Semester 4",
+          degree: data.degree || "BS Computer Science",
+          session: data.session || "2024-2028",
+          join_code: jCode
+        };
+        if (existingClsIdx >= 0) {
+          mergedClasses[existingClsIdx] = { ...mergedClasses[existingClsIdx], ...classObj };
+        } else {
+          mergedClasses.push(classObj);
+        }
       }
 
       const updatedSubj = {
@@ -3598,21 +3663,6 @@ async function requestListener(req, res) {
               subj.classes.push(subClassObj);
             }
           });
-        } else {
-          // If no subjects exist at all, create an initial course subject
-          const defaultSubj = {
-            id: "SUBJ-CS101",
-            code: "CS-101",
-            name: "Introduction to Computing",
-            department: "Computer Science",
-            icon: "💻",
-            description: "Core computing concepts, algorithm design, and foundation of programming.",
-            classes: [
-              { ...classObj, join_code: `CS101-${className}` }
-            ],
-            updated_at: new Date().toISOString()
-          };
-          db.lab_subjects.push(defaultSubj);
         }
       }
 
