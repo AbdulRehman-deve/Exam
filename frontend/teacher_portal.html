@@ -395,9 +395,9 @@
 
               <!-- Username / Email Field (as in template) -->
               <div class="split-input-group">
-                <label id="labelAuthUser" for="authUsernameInput">Email or Username</label>
+                <label id="labelAuthUser" for="authUsernameInput">Email</label>
                 <input type="text" id="authUsernameInput" class="split-input-control" required
-                  placeholder="Enter your personal email or username" autocomplete="username" />
+                  placeholder="Enter your personal email" autocomplete="username" />
               </div>
 
               <!-- Password Field (with Eye Icon toggle from template) -->
@@ -2517,12 +2517,12 @@ int main() {
       <!-- STEP 1: Enter Email / Username -->
       <div id="teacherForgotStep1">
         <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem; line-height: 1.5;">
-          Enter your registered faculty email address or username. A 6-digit recovery code will be dispatched to your official inbox.
+          Enter your registered faculty email address. A 6-digit recovery code will be dispatched to your official inbox.
         </p>
         <div class="form-group">
-          <label for="teacherForgotEmailInput" style="font-size: 0.85rem; font-weight: 600;">Academic Email or Username *</label>
+          <label for="teacherForgotEmailInput" style="font-size: 0.85rem; font-weight: 600;">Academic Email *</label>
           <input type="text" id="teacherForgotEmailInput" class="form-control"
-            placeholder="e.g. abdulrehman@university.edu.pk or username" autocomplete="username" required />
+            placeholder="e.g. abdulrehman@university.edu.pk" autocomplete="username" required />
         </div>
         <div style="display: flex; gap: 10px; margin-top: 1.5rem;">
           <button type="button" class="btn btn-outline" onclick="closeModal('modalTeacherForgotPassword')" style="flex: 1;">
@@ -2873,7 +2873,7 @@ int main() {
         if (deptInput) deptInput.required = false;
         if (title) title.innerText = 'Login';
         if (desc) desc.innerText = 'Enter your account details';
-        if (labelUser) labelUser.innerText = 'Email or Username';
+        if (labelUser) labelUser.innerText = 'Email';
         if (submitBtn) submitBtn.innerHTML = 'Login';
         if (heroSub) heroSub.innerText = 'Login to access your dashboard';
         if (prompt) prompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'register\')">Sign up</button>';
@@ -2995,7 +2995,7 @@ int main() {
         if (alertBox) {
           alertBox.style.display = 'block';
           alertBox.className = 'auth-alert error';
-          alertBox.innerText = '⚠️ Please enter your registered academic email or username.';
+          alertBox.innerText = '⚠️ Please enter your registered academic email.';
         }
         if (emailInput) emailInput.focus();
         return;
@@ -3172,7 +3172,7 @@ int main() {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert error';
-            alertBox.innerText = '⚠️ Please enter your personal email or username.';
+            alertBox.innerText = '⚠️ Please enter your personal email.';
           }
           if (usernameInput) usernameInput.focus();
           return;
