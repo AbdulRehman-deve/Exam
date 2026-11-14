@@ -3151,12 +3151,13 @@ Press any key to continue . . .</div>
   <!-- JAVASCRIPT LOGIC                                                          -->
   <!-- ========================================================================= -->
   <script>
-    // Automatic backend bridge when running from Live Server (port 5500) or file://
-    if (window.location.protocol === 'file:' || (window.location.port && window.location.port !== '3000' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))) {
+    // Automatic backend bridge to Vercel deployment
+    const VERCEL_API_URL = 'https://exam-portal-frontend-sigma.vercel.app';
+    if (window.location.protocol === 'file:' || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       const _origFetch = window.fetch;
       window.fetch = function(url, options) {
         if (typeof url === 'string' && url.startsWith('/api/')) {
-          url = 'http://localhost:3000' + url;
+          url = VERCEL_API_URL + url;
         }
         return _origFetch(url, options);
       };

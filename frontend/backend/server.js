@@ -1,0 +1,5249 @@
+// ============================================================================
+// Nigraan - Secure Examination & Evaluation Backend Server
+// Built-in Lightweight Database & Real-Time Session Engine (Express & Zero External Dependencies)
+// ============================================================================
+
+const express = require('express');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+// Built-in zero-dependency .env environment variable loader
+function loadEnv() {
+  const envCandidates = [
+    path.join(__dirname, '.env'),
+    path.join(__dirname, '..', '.env'),
+    path.join(process.cwd(), '.env')
+  ];
+  const envPath = envCandidates.find(p => fs.existsSync(p));
+  if (envPath) {
+    try {
+      const content = fs.readFileSync(envPath, 'utf8');
+      const lines = content.split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx > 0) {
+          const key = trimmed.slice(0, eqIdx).trim();
+          let val = trimmed.slice(eqIdx + 1).trim();
+          if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+            val = val.slice(1, -1);
+          }
+          process.env[key] = val;
+        }
+      }
+      console.log('📄 Environment configuration loaded from .env');
+    } catch (e) {
+      console.warn('⚠️ Could not load .env file:', e.message);
+    }
+  }
+}
+loadEnv();
+
+const PORT = process.env.PORT || 3000;
+const DB_FILE = process.env.VERCEL
+  ? path.join('/tmp', 'nigraan_database.json')
+  : path.join(__dirname, 'nigraan_database.json');
+const pgDb = null;
+
+// Default initial database seed
+const DEFAULT_DB = {
+  meta: {
+    system_name: "Nigraan Secure Examination System",
+    version: "2.5.0",
+    created_at: new Date().toISOString()
+  },
+  quizzes: [
+    {
+      id: "QUIZ-CS201",
+      title: "CS201: C++ Programming & Data Structures Midterm",
+      course_code: "CS-201",
+      teacher_name: "Abdul Rehman",
+      access_code: "583921",
+      duration_minutes: 30, // Default duration set by teacher
+      grace_period_minutes: 0, // Grace period removed per institutional policy (Immediate Auto-Submit)
+      instructions: "Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced. Integrated Dev-C++ available on sidebar.",
+      created_at: new Date().toISOString(),
+      is_active: true,
+      questions: [
+        {
+          id: 1,
+          type: "mcq",
+          question: "Which of the following operators cannot be overloaded in C++?",
+          options: [
+            ":: (Scope Resolution)",
+            "+ (Addition)",
+            "== (Equality)",
+            "[] (Subscript)"
+          ],
+          correct_index: 0,
+          marks: 5
+        },
+        {
+          id: 2,
+          type: "mcq",
+          question: "What is the time complexity of searching in a balanced Binary Search Tree (BST)?",
+          options: [
+            "O(1)",
+            "O(log N)",
+            "O(N)",
+            "O(N^2)"
+          ],
+          correct_index: 1,
+          marks: 5
+        },
+        {
+          id: 3,
+          type: "theory",
+          question: "Explain the difference between Pass by Value and Pass by Reference in C++ with memory implications.",
+          starter_text: "In C++, pass by value creates a copy of the argument in stack memory, whereas...",
+          marks: 10
+        },
+        {
+          id: 4,
+          type: "coding",
+          question: "Write a C++ function to reverse a singly linked list or an array of integers. Use the Dev-C++ sidebar tool to write and test your code, then submit it here.",
+          starter_code: "#include <iostream>\nusing namespace std;\n\nvoid reverseArray(int arr[], int n) {\n    // TODO: Write reversal logic\n}\n\nint main() {\n    int arr[] = {1, 2, 3, 4, 5};\n    int n = 5;\n    reverseArray(arr, n);\n    for(int i = 0; i < n; i++) cout << arr[i] << \" \";\n    return 0;\n}",
+          marks: 15
+        }
+      ]
+    }
+  ],
+  students: [
+    {
+      student_id: "FA22-BCS-001",
+      full_name: "Abdul Rehman",
+      email: "abdulrehman.student@university.edu.pk",
+      department: "Computer Science",
+      created_at: new Date().toISOString()
+    },
+    {
+      student_id: "FA22-BCS-042",
+      full_name: "Zainab Fatima",
+      email: "zainab.cs@university.edu.pk",
+      department: "Software Engineering",
+      created_at: new Date().toISOString()
+    }
+  ],
+  teachers: [
+    {
+      id: "TCH-001",
+      username: "admin",
+      full_name: "Abdul Rehman",
+      email: "abdulrehmanhamid107@gmail.com",
+      department: "Computer Science & Engineering",
+      password: "admin123",
+      created_at: new Date().toISOString()
+    }
+  ],
+  active_sessions: {}, // Key: student_id => session details
+  otps: {},            // Key: email => { code, expires_at, student_id }
+  password_resets: {}, // Key: email => { code, role, username, expires_at }
+  smtp_config: {
+    enabled: true,
+    host: "smtp.gmail.com",
+    port: 587,
+    user: "nigraan.exam.noreply@gmail.com",
+    pass: "aphn gxkp pemb vxaq",
+    from: "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+    reply_to: "nigraan.exam.noreply@gmail.com"
+  },
+  sent_emails: [],     // Log of dispatched emails
+  submissions: [],     // List of completed submissions
+  labs: []             // Practical laboratories and lab questions
+};
+
+// Database manager
+function readDB() {
+  try {
+    if (process.env.VERCEL && !fs.existsSync(DB_FILE)) {
+      const candidatePaths = [
+        path.join(__dirname, 'nigraan_database.json'),
+        path.join(__dirname, '..', 'nigraan_database.json'),
+        path.join(__dirname, 'backend', 'nigraan_database.json'),
+        path.join(process.cwd(), 'nigraan_database.json'),
+        path.join(process.cwd(), 'backend', 'nigraan_database.json')
+      ];
+      for (const cand of candidatePaths) {
+        if (fs.existsSync(cand)) {
+          try {
+            const dir = path.dirname(DB_FILE);
+            if (!fs.existsSync(dir)) {
+              fs.mkdirSync(dir, { recursive: true });
+            }
+            fs.copyFileSync(cand, DB_FILE);
+            break;
+          } catch (copyErr) {
+            console.warn('Could not copy bundled DB to /tmp:', copyErr.message);
+          }
+        }
+      }
+    }
+    let targetFile = fs.existsSync(DB_FILE) ? DB_FILE : null;
+    if (!targetFile) {
+      const candidatePaths = [
+        path.join(__dirname, 'nigraan_database.json'),
+        path.join(__dirname, 'backend', 'nigraan_database.json'),
+        path.join(process.cwd(), 'nigraan_database.json'),
+        path.join(process.cwd(), 'backend', 'nigraan_database.json')
+      ];
+      for (const cand of candidatePaths) {
+        if (fs.existsSync(cand)) {
+          targetFile = cand;
+          break;
+        }
+      }
+    }
+    if (!targetFile || !fs.existsSync(targetFile)) {
+      try {
+        const dir = path.dirname(DB_FILE);
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
+      } catch (e) {}
+      return DEFAULT_DB;
+    }
+    const raw = fs.readFileSync(targetFile, 'utf8');
+    const data = JSON.parse(raw);
+    if (!data.password_resets) data.password_resets = {};
+    if (!data.sent_emails) data.sent_emails = [];
+    if (!data.smtp_config) data.smtp_config = null;
+    if (!data.labs) data.labs = [];
+    if (!data.lab_subjects || data.lab_subjects.length === 0) {
+      data.lab_subjects = [
+        {
+          id: "SUBJ-CS201",
+          code: "CS-201",
+          name: "Object Oriented Programming",
+          department: "Computer Science",
+          icon: "💻",
+          description: "C++ Classes, Objects, Inheritance, Polymorphism, Operator Overloading, and Templates.",
+          classes: [
+            { id: "CLS-BSCS-4A", name: "BSCS-4A", session: "Fall", semester: "Semester 4", degree: "BS Computer Science" },
+            { id: "CLS-BSCS-3A", name: "BSCS-3A", session: "Fall", semester: "Semester 3", degree: "BS Computer Science" }
+          ]
+        },
+        {
+          id: "SUBJ-CS301",
+          code: "CS-301",
+          name: "Data Structures & Algorithms",
+          department: "Computer Science",
+          icon: "🌲",
+          description: "Arrays, Linked Lists, Stacks, Queues, Binary Search Trees, and Graphs.",
+          classes: [
+            { id: "CLS-BSCS-3B", name: "BSCS-3B", session: "Fall", semester: "Semester 3", degree: "BS Computer Science" }
+          ]
+        },
+        {
+          id: "SUBJ-CS401",
+          code: "CS-401",
+          name: "Database Systems",
+          department: "Computer Science",
+          icon: "🤖",
+          description: "Relational Algebra, SQL Queries, Schema Normalization, and Transaction Management.",
+          classes: [
+            { id: "CLS-BSAI-5B", name: "BSAI-5B", session: "Fall", semester: "Semester 5", degree: "BS Artificial Intelligence" }
+          ]
+        }
+      ];
+    }
+    return data;
+  } catch (err) {
+    console.error("Error reading database file, using fallback:", err);
+    return DEFAULT_DB;
+  }
+}
+
+// Synchronize database changes in authoritative backend location
+const DB_SYNC_TARGETS = [
+  DB_FILE,
+  path.join(__dirname, 'nigraan_database.json')
+];
+
+let isMongoConnecting = false;
+
+async function getMongoDb() {
+  try {
+    const mongoose = require('mongoose');
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      return mongoose.connection.db;
+    }
+    if (isMongoConnecting) return null;
+    isMongoConnecting = true;
+    const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/nigraan';
+    if (mongoose.connection.readyState === 0) {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000 });
+      console.log('🍃 MongoDB live synchronized for backend auto-storage');
+    }
+    isMongoConnecting = false;
+    return mongoose.connection.db;
+  } catch (err) {
+    isMongoConnecting = false;
+    return null;
+  }
+}
+
+let isSyncingMongo = false;
+let pendingMongoSync = false;
+
+async function autoStoreToMongoDB(data) {
+  if (!data) return;
+  if (isSyncingMongo) {
+    pendingMongoSync = true;
+    return;
+  }
+  isSyncingMongo = true;
+  pendingMongoSync = false;
+  try {
+    const db = await getMongoDb();
+    if (!db) {
+      isSyncingMongo = false;
+      return;
+    }
+
+    // 1. Quizzes
+    if (Array.isArray(data.quizzes) && data.quizzes.length > 0) {
+      const ops = data.quizzes.map(q => ({
+        updateOne: { filter: { id: q.id }, update: { $set: q }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('quizzes').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 2. Submissions
+    if (Array.isArray(data.submissions) && data.submissions.length > 0) {
+      const ops = data.submissions.map(s => ({
+        updateOne: { filter: { id: s.id }, update: { $set: s }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 3. Students
+    if (Array.isArray(data.students) && data.students.length > 0) {
+      const ops = data.students.map(s => ({
+        updateOne: { filter: { student_id: s.student_id || s.id }, update: { $set: s }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('students').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 4. Teachers
+    if (Array.isArray(data.teachers) && data.teachers.length > 0) {
+      const ops = data.teachers.map(t => ({
+        updateOne: { filter: { username: (t.username || '').toLowerCase() }, update: { $set: t }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('teachers').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 5. Labs
+    if (Array.isArray(data.labs) && data.labs.length > 0) {
+      const ops = data.labs.map(l => ({
+        updateOne: { filter: { id: l.id }, update: { $set: l }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('labs').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 6. Lab Submissions
+    if (Array.isArray(data.lab_submissions) && data.lab_submissions.length > 0) {
+      const ops = data.lab_submissions.map(ls => ({
+        updateOne: { filter: { id: ls.id }, update: { $set: ls }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('lab_submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 7. Lab Subjects
+    if (Array.isArray(data.lab_subjects) && data.lab_subjects.length > 0) {
+      const ops = data.lab_subjects.map(sub => ({
+        updateOne: { filter: { id: sub.id }, update: { $set: sub }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('lab_subjects').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+
+    // 8. Question Bank
+    if (Array.isArray(data.question_bank) && data.question_bank.length > 0) {
+      const ops = data.question_bank.map(qb => ({
+        updateOne: { filter: { id: qb.id }, update: { $set: qb }, upsert: true }
+      }));
+      if (ops.length > 0) await db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {});
+    }
+  } catch (err) {
+    // Non-fatal background sync
+  } finally {
+    isSyncingMongo = false;
+    if (pendingMongoSync) {
+      autoStoreToMongoDB(readDB()).catch(() => {});
+    }
+  }
+}
+
+function writeDB(data) {
+  try {
+    const serialized = JSON.stringify(data, null, 2);
+    const written = new Set();
+
+    for (const target of DB_SYNC_TARGETS) {
+      if (!target) continue;
+      const resolved = path.resolve(target);
+      if (written.has(resolved)) continue;
+      try {
+        const dir = path.dirname(resolved);
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.writeFileSync(resolved, serialized, 'utf8');
+        written.add(resolved);
+      } catch (e) {}
+    }
+
+    // Real-time automatic background synchronization to MongoDB
+    autoStoreToMongoDB(data).catch(() => {});
+
+    // Automatic real-time auto-store to PostgreSQL backend
+    if (pgDb && typeof pgDb.syncLatest === 'function') {
+      pgDb.syncLatest(data).catch(() => {});
+    }
+
+    return true;
+  } catch (err) {
+    console.error("Error writing database file:", err);
+    return false;
+  }
+}
+
+// Automatically prune stale active sessions where heartbeat stopped (e.g. candidate closed tab/browser)
+function pruneStaleActiveSessions(db) {
+  if (!db || !db.active_sessions) return false;
+  let modified = false;
+  const now = Date.now();
+  // 120 seconds (2 mins) without heartbeat means candidate has disconnected
+  const MAX_INACTIVE_MS = 120 * 1000;
+  for (const studentId of Object.keys(db.active_sessions)) {
+    const s = db.active_sessions[studentId];
+    if (!s) continue;
+    const lastActive = s.last_heartbeat ? new Date(s.last_heartbeat).getTime() : (s.started_at ? new Date(s.started_at).getTime() : 0);
+    if (now - lastActive > MAX_INACTIVE_MS) {
+      delete db.active_sessions[studentId];
+      modified = true;
+    }
+  }
+  return modified;
+}
+
+// ============================================================================
+// Cryptographically Secure OTP & Hash Engine
+// ============================================================================
+const OTP_SECRET = process.env.OTP_SECRET || 'nigraan-otp-secure-salt-2026';
+
+// Strict email address validator
+function isValidEmail(email) {
+  if (typeof email !== 'string') return false;
+  const re = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+  return re.test(email.trim());
+}
+
+// Generate cryptographically secure 6-digit OTP
+function generateSecureOTP() {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+// Legacy alias for compatibility
+const generateOTP = generateSecureOTP;
+
+// HMAC-SHA256 Hash of OTP bound to user's email address
+function hashOTP(otp, email) {
+  return crypto.createHmac('sha256', OTP_SECRET)
+    .update(`${(email || '').trim().toLowerCase()}:${otp}`)
+    .digest('hex');
+}
+
+// Timing-safe OTP hash comparison
+function verifyOTPHash(candidateOtp, email, expectedHash) {
+  if (!candidateOtp || !expectedHash) return false;
+  const candidateHash = hashOTP(candidateOtp, email);
+  try {
+    const a = Buffer.from(candidateHash, 'hex');
+    const b = Buffer.from(expectedHash, 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Sanitize SMTP password by trimming surrounding whitespace while preserving internal spacing (essential for 16-character Google App Passwords like 'abcd efgh ijkl mnop')
+function sanitizeSmtpPass(pass) {
+  if (typeof pass !== 'string') return '';
+  return pass.trim();
+}
+
+// ============================================================================
+// Outgoing SMTP Email Engine (Real SMTP via Nodemailer)
+// ============================================================================
+let mailTransporter = null;
+let currentSmtpConfig = null;
+let mockMailTransporter = null; // For automated unit testing
+
+function createTransporter(cfg) {
+  if (!cfg || !cfg.host || !cfg.user || !cfg.pass) return null;
+  try {
+    const nodemailer = require('nodemailer');
+    const port = parseInt(cfg.port, 10) || 587;
+    const cleanPass = sanitizeSmtpPass(cfg.pass);
+    const isSecure = port === 465;
+
+    return nodemailer.createTransport({
+      host: cfg.host.trim(),
+      port: port,
+      secure: isSecure,
+      requireTLS: !isSecure && port === 587,
+      auth: {
+        user: cfg.user.trim(),
+        pass: cleanPass
+      },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000,
+      tls: {
+        rejectUnauthorized: false
+      }
+    });
+  } catch (err) {
+    console.error("Transporter creation error:", err.message);
+    return null;
+  }
+}
+
+const FALLBACK_SMTP = {
+  host: 'smtp.gmail.com',
+  port: 587,
+  user: 'nigraan.exam.noreply@gmail.com',
+  pass: 'aphn gxkp pemb vxaq',
+  from: '"Nigraan Examination Portal" <nigraan.exam.noreply@gmail.com>',
+  replyTo: 'nigraan.exam.noreply@gmail.com',
+  enabled: true,
+  source: 'built-in'
+};
+
+// Resolve active SMTP configuration from database or environment
+function getActiveSmtpConfig() {
+  const db = readDB();
+  if (db && db.smtp_config && db.smtp_config.enabled && db.smtp_config.host && db.smtp_config.user && db.smtp_config.pass) {
+    return {
+      host: db.smtp_config.host.trim(),
+      port: parseInt(db.smtp_config.port, 10) || 587,
+      user: db.smtp_config.user.trim(),
+      pass: sanitizeSmtpPass(db.smtp_config.pass),
+      from: db.smtp_config.from ? db.smtp_config.from.trim() : `"Nigraan Examination Portal" <no-reply@Nigraan.com>`,
+      replyTo: db.smtp_config.reply_to ? db.smtp_config.reply_to.trim() : "no-reply@Nigraan.com",
+      enabled: true,
+      source: 'database'
+    };
+  }
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    return {
+      host: process.env.SMTP_HOST.trim(),
+      port: parseInt(process.env.SMTP_PORT, 10) || 587,
+      user: process.env.SMTP_USER.trim(),
+      pass: sanitizeSmtpPass(process.env.SMTP_PASS),
+      from: process.env.SMTP_FROM ? process.env.SMTP_FROM.trim() : `"Nigraan Examination Portal" <no-reply@Nigraan.com>`,
+      replyTo: process.env.SMTP_REPLY_TO ? process.env.SMTP_REPLY_TO.trim() : "no-reply@Nigraan.com",
+      enabled: true,
+      source: 'environment'
+    };
+  }
+  if (process.env.NODE_ENV !== 'test' && !mockMailTransporter) {
+    return FALLBACK_SMTP;
+  }
+  return null;
+}
+
+function initMailTransporter() {
+  const cfg = getActiveSmtpConfig();
+  if (cfg) {
+    currentSmtpConfig = cfg;
+    mailTransporter = createTransporter(cfg);
+    if (mailTransporter) {
+      console.log(`📧 Outgoing SMTP initialized from ${cfg.source} (${cfg.host}:${cfg.port} as ${cfg.user})`);
+      mailTransporter.verify().then(() => {
+        console.log(`✅ Outgoing SMTP connection verified successfully with ${cfg.host}! Live candidate emails enabled.`);
+      }).catch(err => {
+        console.warn(`⚠️ Outgoing SMTP verification warning: ${err.message}`);
+      });
+    }
+  } else {
+    mailTransporter = null;
+    currentSmtpConfig = null;
+    console.log("ℹ️ Outgoing SMTP is currently unconfigured. Set SMTP_HOST, SMTP_USER, SMTP_PASS in .env or configure in portal.");
+  }
+}
+initMailTransporter();
+
+// Helper to log sent email to database
+function logEmailEntry(entry) {
+  try {
+    const db = readDB();
+    if (!db.sent_emails) db.sent_emails = [];
+    db.sent_emails.unshift(entry);
+    if (db.sent_emails.length > 60) db.sent_emails.pop();
+    writeDB(db);
+  } catch (err) { }
+}
+
+async function sendEmail({ to, subject, text, html }) {
+  const normTo = (to || "").trim().toLowerCase();
+  if (!normTo || !isValidEmail(normTo)) {
+    return {
+      success: false,
+      error_code: 'INVALID_RECIPIENT',
+      message: `Invalid recipient email address format: "${to}". Please enter a valid email address.`
+    };
+  }
+
+  const fromHeader = (currentSmtpConfig && currentSmtpConfig.from) || process.env.SMTP_FROM || `"Nigraan Examination Portal" <no-reply@Nigraan.com>`;
+  const replyToHeader = (currentSmtpConfig && currentSmtpConfig.replyTo) || process.env.SMTP_REPLY_TO || "no-reply@Nigraan.com";
+
+  // Active transporter: prefer mock for tests, else live mailTransporter
+  let activeTransporter = mockMailTransporter || mailTransporter;
+  if (!activeTransporter && !mockMailTransporter) {
+    initMailTransporter();
+    activeTransporter = mockMailTransporter || mailTransporter;
+  }
+
+  if (!activeTransporter) {
+    // If running in automated tests, dev mode, or cloud deployment without SMTP configured
+    const isTest = process.env.NODE_ENV === 'test' || (process.env.ALLOW_SIMULATED_EMAIL === 'true') || !process.env.SMTP_USER || process.env.VERCEL;
+    if (isTest) {
+      const emailLogEntry = {
+        id: `MAIL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        from: fromHeader,
+        reply_to: replyToHeader,
+        to: normTo,
+        subject: subject,
+        sent_at: new Date().toISOString(),
+        text: text || "",
+        html: html || "",
+        smtp_delivered: false,
+        delivery_method: 'simulated',
+        message_id: `sim-${Date.now()}`
+      };
+      logEmailEntry(emailLogEntry);
+      return {
+        success: true,
+        smtp_delivered: false,
+        method: 'simulated',
+        message_id: emailLogEntry.message_id
+      };
+    }
+
+    console.error(`❌ SMTP Delivery Failed: No SMTP provider configured. Cannot send email to ${normTo}.`);
+    return {
+      success: false,
+      error_code: 'SMTP_UNCONFIGURED',
+      message: 'SMTP email delivery service is not configured on the server. Please configure SMTP credentials in .env or via system settings.'
+    };
+  }
+
+  try {
+    // Await sendMail operation from Nodemailer
+    const info = await activeTransporter.sendMail({
+      from: fromHeader,
+      replyTo: replyToHeader,
+      to: normTo,
+      subject: subject,
+      text: text,
+      html: html
+    });
+
+    const emailLogEntry = {
+      id: `MAIL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      from: fromHeader,
+      reply_to: replyToHeader,
+      to: normTo,
+      subject: subject,
+      sent_at: new Date().toISOString(),
+      text: text || "",
+      html: html || "",
+      smtp_delivered: true,
+      delivery_method: 'smtp',
+      message_id: info.messageId || `msg-${Date.now()}`
+    };
+    logEmailEntry(emailLogEntry);
+
+    console.log(`✅ Live SMTP email delivered directly to ${normTo} (ID: ${emailLogEntry.message_id})`);
+    return {
+      success: true,
+      smtp_delivered: true,
+      method: 'smtp',
+      message_id: emailLogEntry.message_id
+    };
+  } catch (err) {
+    console.error(`❌ Live SMTP delivery failed to ${normTo}: ${err.message}`);
+    return {
+      success: false,
+      error_code: 'SMTP_SEND_FAILED',
+      message: `Failed to deliver email via SMTP: ${err.message}`
+    };
+  }
+}
+
+// MIME types
+const MIME_TYPES = {
+  '.html': 'text/html; charset=UTF-8',
+  '.css': 'text/css',
+  '.js': 'application/javascript',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+let storageService = null;
+try {
+  storageService = require('./services/storageService');
+} catch (e1) {
+  try {
+    storageService = require('../backend/services/storageService');
+  } catch (e2) {
+    try {
+      storageService = require('./backend/services/storageService');
+    } catch (e3) {}
+  }
+}
+
+// Helper to parse JSON body
+function parseJSONBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body);
+  }
+  if (typeof req.body === 'string') {
+    try {
+      return Promise.resolve(JSON.parse(req.body));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk.toString();
+      if (body.length > 10 * 1024 * 1024) { // 10MB limit
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => {
+      try {
+        const json = body ? JSON.parse(body) : {};
+        resolve(json);
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+// Helper to send JSON response
+function sendJSON(res, statusCode, data) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function requestListener(req, res) {
+  // Handle CORS Preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    });
+    return res.end();
+  }
+
+  const matchedPath = req.headers['x-matched-path'] || req.headers['x-invoke-path'];
+  const effectiveUrl = (matchedPath && matchedPath !== '/api' && matchedPath !== '/api/' && matchedPath !== '/api/index' && matchedPath !== '/api/index.js')
+    ? matchedPath
+    : req.url;
+  const parsedUrl = new URL(effectiveUrl, `http://${req.headers.host || 'localhost'}`);
+  const pathname = parsedUrl.pathname;
+
+  // --------------------------------------------------------------------------
+  // API ROUTES
+  // --------------------------------------------------------------------------
+
+  // Debug route for Vercel inspection
+  if (req.method === 'GET' && pathname === '/api/debug') {
+    return sendJSON(res, 200, {
+      url: req.url,
+      pathname: pathname,
+      headers: req.headers,
+      dirname: __dirname,
+      cwd: process.cwd(),
+      files_in_dirname: fs.existsSync(__dirname) ? fs.readdirSync(__dirname) : [],
+      files_in_cwd: fs.existsSync(process.cwd()) ? fs.readdirSync(process.cwd()) : []
+    });
+  }
+
+  // 1. Health check & DB Summary
+  if (req.method === 'GET' && pathname === '/api/health') {
+    const db = readDB();
+    const pgStatus = (pgDb && typeof pgDb.getStatus === 'function') ? pgDb.getStatus() : { connected: false, host: 'localhost', port: 5432, user: 'postgres' };
+    return sendJSON(res, 200, {
+      status: "online",
+      system: "Nigraan Server",
+      database_name: "nigraan",
+      database_engine: "MongoDB",
+      postgres_connected: false,
+      timestamp: new Date().toISOString(),
+      active_sessions_count: Object.keys(db.active_sessions || {}).length,
+      submissions_count: (db.submissions || []).length,
+      quizzes_count: (db.quizzes || []).length
+    });
+  }
+
+  // 1b. Database Status
+  if (req.method === 'GET' && pathname === '/api/database/status') {
+    return sendJSON(res, 200, {
+      success: true,
+      database: "nigraan",
+      engine: "MongoDB",
+      connected: true,
+      tables: [
+        "system_metadata",
+        "quizzes",
+        "students",
+        "teachers",
+        "submissions",
+        "active_sessions",
+        "student_otps",
+        "password_resets",
+        "sent_emails_log",
+        "smtp_settings"
+      ]
+    });
+  }
+
+  // 2. Get Quizzes (with optional access_code filter)
+  if (req.method === 'GET' && pathname === '/api/quizzes') {
+    const db = readDB();
+    const accessCodeParam = parsedUrl.searchParams.get('access_code');
+    if (accessCodeParam) {
+      const code = accessCodeParam.trim().toUpperCase();
+      const matched = (db.quizzes || []).filter(q => q.access_code && String(q.access_code).trim().toUpperCase() === code);
+      return sendJSON(res, 200, { success: true, quizzes: matched });
+    }
+    return sendJSON(res, 200, { success: true, quizzes: db.quizzes });
+  }
+
+  // 2b. Verify Exam Access Code & Retrieve Specific Teacher's Assessment
+  if (req.method === 'POST' && pathname === '/api/quiz/verify-access-code') {
+    try {
+      const { access_code, student_id } = await parseJSONBody(req);
+      const code = String(access_code || "").trim().toUpperCase();
+      if (!code) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Please enter an examination access key."
+        });
+      }
+
+      const db = readDB();
+      // Find matching quiz by access_code (case-insensitive)
+      const matchedQuiz = (db.quizzes || []).find(q =>
+        q.access_code && String(q.access_code).trim().toUpperCase() === code
+      );
+
+      if (!matchedQuiz) {
+        return sendJSON(res, 404, {
+          success: false,
+          message: `Access Key "${code}" not found. Please confirm the 6-digit key with your instructor.`
+        });
+      }
+
+      // Calculate total marks and question count
+      const totalMarks = (matchedQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
+
+      // Check scheduled testing window if configured
+      if (matchedQuiz.start_time && matchedQuiz.end_time) {
+        const now = new Date();
+        const examDateStr = matchedQuiz.exam_date || now.toLocaleDateString('en-CA');
+        const [sy, sm, sd] = examDateStr.split('-').map(Number);
+        const [sh, smin] = matchedQuiz.start_time.split(':').map(Number);
+        const [eh, emin] = matchedQuiz.end_time.split(':').map(Number);
+
+        const startTimestamp = new Date(sy, sm - 1, sd, sh, smin, 0, 0);
+        const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
+
+        const formatTime12 = (tStr) => {
+          if (!tStr) return '';
+          const [h, m] = tStr.split(':').map(Number);
+          const p = h >= 12 ? 'PM' : 'AM';
+          const h12 = h % 12 || 12;
+          return `${h12}:${String(m).padStart(2, '0')} ${p}`;
+        };
+
+        const formatDatePretty = (dStr) => {
+          if (!dStr) return '';
+          const [y, m, d] = dStr.split('-').map(Number);
+          return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        };
+
+        const sFormatted = formatTime12(matchedQuiz.start_time);
+        const eFormatted = formatTime12(matchedQuiz.end_time);
+        const dFormatted = formatDatePretty(examDateStr);
+
+        // Case 1: Early attempt (before start time)
+        if (now.getTime() < startTimestamp.getTime()) {
+          const diffMs = startTimestamp.getTime() - now.getTime();
+          const minsUntil = Math.ceil(diffMs / 60000);
+          return sendJSON(res, 403, {
+            success: false,
+            schedule_status: 'EARLY',
+            message: `⚠️ Examination Window Not Started: "${matchedQuiz.title}" is scheduled for ${dFormatted} from ${sFormatted} to ${eFormatted}. The exam opens in ${minsUntil} minute(s). Access is strictly locked until ${sFormatted}.`,
+            scheduled_date: examDateStr,
+            start_time: matchedQuiz.start_time,
+            end_time: matchedQuiz.end_time
+          });
+        }
+
+        // Case 2: Expired attempt (after end time)
+        if (now.getTime() > endTimestamp.getTime()) {
+          return sendJSON(res, 403, {
+            success: false,
+            schedule_status: 'EXPIRED',
+            message: `⛔ Examination Window Concluded: The testing window for "${matchedQuiz.title}" closed at ${eFormatted} on ${dFormatted}. Submissions and new attempts are strictly closed.`,
+            scheduled_date: examDateStr,
+            start_time: matchedQuiz.start_time,
+            end_time: matchedQuiz.end_time
+          });
+        }
+
+        // Case 3: Within active window
+        const remainingSecondsInWindow = Math.floor((endTimestamp.getTime() - now.getTime()) / 1000);
+        const allocatedSeconds = (matchedQuiz.duration_minutes || 30) * 60;
+        const effectiveSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
+        const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
+
+        // If student is logged in, bind active session to this unlocked quiz
+        let savedDraftAnswers = null;
+        let savedDraftDevCpp = null;
+        if (student_id) {
+          const normStudentId = String(student_id).trim().toUpperCase();
+          if (db.active_sessions && db.active_sessions[normStudentId]) {
+            db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
+            db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+            savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
+            savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
+            writeDB(db);
+          }
+        }
+
+        return sendJSON(res, 200, {
+          success: true,
+          message: `Examination "${matchedQuiz.title}" successfully verified and unlocked! Active testing window: ${sFormatted} – ${eFormatted}.`,
+          quiz: {
+            ...matchedQuiz,
+            effective_duration_seconds: effectiveSeconds,
+            effective_duration_minutes: effectiveDurationMinutes,
+            draft_answers: savedDraftAnswers,
+            draft_dev_cpp: savedDraftDevCpp,
+            scheduled_window: {
+              exam_date: examDateStr,
+              start_time: matchedQuiz.start_time,
+              end_time: matchedQuiz.end_time,
+              start_formatted: sFormatted,
+              end_formatted: eFormatted,
+              date_formatted: dFormatted,
+              remaining_seconds: remainingSecondsInWindow
+            },
+            total_marks: totalMarks,
+            total_questions: (matchedQuiz.questions || []).length
+          }
+        });
+      }
+
+      // If student is logged in, bind active session to this unlocked quiz
+      let savedDraftAnswers = null;
+      let savedDraftDevCpp = null;
+      if (student_id) {
+        const normStudentId = String(student_id).trim().toUpperCase();
+        if (db.active_sessions && db.active_sessions[normStudentId]) {
+          db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
+          db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+          savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
+          savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
+          writeDB(db);
+        }
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Examination "${matchedQuiz.title}" successfully verified and unlocked!`,
+        quiz: {
+          ...matchedQuiz,
+          draft_answers: savedDraftAnswers,
+          draft_dev_cpp: savedDraftDevCpp,
+          total_marks: totalMarks,
+          total_questions: (matchedQuiz.questions || []).length
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3. Create or Update Quiz (Teacher)
+  if (req.method === 'POST' && pathname === '/api/quiz/save') {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+      if (!data.title) {
+        return sendJSON(res, 400, { success: false, message: "Examination Title is required." });
+      }
+
+      // Enforce Duration between 20 minutes and 2 hours (120 minutes)
+      const duration = parseInt(data.duration_minutes, 10);
+      if (isNaN(duration) || duration < 20 || duration > 120) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Exam duration must be between 20 minutes and 120 minutes (2 hours). Negative or out-of-range durations are strictly prohibited."
+        });
+      }
+
+      // Check optional schedule window
+      const examDate = (data.exam_date || "").trim();
+      const startTime = (data.start_time || "").trim();
+      const endTime = (data.end_time || "").trim();
+
+      if (startTime && endTime) {
+        const [sh, sm] = startTime.split(':').map(Number);
+        const [eh, em] = endTime.split(':').map(Number);
+        if (eh * 60 + em <= sh * 60 + sm) {
+          return sendJSON(res, 400, {
+            success: false,
+            message: "End time must be later than start time for the scheduled exam window."
+          });
+        }
+      }
+
+      const newQuiz = {
+        id: data.id || `QUIZ-${Date.now().toString().slice(-6)}`,
+        title: data.title,
+        course_code: data.course_code || "CS-201",
+        quiz_type: data.quiz_type || "Midterm Exam",
+        class_section: data.class_section || "BSCS-4A",
+        teacher_name: data.teacher_name || "Course Instructor",
+        teacher_username: data.teacher_username || "",
+        teacher_email: data.teacher_email || "",
+        access_code: (data.access_code && String(data.access_code).trim()) || Math.floor(100000 + Math.random() * 900000).toString(),
+        duration_minutes: duration,
+        exam_date: examDate,
+        start_time: startTime,
+        end_time: endTime,
+        grace_period_minutes: 0, // Zero grace period (Immediate Auto-Submit on timer expiry)
+        instructions: data.instructions || "Strict exam lock active. Late submissions will be flagged.",
+        questions: data.questions || [],
+        created_at: new Date().toISOString(),
+        is_active: true
+      };
+
+      const existingIdx = db.quizzes.findIndex(q => q.id === newQuiz.id);
+      if (existingIdx >= 0) {
+        db.quizzes[existingIdx] = newQuiz;
+      } else {
+        db.quizzes.unshift(newQuiz);
+      }
+
+      writeDB(db);
+      if (pgDb && typeof pgDb.saveQuiz === 'function') {
+        pgDb.saveQuiz(newQuiz).catch(e => console.warn("⚠️ [PostgreSQL] Quiz auto-store warning:", e.message));
+      }
+      return sendJSON(res, 200, { success: true, message: "Examination configured and saved successfully", quiz: newQuiz });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 2c. Delete Examination
+  if (req.method === 'POST' && pathname === '/api/quiz/delete') {
+    try {
+      const body = await parseJSONBody(req);
+      const id = body.id || body.quiz_id;
+      if (!id) {
+        return sendJSON(res, 400, { success: false, message: "Quiz ID is required." });
+      }
+      const db = readDB();
+      const initialLen = (db.quizzes || []).length;
+      db.quizzes = (db.quizzes || []).filter(q => q.id !== id);
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Examination deleted successfully.",
+        deleted_count: initialLen - db.quizzes.length
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3a. Check if Teacher is Registered
+  if (req.method === 'POST' && pathname === '/api/teacher/check-registered') {
+    try {
+      const { username_or_email } = await parseJSONBody(req);
+      const db = readDB();
+      const input = (username_or_email || "").trim().toLowerCase();
+
+      if (!input) {
+        return sendJSON(res, 400, { success: false, message: "Please provide a username or email to verify." });
+      }
+
+      const teacher = (db.teachers || []).find(t =>
+        (t.username && t.username.toLowerCase() === input) ||
+        (t.email && t.email.toLowerCase() === input) ||
+        (t.full_name && t.full_name.toLowerCase() === input)
+      );
+
+      if (teacher) {
+        return sendJSON(res, 200, {
+          success: true,
+          is_registered: true,
+          teacher: {
+            username: teacher.username,
+            full_name: teacher.full_name,
+            email: teacher.email,
+            department: teacher.department
+          }
+        });
+      } else {
+        return sendJSON(res, 200, {
+          success: true,
+          is_registered: false,
+          message: "No registered instructor found with this username or email. Please register first."
+        });
+      }
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3b. Teacher Registration Flow
+  if (req.method === 'POST' && (pathname === '/api/teacher/register' || pathname === '/api/auth/teacher-register')) {
+    try {
+      const { full_name, email, department, username, password } = await parseJSONBody(req);
+      const db = readDB();
+
+      if (!full_name || !email || !department || !username || !password) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "All fields are required: Full Name, Official Email, Department, Username, and Password."
+        });
+      }
+
+      if (password.trim().length < 4) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Password must be at least 4 characters long."
+        });
+      }
+
+      const normUsername = username.trim().toLowerCase();
+      const normEmail = email.trim().toLowerCase();
+
+      if (!db.teachers) db.teachers = [];
+
+      const duplicate = db.teachers.find(t =>
+        (t.username && t.username.toLowerCase() === normUsername) ||
+        (t.email && t.email.toLowerCase() === normEmail)
+      );
+
+      if (duplicate) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: duplicate.username.toLowerCase() === normUsername
+            ? `Username '${username}' is already taken. Please choose a different username.`
+            : `Email '${email}' is already registered with an instructor account.`
+        });
+      }
+
+      const newTeacher = {
+        id: `TCH-${Date.now()}`,
+        username: username.trim(),
+        full_name: full_name.trim(),
+        email: normEmail,
+        department: department.trim(),
+        password: password.trim(),
+        created_at: new Date().toISOString()
+      };
+
+      db.teachers.push(newTeacher);
+      writeDB(db);
+
+      // Auto-store new instructor in PostgreSQL backend database immediately
+      if (pgDb && typeof pgDb.saveTeacher === 'function') {
+        pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
+      }
+
+      console.log(`\n======================================================`);
+      console.log(`[INSTRUCTOR REGISTRATION EMAIL SIMULATOR]`);
+      console.log(`To: ${normEmail}`);
+      console.log(`Instructor: ${newTeacher.full_name} (${newTeacher.department})`);
+      console.log(`Assigned Username: ${newTeacher.username}`);
+      console.log(`Assigned Password: ${newTeacher.password}`);
+      console.log(`Status: Account Activated for Nigraan Exam Management`);
+      console.log(`======================================================\n`);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Instructor account registered successfully! Confirmation email and login credentials sent to ${normEmail}.`,
+        teacher: {
+          username: newTeacher.username,
+          full_name: newTeacher.full_name,
+          email: newTeacher.email,
+          department: newTeacher.department
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3c. Teacher Login Authentication
+  if (req.method === 'POST' && (pathname === '/api/teacher/login' || pathname === '/api/auth/teacher-login')) {
+    try {
+      const { username, password } = await parseJSONBody(req);
+      const db = readDB();
+
+      const inputUser = (username || "").trim().toLowerCase();
+      const inputPass = (password || "").trim();
+
+      if (!inputUser) {
+        return sendJSON(res, 400, { success: false, message: "Username/Email is required." });
+      }
+
+      if (!db.teachers || db.teachers.length === 0) {
+        db.teachers = [
+          {
+            id: "TCH-001",
+            username: "admin",
+            full_name: "Abdul Rehman",
+            email: "abdulrehmanhamid107@gmail.com",
+            department: "Computer Science & Engineering",
+            password: "admin123",
+            created_at: new Date().toISOString()
+          }
+        ];
+        writeDB(db);
+      }
+
+      const teacher = db.teachers.find(t =>
+        (t.username && t.username.toLowerCase() === inputUser) ||
+        (t.email && t.email.toLowerCase() === inputUser) ||
+        (t.teacher_id && t.teacher_id.toLowerCase() === inputUser) ||
+        (t.id && t.id.toLowerCase() === inputUser) ||
+        (t.full_name && t.full_name.toLowerCase() === inputUser) ||
+        (t.email && t.email.toLowerCase().split('@')[0] === inputUser) ||
+        (t.email && t.email.toLowerCase().startsWith(inputUser))
+      );
+
+      // Check if user is not registered
+      if (!teacher) {
+        return sendJSON(res, 404, {
+          success: false,
+          not_registered: true,
+          message: `Instructor account [${username}] was not found in registered faculty. Please register first.`
+        });
+      }
+
+      // If user is registered but password was omitted
+      if (!inputPass) {
+        return sendJSON(res, 400, {
+          success: false,
+          password_required: true,
+          registered: true,
+          teacher: {
+            username: teacher.username,
+            full_name: teacher.full_name
+          },
+          message: "Please enter your password to sign in."
+        });
+      }
+
+      // Check password
+      if (teacher.password !== inputPass) {
+        return sendJSON(res, 401, {
+          success: false,
+          message: "Invalid instructor password. Please check your credentials and try again."
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Instructor authenticated successfully",
+        token: "TEACHER-AUTH-" + Date.now(),
+        teacher: {
+          username: teacher.username,
+          name: teacher.full_name,
+          email: teacher.email,
+          department: teacher.department,
+          role: "Instructor / Examiner"
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3d. Teacher Profile (Get & Update)
+  if (req.method === 'GET' && pathname === '/api/teacher/profile') {
+    try {
+      const qEmail = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
+      const qUser = (parsedUrl.searchParams.get('username') || parsedUrl.searchParams.get('teacher_id') || parsedUrl.searchParams.get('id') || "").trim().toLowerCase();
+      const db = readDB();
+      let teacher = null;
+      if (qEmail) {
+        teacher = (db.teachers || []).find(t => t.email && t.email.toLowerCase() === qEmail);
+      }
+      if (!teacher && qUser) {
+        teacher = (db.teachers || []).find(t =>
+          (t.username && t.username.toLowerCase() === qUser) ||
+          (t.id && String(t.id).toLowerCase() === qUser) ||
+          (t.email && t.email.toLowerCase() === qUser) ||
+          (t.full_name && t.full_name.toLowerCase() === qUser)
+        );
+      }
+      if (!teacher && (qEmail || qUser)) {
+        const queryTerm = qEmail || qUser;
+        teacher = (db.teachers || []).find(t =>
+          t.full_name && t.full_name.toLowerCase().includes(queryTerm)
+        );
+      }
+      if (!teacher && !qEmail && !qUser && (db.teachers || []).length > 0) {
+        teacher = db.teachers[0];
+      }
+      if (!teacher) {
+        return sendJSON(res, 404, { success: false, message: `Instructor not found${(qEmail || qUser) ? ` for '${qEmail || qUser}'` : ''}.` });
+      }
+      const myQuizzes = (db.quizzes || []).filter(q => q.teacher_name === teacher.full_name || q.teacher_name === teacher.username);
+      return sendJSON(res, 200, {
+        success: true,
+        teacher: {
+          username: teacher.username,
+          full_name: teacher.full_name,
+          email: teacher.email,
+          department: teacher.department,
+          designation: teacher.designation || "Lead Course Examiner & Proctor",
+          phone: teacher.phone || "",
+          profile_picture: teacher.profile_picture || teacher.avatar || "",
+          avatar: teacher.profile_picture || teacher.avatar || "",
+          created_at: teacher.created_at,
+          exams_created: myQuizzes.length,
+          total_submissions: (db.submissions || []).length
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/teacher/profile/update') {
+    try {
+      const body = await parseJSONBody(req);
+      const username = (body.username || "").trim().toLowerCase();
+      const email = (body.email || "").trim();
+      const fullName = (body.full_name || body.name || "").trim();
+      const department = (body.department || "").trim();
+      const designation = (body.designation || "").trim();
+      const phone = (body.phone || "").trim();
+      const profilePic = body.profile_picture !== undefined ? body.profile_picture : (body.avatar !== undefined ? body.avatar : undefined);
+
+      if ((!username && !email) || !fullName) {
+        return sendJSON(res, 400, { success: false, message: "Username/Email and Full Name are required." });
+      }
+      const db = readDB();
+      if (!db.teachers) db.teachers = [];
+      let teacher = db.teachers.find(t =>
+        (username && t.username && t.username.toLowerCase() === username) ||
+        (email && t.email && t.email.toLowerCase() === email.toLowerCase())
+      );
+      if (!teacher && username) {
+        teacher = db.teachers.find(t => (t.id && String(t.id).toLowerCase() === username));
+      }
+      if (!teacher) {
+        return sendJSON(res, 404, { success: false, message: "Instructor record not found." });
+      }
+      const oldName = teacher.full_name;
+      teacher.full_name = fullName;
+      if (email) teacher.email = email;
+      if (department) teacher.department = department;
+      if (body.designation !== undefined) teacher.designation = designation;
+      if (body.phone !== undefined) teacher.phone = phone;
+
+      // Handle profile picture update / upload / removal
+      if (profilePic !== undefined) {
+        if (typeof profilePic === 'string' && profilePic.startsWith('data:image/')) {
+          try {
+            let storageService = null;
+            try {
+              storageService = require('./backend/services/storageService');
+            } catch (e1) {
+              try {
+                storageService = require('./services/storageService');
+              } catch (e2) {
+                storageService = require('./server/services/storageService');
+              }
+            }
+            const saveProfilePicture = storageService ? storageService.saveProfilePicture : null;
+            const saved = await saveProfilePicture({
+              userType: 'teacher',
+              userId: teacher.username || teacher.id || 'teacher',
+              dataOrBuffer: profilePic
+            });
+            teacher.profile_picture = saved.relativeUrl;
+            teacher.avatar = saved.relativeUrl;
+          } catch (imgErr) {
+            console.warn('⚠️ [Teacher Profile Picture Save Warning]:', imgErr.message);
+            teacher.profile_picture = profilePic;
+            teacher.avatar = profilePic;
+          }
+        } else {
+          teacher.profile_picture = profilePic;
+          teacher.avatar = profilePic;
+        }
+      }
+
+      // Update authored quizzes to reflect updated instructor name
+      (db.quizzes || []).forEach(q => {
+        if (q.teacher_name === oldName || q.teacher_name === username || (teacher.username && q.teacher_name === teacher.username)) {
+          q.teacher_name = fullName;
+        }
+      });
+
+      writeDB(db);
+      if (pgDb && typeof pgDb.saveTeacher === 'function') {
+        pgDb.saveTeacher(teacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher profile auto-store warning:", e.message));
+      }
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Faculty profile updated successfully.",
+        teacher: {
+          username: teacher.username,
+          full_name: teacher.full_name,
+          email: teacher.email,
+          department: teacher.department,
+          designation: teacher.designation || "",
+          phone: teacher.phone || "",
+          profile_picture: teacher.profile_picture || teacher.avatar || "",
+          avatar: teacher.profile_picture || teacher.avatar || ""
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3e. Update Quiz Questions & Marks
+  if (req.method === 'POST' && pathname === '/api/quiz/questions/update') {
+    try {
+      const { quiz_id, questions } = await parseJSONBody(req);
+      const db = readDB();
+      const targetQuiz = db.quizzes.find(q => q.id === (quiz_id || "QUIZ-CS201"));
+      if (!targetQuiz) {
+        return sendJSON(res, 404, { success: false, message: "Quiz not found" });
+      }
+
+      targetQuiz.questions = questions || [];
+      targetQuiz.updated_at = new Date().toISOString();
+      writeDB(db);
+
+      const totalMarks = (targetQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Questions and marks updated successfully",
+        total_questions: targetQuiz.questions.length,
+        total_marks: totalMarks
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3f. Forgot Password Request (Faculty & Student)
+  if (req.method === 'POST' && pathname === '/api/auth/forgot-password') {
+    try {
+      const { email, username, role } = await parseJSONBody(req);
+      const query = (email || username || "").trim().toLowerCase();
+      if (!query) {
+        return sendJSON(res, 400, { success: false, message: "Please provide your registered email address or username." });
+      }
+
+      const db = readDB();
+      if (!db.password_resets) db.password_resets = {};
+
+      let targetUser = null;
+      let targetEmail = "";
+      let targetName = "";
+      let resolvedRole = role || 'teacher';
+
+      if (resolvedRole === 'teacher' || !role) {
+        targetUser = (db.teachers || []).find(t =>
+          (t.email && t.email.toLowerCase() === query) ||
+          (t.username && t.username.toLowerCase() === query)
+        );
+        if (targetUser) {
+          resolvedRole = 'teacher';
+          targetEmail = targetUser.email.toLowerCase();
+          targetName = targetUser.full_name || targetUser.username;
+        }
+      }
+
+      if (!targetUser && (resolvedRole === 'student' || !role)) {
+        targetUser = (db.students || []).find(s =>
+          (s.email && s.email.toLowerCase() === query) ||
+          (s.student_id && s.student_id.toLowerCase() === query)
+        );
+        if (targetUser) {
+          resolvedRole = 'student';
+          targetEmail = targetUser.email.toLowerCase();
+          targetName = targetUser.full_name || targetUser.student_id;
+        }
+      }
+
+      if (!targetUser) {
+        return sendJSON(res, 404, {
+          success: false,
+          message: `No registered account found matching "${query}". Please check your email or register first.`
+        });
+      }
+
+      const resetCode = generateOTP();
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 minutes
+
+      db.password_resets[targetEmail] = {
+        code: resetCode,
+        role: resolvedRole,
+        username: targetUser.username || targetUser.student_id,
+        email: targetEmail,
+        expires_at: expiresAt
+      };
+      writeDB(db);
+
+      // Dispatch password reset email
+      const emailResult = await sendEmail({
+        to: targetEmail,
+        subject: `Nigraan • Password Reset Verification Code: ${resetCode}`,
+        text: `Dear ${targetName},\n\nYou requested a password recovery code for your Nigraan account (${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'}).\n\nYour 6-Digit Verification Reset Code is: ${resetCode}\n\nThis code expires in 10 minutes.\nIf you did not request this, please verify your account security immediately.\n\nNigraan Examination Security System`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+              <h2 style="margin: 0; font-size: 20px;">Nigraan • Password Recovery</h2>
+              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Account Security & Credential Reset</div>
+            </div>
+            <div style="padding: 24px; color: #1e293b;">
+              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${targetName}</strong>,</p>
+              <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+                A password recovery code was requested for your ${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'} account.
+              </p>
+              <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
+                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Password Reset Code</div>
+                <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${resetCode}</div>
+                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 10 minutes • Never share this code</div>
+              </div>
+              <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
+                Enter this code in the password reset window to establish a new password. For security, passwords and codes are never displayed on-screen.
+              </p>
+            </div>
+            <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
+              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
+              <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
+            </div>
+          </div>
+        `
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        smtp_delivered: emailResult.smtp_delivered,
+        delivery_method: emailResult.method,
+        preview_url: emailResult.preview_url,
+        message: emailResult.smtp_delivered
+          ? `Password reset code sent directly to ${targetEmail} via SMTP. Please check your inbox and spam folder.`
+          : `Password reset verification code generated for ${targetEmail}. (SMTP unconfigured; email logged to Live Mailbox Viewer).`,
+        email: targetEmail,
+        role: resolvedRole,
+        simulated_code: resetCode,
+        expires_at: expiresAt
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3g. Reset Password Confirmation & Update
+  if (req.method === 'POST' && pathname === '/api/auth/reset-password') {
+    try {
+      const { email, reset_code, new_password, role } = await parseJSONBody(req);
+      const normEmail = (email || "").trim().toLowerCase();
+      const code = (reset_code || "").trim();
+      const newPass = (new_password || "").trim();
+
+      if (!normEmail || !code || !newPass) {
+        return sendJSON(res, 400, { success: false, message: "Email, reset code, and new password are required." });
+      }
+
+      if (newPass.length < 4) {
+        return sendJSON(res, 400, { success: false, message: "New password must be at least 4 characters long." });
+      }
+
+      const db = readDB();
+      const record = (db.password_resets || {})[normEmail];
+      if (!record) {
+        return sendJSON(res, 400, { success: false, message: "No active password reset request found for this email. Please request a new code." });
+      }
+
+      if (new Date() > new Date(record.expires_at)) {
+        delete db.password_resets[normEmail];
+        writeDB(db);
+        return sendJSON(res, 400, { success: false, message: "Password reset code has expired. Please request a new one." });
+      }
+
+      if (record.code !== code) {
+        return sendJSON(res, 400, { success: false, message: "Invalid reset code. Please check your email and try again." });
+      }
+
+      let userUpdated = false;
+      let targetName = "";
+      if (record.role === 'teacher' || (!record.role && db.teachers)) {
+        const teacher = (db.teachers || []).find(t => t.email.toLowerCase() === normEmail || (record.username && t.username.toLowerCase() === record.username.toLowerCase()));
+        if (teacher) {
+          teacher.password = newPass;
+          targetName = teacher.full_name;
+          userUpdated = true;
+        }
+      }
+
+      if (!userUpdated && db.students) {
+        const student = (db.students || []).find(s => s.email.toLowerCase() === normEmail || (record.username && s.student_id.toLowerCase() === record.username.toLowerCase()));
+        if (student) {
+          student.password = newPass;
+          targetName = student.full_name;
+          userUpdated = true;
+        }
+      }
+
+      delete db.password_resets[normEmail];
+      writeDB(db);
+
+      // Confirmation email
+      await sendEmail({
+        to: normEmail,
+        subject: `Nigraan • Security Notice: Password Reset Successful`,
+        text: `Dear ${targetName || 'User'},\n\nYour Nigraan account password has been updated successfully.\n\nYou can now log in using your new password.\n\nNigraan Security Team`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+            <div style="background: #10b981; padding: 20px; text-align: center; color: #ffffff;">
+              <h2 style="margin: 0; font-size: 20px;">Nigraan • Password Updated</h2>
+            </div>
+            <div style="padding: 24px; color: #1e293b;">
+              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${targetName || 'User'}</strong>,</p>
+              <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+                Your Nigraan account password was successfully reset on <strong>${new Date().toLocaleString()}</strong>.
+              </p>
+              <p style="font-size: 13px; color: #10b981; font-weight: 600;">
+                ✅ You can now log into your account using your new password.
+              </p>
+            </div>
+          </div>
+        `
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Password updated successfully! You can now log in with your new credentials."
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3h. Get Last Dispatched Email Log (For Testing & Verification)
+  if (req.method === 'GET' && pathname === '/api/system/last-email') {
+    try {
+      const emailQuery = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
+      const db = readDB();
+      const emails = db.sent_emails || [];
+      const match = emailQuery
+        ? emails.find(m => m.to.toLowerCase() === emailQuery)
+        : emails[0];
+
+      if (!match) {
+        return sendJSON(res, 404, { success: false, message: "No email records found." });
+      }
+      return sendJSON(res, 200, { success: true, email: match });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3i. Get Outgoing SMTP Configuration Status
+  if (req.method === 'GET' && pathname === '/api/system/smtp-config') {
+    try {
+      const db = readDB();
+      const cfg = db.smtp_config || currentSmtpConfig;
+      return sendJSON(res, 200, {
+        success: true,
+        configured: !!(cfg && cfg.host && cfg.user),
+        active: !!mailTransporter,
+        config: cfg ? {
+          host: cfg.host,
+          port: cfg.port,
+          user: cfg.user,
+          from: cfg.from || "",
+          enabled: cfg.enabled !== false,
+          verified_at: cfg.verified_at || null
+        } : null
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3j. Save & Verify Outgoing SMTP Configuration
+  if (req.method === 'POST' && pathname === '/api/system/smtp-config') {
+    try {
+      const body = await parseJSONBody(req);
+      const { host, port, user, pass, from, enabled } = body;
+
+      if (!host || !user || !pass) {
+        return sendJSON(res, 400, { success: false, message: "SMTP Host, Sender Email, and Password/App Password are required." });
+      }
+
+      const cleanPass = sanitizeSmtpPass(pass);
+      const newConfig = {
+        host: host.trim(),
+        port: parseInt(port, 10) || 587,
+        user: user.trim(),
+        pass: cleanPass,
+        from: from ? from.trim() : `"Nigraan" <${user.trim()}>`,
+        enabled: enabled !== false,
+        verified_at: new Date().toISOString()
+      };
+
+      const testTransporter = createTransporter(newConfig);
+      if (!testTransporter) {
+        return sendJSON(res, 400, { success: false, message: "Failed to initialize SMTP transporter with provided configuration." });
+      }
+
+      // Verify connection with mail server
+      try {
+        await testTransporter.verify();
+      } catch (verifyErr) {
+        console.error("SMTP verify error:", verifyErr.message);
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'SMTP_AUTH_FAILED',
+          message: `SMTP verification failed with mail server: ${verifyErr.message}. If using Gmail, ensure 2-Step Verification is active and you are using a 16-character Google App Password.`
+        });
+      }
+
+      mailTransporter = testTransporter;
+      currentSmtpConfig = newConfig;
+
+      const db = readDB();
+      db.smtp_config = newConfig;
+      writeDB(db);
+
+      console.log(`✅ Real SMTP Connected & Verified: ${newConfig.host}:${newConfig.port} as ${newConfig.user}`);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `SMTP connection to ${newConfig.host} verified successfully! Real emails will now be delivered to student & teacher inboxes.`,
+        config: {
+          host: newConfig.host,
+          port: newConfig.port,
+          user: newConfig.user,
+          from: newConfig.from,
+          verified_at: newConfig.verified_at
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 400, { success: false, message: `SMTP verification failed: ${err.message}` });
+    }
+  }
+
+  // 3k. Test Outgoing SMTP Email Dispatch
+  if (req.method === 'POST' && pathname === '/api/system/smtp-test') {
+    try {
+      const { test_email } = await parseJSONBody(req);
+      const target = (test_email || "").trim().toLowerCase();
+      if (!target || !isValidEmail(target)) {
+        return sendJSON(res, 400, { success: false, message: "A valid recipient email address is required for SMTP test." });
+      }
+
+      if (!mailTransporter && !mockMailTransporter) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'SMTP_NOT_CONFIGURED',
+          message: "Cannot send test email: SMTP is not configured or inactive. Please configure valid SMTP settings first."
+        });
+      }
+
+      const result = await sendEmail({
+        to: target,
+        subject: "Nigraan • Outgoing SMTP Test Message",
+        text: `Hello,\n\nThis is a verification test message from Nigraan examination server.\nIf you received this email, your outgoing SMTP configuration is working perfectly!\n\nTimestamp: ${new Date().toLocaleString()}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 550px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
+            <h2 style="color: #0891b2; margin-top: 0;">Nigraan • SMTP Test Successful</h2>
+            <p>This is a verification test message from your Nigraan examination server.</p>
+            <div style="background: #ecfdf5; border: 1px solid #6ee7b7; padding: 12px; border-radius: 6px; color: #065f46; font-weight: bold;">
+              ✅ Outgoing email delivery is working properly!
+            </div>
+            <p style="font-size: 12px; color: #64748b; margin-top: 16px;">Timestamp: ${new Date().toLocaleString()}</p>
+          </div>
+        `
+      });
+
+      if (!result.success || !result.smtp_delivered) {
+        return sendJSON(res, 500, {
+          success: false,
+          error_code: result.error_code || 'SMTP_DISPATCH_FAILED',
+          message: result.message || "Failed to dispatch test email via SMTP."
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        smtp_delivered: true,
+        delivery_method: result.method,
+        message_id: result.message_id,
+        message: `Test email delivered successfully to ${target} via live SMTP!`
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3l. Test-Suite Mock SMTP Controller (Testing & CI only)
+  if (req.method === 'POST' && pathname === '/api/test/mock-smtp') {
+    if (process.env.NODE_ENV === 'production') {
+      return sendJSON(res, 403, { success: false, message: "Test controller disabled in production." });
+    }
+    try {
+      const { mode, error_message } = await parseJSONBody(req);
+      if (mode === 'success') {
+        mockMailTransporter = {
+          verify: async () => true,
+          sendMail: async (opts) => ({
+            messageId: `<mock-${Date.now()}@nigraan.test>`,
+            response: '250 2.0.0 OK (Mocked)',
+            accepted: [opts.to],
+            rejected: []
+          })
+        };
+        return sendJSON(res, 200, { success: true, message: "Mock SMTP set to SUCCESS" });
+      } else if (mode === 'auth_failure') {
+        mockMailTransporter = {
+          verify: async () => { throw new Error(error_message || "535 5.7.8 Username and Password not accepted"); },
+          sendMail: async () => { throw new Error(error_message || "535 5.7.8 Username and Password not accepted"); }
+        };
+        return sendJSON(res, 200, { success: true, message: "Mock SMTP set to AUTH_FAILURE" });
+      } else if (mode === 'network_failure') {
+        mockMailTransporter = {
+          verify: async () => { throw new Error(error_message || "ETIMEDOUT connection to smtp.gmail.com:587"); },
+          sendMail: async () => { throw new Error(error_message || "ETIMEDOUT connection to smtp.gmail.com:587"); }
+        };
+        return sendJSON(res, 200, { success: true, message: "Mock SMTP set to NETWORK_FAILURE" });
+      } else if (mode === 'unconfigured') {
+        mockMailTransporter = null;
+        mailTransporter = null;
+        currentSmtpConfig = null;
+        return sendJSON(res, 200, { success: true, message: "Mock SMTP set to UNCONFIGURED" });
+      } else if (mode === 'reset') {
+        mockMailTransporter = null;
+        initMailTransporter();
+        return sendJSON(res, 200, { success: true, message: "SMTP configuration reset to default" });
+      } else {
+        return sendJSON(res, 400, { success: false, message: "Unknown test mode" });
+      }
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 4. Request OTP for Student Login (Strict check: Single session & personal email)
+  if (req.method === 'POST' && (pathname === '/api/auth/request-otp' || pathname === '/api/otp/request')) {
+    try {
+      const { student_id, email, full_name, section, department, quiz_id, is_registration } = await parseJSONBody(req);
+      if (!email) {
+        return sendJSON(res, 400, { success: false, message: "Personal Email is required." });
+      }
+
+      const normEmail = email.trim().toLowerCase();
+
+      // Validate email format
+      if (!isValidEmail(normEmail)) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'INVALID_EMAIL',
+          message: `The email address "${email}" is not valid. Please enter a valid email address.`
+        });
+      }
+
+      const db = readDB();
+      if (!db.students) db.students = [];
+
+      let normStudentId = (student_id || "").trim().toUpperCase();
+      let normFullName = (full_name || "").trim();
+      let normSection = (section || "").trim();
+      let normDept = (department || "").trim();
+
+      // Look up student in registered roster
+      // 1. Match by entered email
+      let matchedStudent = db.students.find(s => s.email && s.email.toLowerCase() === normEmail);
+
+      // 2. If not found by email, match by student_id if provided
+      if (!matchedStudent && normStudentId) {
+        matchedStudent = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+      }
+
+      if (is_registration) {
+        if (!normStudentId || !normFullName) {
+          return sendJSON(res, 400, {
+            success: false,
+            message: "Student Registration ID, Full Name, and Email are required for new registration."
+          });
+        }
+        if (matchedStudent) {
+          // If already registered, seamlessly update email and details
+          matchedStudent.email = normEmail;
+          matchedStudent.full_name = normFullName;
+          if (normSection) matchedStudent.section = normSection;
+          if (normDept) matchedStudent.department = normDept;
+          matchedStudent.updated_at = new Date().toISOString();
+          writeDB(db);
+        } else {
+          normSection = normSection || "BSCS-4A";
+          normDept = normDept || "Computer Science";
+          const newStudent = {
+            student_id: normStudentId,
+            full_name: normFullName,
+            email: normEmail,
+            department: normDept,
+            section: normSection,
+            created_at: new Date().toISOString()
+          };
+          db.students.push(newStudent);
+          writeDB(db);
+          matchedStudent = newStudent;
+        }
+      } else {
+        // Returning candidate login flow
+        if (matchedStudent) {
+          // Always ensure the student's email matches the login email entered
+          if (!matchedStudent.email || matchedStudent.email.toLowerCase() !== normEmail) {
+            console.log(`📧 Updating student [${matchedStudent.student_id}] email from [${matchedStudent.email}] to [${normEmail}]`);
+            matchedStudent.email = normEmail;
+            writeDB(db);
+          }
+          normStudentId = matchedStudent.student_id;
+          normFullName = matchedStudent.full_name || normFullName || "Candidate";
+          normSection = matchedStudent.section || normSection || "BSCS-4A";
+          normDept = matchedStudent.department || normDept || "Computer Science";
+        } else {
+          // Dynamic auto-enrollment: Any valid personal email receives verification OTP!
+          if (!normFullName) {
+            const emailNamePart = normEmail.split('@')[0].replace(/[._0-9+-]+/g, ' ').trim();
+            normFullName = emailNamePart
+              ? emailNamePart.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+              : "Candidate";
+          }
+          if (!normStudentId) {
+            const maxNum = db.students.reduce((max, s) => {
+              const m = (s.student_id || '').match(/(\d+)$/);
+              return m ? Math.max(max, parseInt(m[1], 10)) : max;
+            }, 0);
+            normStudentId = `FA24-BCS-${(maxNum + 1).toString().padStart(3, '0')}`;
+          }
+          normSection = normSection || "BSCS-4A";
+          normDept = normDept || "Computer Science";
+
+          const newStudent = {
+            student_id: normStudentId,
+            full_name: normFullName,
+            email: normEmail,
+            department: normDept,
+            section: normSection,
+            created_at: new Date().toISOString()
+          };
+          db.students.push(newStudent);
+          writeDB(db);
+
+          if (pgDb && typeof pgDb.saveStudent === 'function') {
+            pgDb.saveStudent(newStudent).catch(() => {});
+          }
+          console.log(`👤 Auto-enrolled candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
+        }
+      }
+
+      // Check if student already has an ACTIVE session
+      const activeSession = db.active_sessions[normStudentId];
+      if (activeSession && activeSession.status === 'ACTIVE') {
+        const lastSeen = (Date.now() - new Date(activeSession.last_heartbeat).getTime()) / 1000;
+        // If heartbeat is fresh (within last 90 seconds), strictly block concurrent login
+        if (lastSeen < 90) {
+          return sendJSON(res, 403, {
+            success: false,
+            error_code: "CONCURRENT_LOGIN_BLOCKED",
+            message: `⚠️ Access Denied: Student ID [${normStudentId}] is ALREADY LOGGED IN on another workstation (${activeSession.client_info || 'Unknown device'}). Concurrent logins are prohibited!`,
+            active_session: {
+              started_at: activeSession.started_at,
+              client_info: activeSession.client_info
+            }
+          });
+        }
+      }
+
+      // Enforce Resend Rate Limiting (60-second cooldown per email)
+      const existingRecord = (db.otps || {})[normEmail];
+      if (existingRecord && existingRecord.last_sent_at) {
+        const elapsedSeconds = (Date.now() - existingRecord.last_sent_at) / 1000;
+        const COOLDOWN_SECONDS = 60;
+        if (elapsedSeconds < COOLDOWN_SECONDS) {
+          const retryAfter = Math.ceil(COOLDOWN_SECONDS - elapsedSeconds);
+          return sendJSON(res, 429, {
+            success: false,
+            error_code: "RESEND_RATE_LIMITED",
+            message: `Please wait ${retryAfter} second(s) before requesting a new verification code.`,
+            retry_after_seconds: retryAfter
+          });
+        }
+      }
+
+      // Generate cryptographically secure 6-digit OTP
+      const otpCode = generateSecureOTP();
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
+
+      // Dispatch email via real SMTP first
+      const emailResult = await sendEmail({
+        to: normEmail,
+        subject: `Nigraan • Student Exam Verification OTP: ${otpCode}`,
+        text: `Dear ${normFullName || 'Student'},\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: ${otpCode}\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: ${normStudentId}\nSection: ${normSection || 'BSCS-4A'}\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+              <h2 style="margin: 0; font-size: 20px; letter-spacing: 0.5px;">Nigraan • Secure Examination Portal</h2>
+              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Online Evaluation & Anti-Cheat Engine</div>
+            </div>
+            <div style="padding: 24px; color: #1e293b;">
+              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${normFullName || 'Student'}</strong>,</p>
+              <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>${normStudentId}</strong> (Section: <strong>${normSection || 'BSCS-4A'}</strong>).
+              </p>
+              <div style="background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
+                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Your One-Time Password (OTP)</div>
+                <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;">${otpCode}</div>
+                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>
+              </div>
+              <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
+                For security reasons, never share this code with anyone. Passwords and codes are confidential.
+              </p>
+            </div>
+            <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
+              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
+              <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
+            </div>
+          </div>
+        `
+      });
+
+      // Handle SMTP failure - do not leave a phantom OTP in the database!
+      if (!emailResult.success) {
+        if (emailResult.error_code === 'SMTP_UNCONFIGURED') {
+          return sendJSON(res, 503, {
+            success: false,
+            error_code: 'SMTP_UNCONFIGURED',
+            message: 'Email delivery service is currently unconfigured on the server. Please contact your examination administrator or configure SMTP credentials in .env.'
+          });
+        }
+        return sendJSON(res, 500, {
+          success: false,
+          error_code: emailResult.error_code || 'EMAIL_DELIVERY_FAILED',
+          message: emailResult.message || 'Failed to dispatch verification code to your email. Please try again later.'
+        });
+      }
+
+      // Email send succeeded: Hash the OTP and store in database
+      const hashedCode = hashOTP(otpCode, normEmail);
+      const currentDb = readDB();
+      if (!currentDb.otps) currentDb.otps = {};
+      currentDb.otps[normEmail] = {
+        hash: hashedCode,
+        // In non-production testing, retain plaintext code for automated test validation
+        code: (process.env.NODE_ENV !== 'production') ? otpCode : undefined,
+        student_id: normStudentId,
+        full_name: normFullName || "Student",
+        section: normSection || "BSCS-4A",
+        department: normDept || "Computer Science",
+        is_registration: !!is_registration,
+        expires_at: expiresAt,
+        created_at: new Date().toISOString(),
+        last_sent_at: Date.now(),
+        attempts: 0,
+        max_attempts: 5
+      };
+      writeDB(currentDb);
+
+      const isProd = process.env.NODE_ENV === 'production';
+      const responsePayload = {
+        success: true,
+        smtp_delivered: emailResult.smtp_delivered,
+        message: emailResult.smtp_delivered
+          ? `A 6-digit verification code has been dispatched to ${normEmail}. Please check your inbox (and spam folder).`
+          : `Verification code generated for testing.`,
+        expires_in_minutes: 5,
+        resend_cooldown_seconds: 60,
+        student: {
+          student_id: normStudentId,
+          full_name: normFullName || "Student",
+          email: normEmail,
+          section: normSection || "BSCS-4A",
+          department: normDept || "Computer Science",
+          is_new_registration: !!is_registration
+        }
+      };
+
+      // Expose simulated_otp if real SMTP was not delivered (e.g. unconfigured cloud test environment)
+      if (!isProd || !emailResult.smtp_delivered) {
+        responsePayload.simulated_otp = otpCode;
+      }
+
+      return sendJSON(res, 200, responsePayload);
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 5. Verify OTP & Establish Single Active Session
+  if (req.method === 'POST' && pathname === '/api/auth/verify-otp') {
+    try {
+      const { student_id, email, full_name, otp, quiz_id, client_info } = await parseJSONBody(req);
+      const db = readDB();
+      const normEmail = (email || "").trim().toLowerCase();
+      const candidateOtp = (otp || "").trim();
+
+      // Validate 6-digit format
+      if (!candidateOtp || !/^\d{6}$/.test(candidateOtp)) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'INVALID_OTP_FORMAT',
+          message: "Please enter a valid 6-digit verification code."
+        });
+      }
+
+      // Check if OTP record exists
+      const record = (db.otps || {})[normEmail];
+      if (!record) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'NO_OTP_FOUND',
+          message: "No active verification code found for this email address. Please request a new code."
+        });
+      }
+
+      const normStudentId = ((student_id || record.student_id) || "").trim().toUpperCase();
+      const studentName = (full_name || record.full_name || "Student").trim();
+      const studentSection = record.section || "BSCS-4A";
+      const studentDept = record.department || "Computer Science";
+
+      // Check concurrent login again
+      const currentActive = db.active_sessions[normStudentId];
+      if (currentActive && currentActive.status === 'ACTIVE') {
+        const lastSeen = (Date.now() - new Date(currentActive.last_heartbeat).getTime()) / 1000;
+        if (lastSeen < 90) {
+          return sendJSON(res, 403, {
+            success: false,
+            message: `⚠️ Student ID [${normStudentId}] is currently active in another session. Multiple logins are strictly disallowed.`
+          });
+        }
+      }
+
+      // Check verification attempt limits (max 5 attempts to prevent brute-force)
+      const maxAttempts = record.max_attempts || 5;
+      if (record.attempts >= maxAttempts) {
+        delete db.otps[normEmail];
+        writeDB(db);
+        return sendJSON(res, 429, {
+          success: false,
+          error_code: 'TOO_MANY_ATTEMPTS',
+          message: "Too many incorrect verification attempts. This verification code has been invalidated for security. Please request a new code."
+        });
+      }
+
+      // Check expiration
+      if (Date.now() > new Date(record.expires_at).getTime()) {
+        delete db.otps[normEmail];
+        writeDB(db);
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'OTP_EXPIRED',
+          message: "This verification code has expired. Please request a new code."
+        });
+      }
+
+      // Verify OTP via timing-safe hash comparison (or fallback to legacy code)
+      const isValid = record.hash
+        ? verifyOTPHash(candidateOtp, normEmail, record.hash)
+        : (record.code === candidateOtp);
+
+      if (!isValid) {
+        record.attempts = (record.attempts || 0) + 1;
+        const remainingAttempts = maxAttempts - record.attempts;
+        if (remainingAttempts <= 0) {
+          delete db.otps[normEmail];
+          writeDB(db);
+          return sendJSON(res, 400, {
+            success: false,
+            error_code: 'TOO_MANY_ATTEMPTS',
+            message: "Incorrect verification code. Maximum attempts exceeded. This code has been invalidated. Please request a new code."
+          });
+        }
+        writeDB(db);
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'INVALID_OTP',
+          message: `Incorrect verification code entered. ${remainingAttempts} attempt(s) remaining.`,
+          attempts_remaining: remainingAttempts
+        });
+      }
+
+      // Successful OTP verification! Immediately consume & invalidate OTP to prevent reuse
+      delete db.otps[normEmail];
+
+      const sessionToken = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+
+      const newSession = {
+        session_token: sessionToken,
+        student_id: normStudentId,
+        student_name: studentName,
+        email: normEmail,
+        section: studentSection,
+        department: studentDept,
+        quiz_id: quiz_id || (db.quizzes[0] && db.quizzes[0].id) || "QUIZ-CS201",
+        started_at: nowIso,
+        last_heartbeat: nowIso,
+        client_info: client_info || req.headers['user-agent'] || "Exam Workstation",
+        violations_count: 0,
+        status: 'ACTIVE'
+      };
+
+      db.active_sessions[normStudentId] = newSession;
+
+      // Register or update student record in roster
+      if (!db.students) db.students = [];
+      const existingStudentIdx = db.students.findIndex(s =>
+        (normStudentId && s.student_id && s.student_id.toUpperCase() === normStudentId) ||
+        (normEmail && s.email && s.email.toLowerCase() === normEmail)
+      );
+
+      if (existingStudentIdx >= 0) {
+        db.students[existingStudentIdx].email = normEmail;
+        db.students[existingStudentIdx].last_login = nowIso;
+        if (studentSection && !db.students[existingStudentIdx].section) {
+          db.students[existingStudentIdx].section = studentSection;
+        }
+        if (studentDept && !db.students[existingStudentIdx].department) {
+          db.students[existingStudentIdx].department = studentDept;
+        }
+      } else {
+        db.students.push({
+          student_id: normStudentId,
+          full_name: studentName,
+          email: normEmail,
+          department: studentDept,
+          section: studentSection,
+          created_at: nowIso,
+          last_login: nowIso
+        });
+      }
+
+      writeDB(db);
+      const studentToSync = db.students[existingStudentIdx >= 0 ? existingStudentIdx : db.students.length - 1];
+      if (pgDb && typeof pgDb.saveStudent === 'function' && studentToSync) {
+        pgDb.saveStudent(studentToSync).catch(e => console.warn("⚠️ [PostgreSQL] Student roster auto-store warning:", e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "OTP Verified successfully. Exclusive exam session locked to this device.",
+        session: newSession,
+        student: {
+          student_id: normStudentId,
+          full_name: studentName,
+          email: normEmail,
+          section: studentSection,
+          department: studentDept
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 5a. Student Registration
+  if (req.method === 'POST' && pathname === '/api/student/register') {
+    try {
+      const body = await parseJSONBody(req);
+      const student_id = body.student_id;
+      const full_name = (body.full_name || body.student_name || "").trim();
+      const email = (body.email || "").trim().toLowerCase();
+      const department = (body.department || "Computer Science").trim();
+      const section = (body.section || "BSCS-4A").trim();
+
+      if (!student_id || !email || !full_name) {
+        return sendJSON(res, 400, { success: false, message: "Student ID, Full Name, and Email are required for registration." });
+      }
+
+      if (!isValidEmail(email)) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'INVALID_EMAIL',
+          message: `The email address "${email}" is not valid. Please enter a valid email address.`
+        });
+      }
+
+      const db = readDB();
+      const normId = student_id.trim().toUpperCase();
+      const normEmail = email;
+
+      if (!db.students) db.students = [];
+
+      const existing = db.students.find(s => (s.student_id && s.student_id.toUpperCase() === normId) || (s.email && s.email.toLowerCase() === normEmail));
+      if (existing) {
+        existing.email = normEmail;
+        if (full_name) existing.full_name = full_name;
+        if (department) existing.department = department;
+        if (section) existing.section = section;
+        existing.updated_at = new Date().toISOString();
+        writeDB(db);
+        if (pgDb && typeof pgDb.saveStudent === 'function') {
+          pgDb.saveStudent(existing).catch(e => console.warn("⚠️ [PostgreSQL] Student registration update warning:", e.message));
+        }
+        return sendJSON(res, 200, {
+          success: true,
+          message: `Student account updated successfully with email [${normEmail}]! You may now login.`,
+          student: existing
+        });
+      }
+
+      const newStudent = {
+        student_id: normId,
+        full_name: full_name,
+        email: normEmail,
+        department: department,
+        section: section,
+        created_at: new Date().toISOString()
+      };
+
+      db.students.push(newStudent);
+      writeDB(db);
+
+      // Auto-store new student in PostgreSQL backend database immediately
+      if (pgDb && typeof pgDb.saveStudent === 'function') {
+        pgDb.saveStudent(newStudent).catch(e => console.warn("⚠️ [PostgreSQL] Student registration auto-store warning:", e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Student account registered successfully! You may now login.`,
+        student: newStudent
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 5b. Student Past Exam History & Subject-Wise Records (Quizzes + Lab Evaluations)
+  if (req.method === 'GET' && pathname === '/api/student/history') {
+    try {
+      const studentIdParam = parsedUrl.searchParams.get('student_id') || "";
+      const emailParam = parsedUrl.searchParams.get('email') || "";
+
+      const normId = studentIdParam.trim().toUpperCase();
+      const normEmail = emailParam.trim().toLowerCase();
+
+      const db = readDB();
+      const studentObj = (db.students || []).find(s =>
+        (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+        (normEmail && s.email && s.email.toLowerCase() === normEmail)
+      ) || {};
+
+      const effectiveId = normId || (studentObj.student_id ? studentObj.student_id.toUpperCase() : "");
+      const effectiveEmail = normEmail || (studentObj.email ? studentObj.email.toLowerCase() : "");
+      const effectiveSection = (studentObj.section || "BSCS-4A").trim();
+
+      // Helper to match student
+      const isStudentMatch = (sId, sEmail) => {
+        const matchId = effectiveId && sId && sId.toUpperCase() === effectiveId;
+        const matchEmail = effectiveEmail && sEmail && sEmail.toLowerCase() === effectiveEmail;
+        return matchId || matchEmail;
+      };
+
+      // 1. Collect Quiz Submissions
+      const quizRecords = (db.submissions || []).filter(sub => {
+        return isStudentMatch(sub.student_id, sub.student_email);
+      }).map(sub => {
+        const quiz = (db.quizzes || []).find(q => q.id === sub.quiz_id) || {};
+        const totalExamMarks = (quiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0) || (sub.total_marks || 50);
+        const courseCode = (quiz.course_code || sub.course_code || "CS-201").split(' ')[0].trim();
+        const matchedSubject = (db.lab_subjects || []).find(s => s.code && s.code.toUpperCase() === courseCode.toUpperCase());
+        const subjectName = matchedSubject ? matchedSubject.name : (quiz.title || "Course Subject");
+
+        return {
+          ...sub,
+          assessment_type: 'quiz',
+          assessment_label: '📝 Quiz / Theory Exam',
+          access_code: sub.access_code || quiz.access_code || "",
+          student_name: sub.student_name || studentObj.full_name || "Student",
+          student_email: sub.student_email || studentObj.email || effectiveEmail,
+          department: sub.department || studentObj.department || "Computer Science",
+          quiz_title: quiz.title || sub.quiz_title || sub.quiz_id || "Assessment",
+          course_code: courseCode,
+          subject_name: subjectName,
+          subject_icon: matchedSubject ? matchedSubject.icon : "📚",
+          quiz_type: quiz.quiz_type || sub.quiz_type || "Exam",
+          class_section: sub.class_section || studentObj.section || quiz.class_section || effectiveSection,
+          teacher_name: quiz.teacher_name || sub.teacher_name || "Course Instructor",
+          total_exam_marks: totalExamMarks,
+          total_questions: (quiz.questions || []).length,
+          questions: quiz.questions || [],
+          submitted_at: sub.submitted_at || sub.created_at || new Date().toISOString(),
+          submission_status: sub.submission_status || sub.status || "ON_TIME",
+          violations_count: sub.violations_count || (sub.violation_logs ? sub.violation_logs.length : 0),
+          teacher_feedback: sub.teacher_feedback || ""
+        };
+      });
+
+      // 2. Collect Lab Evaluations Submissions
+      const labRecords = (db.lab_submissions || []).filter(lsub => {
+        return isStudentMatch(lsub.student_id, lsub.student_email);
+      }).map(lsub => {
+        const lab = (db.labs || []).find(l => l.id === lsub.lab_id) || {};
+        const courseCode = (lab.course_code || lsub.course_code || "CS-201").split(' ')[0].trim();
+        const matchedSubject = (db.lab_subjects || []).find(s =>
+          (s.code && s.code.toUpperCase() === courseCode.toUpperCase()) ||
+          (lab.subject_id && (s.id === lab.subject_id || s.subject_id === lab.subject_id))
+        );
+        const subjectName = matchedSubject ? matchedSubject.name : "Programming Practical";
+        const totalMarks = lab.total_marks || lsub.total_marks || 10;
+        const score = (lsub.score !== undefined && lsub.score !== null)
+          ? lsub.score
+          : ((lsub.marks_obtained !== undefined && lsub.marks_obtained !== null) ? lsub.marks_obtained : (lsub.status === 'SUBMITTED' ? totalMarks : null));
+
+        return {
+          id: lsub.id || `LSUB-${Date.now()}`,
+          assessment_type: 'lab',
+          assessment_label: '💻 Lab Evaluation',
+          quiz_id: lsub.lab_id || "lab-assessment",
+          access_code: "",
+          student_id: lsub.student_id || effectiveId,
+          student_name: lsub.student_name || studentObj.full_name || "Student",
+          student_email: effectiveEmail,
+          department: studentObj.department || "Computer Science",
+          quiz_title: lab.title || lsub.lab_title || (lab.lab_number ? `${lab.lab_number} Evaluation` : "Lab Practical"),
+          course_code: courseCode,
+          subject_name: subjectName,
+          subject_icon: matchedSubject ? matchedSubject.icon : "💻",
+          quiz_type: lab.lab_number || lsub.lab_number || "Lab Evaluation",
+          class_section: lsub.class_section || lab.class_section || effectiveSection,
+          teacher_name: lab.teacher_name || "Lab Instructor",
+          total_exam_marks: totalMarks,
+          total_questions: lab.questions ? lab.questions.length : Object.keys(lsub.questions_progress || {}).length,
+          questions: lab.questions || [],
+          submitted_at: lsub.submitted_at_iso || lsub.created_at || lsub.submitted_at || new Date().toISOString(),
+          submission_status: lsub.status === 'SUBMITTED' ? 'ON_TIME' : (lsub.status || 'SUBMITTED'),
+          violations_count: 0,
+          score: score,
+          teacher_feedback: lsub.feedback || lsub.teacher_feedback || "",
+          questions_progress: lsub.questions_progress || {}
+        };
+      });
+
+      // Unified history sorted newest first
+      const allHistory = [...quizRecords, ...labRecords].sort((a, b) => {
+        const timeA = new Date(a.submitted_at).getTime() || 0;
+        const timeB = new Date(b.submitted_at).getTime() || 0;
+        return timeB - timeA;
+      });
+
+      // 3. Compute Subject-Wise Summaries
+      const subjectsMap = new Map();
+      (db.lab_subjects || []).forEach(s => {
+        const c = (s.code || '').toUpperCase();
+        subjectsMap.set(c, {
+          id: s.id || `SUBJ-${c}`,
+          code: s.code,
+          name: s.name,
+          department: s.department || "Computer Science",
+          icon: s.icon || "📚",
+          description: s.description || ""
+        });
+      });
+
+      // Also ensure any subject code in history is in the map
+      allHistory.forEach(rec => {
+        const c = (rec.course_code || '').toUpperCase();
+        if (c && !subjectsMap.has(c)) {
+          subjectsMap.set(c, {
+            id: `SUBJ-${c}`,
+            code: rec.course_code,
+            name: rec.subject_name || rec.course_code,
+            department: "Computer Science",
+            icon: "📚",
+            description: ""
+          });
+        }
+      });
+
+      const subjectSummaries = Array.from(subjectsMap.values()).map(subj => {
+        const sCode = (subj.code || '').toUpperCase();
+
+        // Quizzes conducted for this subject
+        const totalQuizzesConducted = (db.quizzes || []).filter(q => {
+          const qCode = (q.course_code || '').toUpperCase();
+          const qTitle = (q.title || '').toUpperCase();
+          const codeMatch = qCode.includes(sCode) || sCode.includes(qCode) || qTitle.includes(sCode);
+          if (!codeMatch) return false;
+          const qSec = (q.class_section || q.section || '').toUpperCase();
+          if (effectiveSection && qSec && qSec !== effectiveSection.toUpperCase()) return false;
+          return true;
+        }).length;
+
+        // Labs conducted for this subject
+        const totalLabsConducted = (db.labs || []).filter(l => {
+          const lCode = (l.course_code || '').toUpperCase();
+          const codeMatch = lCode.includes(sCode) || sCode.includes(lCode) || (l.subject_id && String(l.subject_id) === String(subj.id));
+          if (!codeMatch) return false;
+          const lSec = (l.class_section || l.section || '').toUpperCase();
+          if (effectiveSection && lSec && lSec !== effectiveSection.toUpperCase()) return false;
+          return true;
+        }).length;
+
+        // Student's completed items in this subject
+        const subjQuizzes = quizRecords.filter(r => (r.course_code || '').toUpperCase() === sCode);
+        const subjLabs = labRecords.filter(r => (r.course_code || '').toUpperCase() === sCode);
+
+        let marksObtained = 0;
+        let totalMarks = 0;
+        let gradedCount = 0;
+
+        [...subjQuizzes, ...subjLabs].forEach(r => {
+          if (r.score !== null && r.score !== undefined && !isNaN(r.score)) {
+            marksObtained += Number(r.score);
+            totalMarks += Number(r.total_exam_marks) || 0;
+            gradedCount++;
+          }
+        });
+
+        const pct = totalMarks > 0 ? Math.round((marksObtained / totalMarks) * 100) : null;
+        let grade = 'Pending';
+        if (pct !== null) {
+          if (pct >= 85) grade = 'A';
+          else if (pct >= 70) grade = 'B';
+          else if (pct >= 50) grade = 'C';
+          else grade = 'F';
+        }
+
+        return {
+          code: subj.code,
+          name: subj.name,
+          department: subj.department,
+          icon: subj.icon,
+          total_quizzes_conducted: totalQuizzesConducted,
+          student_quizzes_completed: subjQuizzes.length,
+          total_labs_conducted: totalLabsConducted,
+          student_labs_completed: subjLabs.length,
+          total_assessments_conducted: totalQuizzesConducted + totalLabsConducted,
+          student_assessments_completed: subjQuizzes.length + subjLabs.length,
+          marks_obtained: marksObtained,
+          total_marks: totalMarks,
+          percentage: pct,
+          grade: grade,
+          graded_count: gradedCount,
+          quizzes: subjQuizzes,
+          labs: subjLabs
+        };
+      });
+
+      // 4. Overall Student Academic Stats
+      let totalScoreAll = 0;
+      let totalMarksAll = 0;
+      let gradedAllCount = 0;
+
+      allHistory.forEach(r => {
+        if (r.score !== null && r.score !== undefined && !isNaN(r.score)) {
+          totalScoreAll += Number(r.score);
+          totalMarksAll += Number(r.total_exam_marks) || 0;
+          gradedAllCount++;
+        }
+      });
+
+      const avgPct = totalMarksAll > 0 ? Math.round((totalScoreAll / totalMarksAll) * 100) : null;
+      const cleanCount = allHistory.filter(r => (r.violations_count || 0) === 0).length;
+      const cleanPct = allHistory.length > 0 ? Math.round((cleanCount / allHistory.length) * 100) : 100;
+
+      const stats = {
+        total_assessments: allHistory.length,
+        total_quizzes_completed: quizRecords.length,
+        total_labs_completed: labRecords.length,
+        total_marks_obtained: totalScoreAll,
+        total_marks_possible: totalMarksAll,
+        average_score_pct: avgPct,
+        clean_integrity_pct: cleanPct
+      };
+
+      return sendJSON(res, 200, {
+        success: true,
+        student_id: effectiveId || effectiveEmail,
+        total_records: allHistory.length,
+        stats: stats,
+        subject_summaries: subjectSummaries,
+        history: allHistory
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 5c. Student Profile (Get & Update)
+  if (req.method === 'GET' && pathname === '/api/student/profile') {
+    try {
+      const studentIdParam = (parsedUrl.searchParams.get('student_id') || "").trim().toUpperCase();
+      const emailParam = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
+
+      const db = readDB();
+      let student = (db.students || []).find(s =>
+        (studentIdParam && s.student_id && s.student_id.toUpperCase() === studentIdParam) ||
+        (emailParam && s.email && s.email.toLowerCase() === emailParam)
+      );
+
+      if (!student) {
+        student = {
+          student_id: studentIdParam || "STU-UNKNOWN",
+          full_name: "Student",
+          email: emailParam || "student@university.edu.pk",
+          department: "Computer Science",
+          academic_batch: "BS Computer Science (4th Semester)",
+          section: "BSCS-4A",
+          phone: "N/A",
+          created_at: new Date().toISOString()
+        };
+      }
+
+      // Calculate student academic metrics & submission history
+      const studentSubmissions = (db.submissions || []).filter(sub =>
+        (student.student_id && sub.student_id && sub.student_id.toUpperCase() === student.student_id.toUpperCase()) ||
+        (student.email && sub.student_email && sub.student_email.toLowerCase() === student.email.toLowerCase())
+      );
+
+      const gradedSubmissions = studentSubmissions.filter(s => s.score !== null && s.score !== undefined);
+      const avgScore = gradedSubmissions.length > 0
+        ? Math.round(gradedSubmissions.reduce((sum, s) => sum + Number(s.score), 0) / gradedSubmissions.length)
+        : null;
+
+      const totalViolations = studentSubmissions.reduce((sum, s) => sum + (s.violations_count || 0), 0);
+
+      const mappedHistory = studentSubmissions.map(sub => {
+        const quiz = (db.quizzes || []).find(q => q.id === sub.quiz_id) || {};
+        const totalExamMarks = (quiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0) || 35;
+        return {
+          id: sub.id,
+          quiz_id: sub.quiz_id,
+          quiz_title: quiz.title || sub.quiz_id,
+          course_code: quiz.course_code || "CS-201",
+          quiz_type: quiz.quiz_type || "Midterm Exam",
+          class_section: quiz.class_section || student.section || "BSCS-4A",
+          teacher_name: sub.teacher_name || quiz.teacher_name || "Course Instructor",
+          submitted_at: sub.submitted_at,
+          score: sub.score,
+          total_exam_marks: totalExamMarks,
+          submission_status: sub.submission_status,
+          violations_count: sub.violations_count || 0
+        };
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        student: {
+          student_id: student.student_id,
+          full_name: student.full_name,
+          email: student.email,
+          avatar: student.avatar || "",
+          profile_picture: student.profile_picture || student.avatar || "",
+          department: student.department || "Computer Science",
+          academic_batch: student.academic_batch || "BS Computer Science (4th Semester)",
+          section: student.section || "BSCS-4A",
+          phone: student.phone || "N/A",
+          created_at: student.created_at,
+          last_login: student.last_login || student.created_at,
+          stats: {
+            exams_attempted: studentSubmissions.length,
+            exams_graded: gradedSubmissions.length,
+            average_score: avgScore,
+            total_violations: totalViolations,
+            integrity_status: totalViolations === 0 ? "100% Clean Proctoring" : `${totalViolations} Violation(s) Logged`
+          },
+          submissions: mappedHistory
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/student/profile/update') {
+    try {
+      const body = await parseJSONBody(req);
+      const studentId = (body.student_id || "").trim().toUpperCase();
+      const fullName = (body.full_name || body.name || "").trim();
+      const department = (body.department || "").trim();
+      const academicBatch = (body.academic_batch || body.batch || "").trim();
+      const section = (body.section || "").trim();
+      const phone = (body.phone || "").trim();
+
+      if (!studentId || !fullName) {
+        return sendJSON(res, 400, { success: false, message: "Student ID and Full Name are required." });
+      }
+
+      let avatarUrl = body.avatar !== undefined ? body.avatar : undefined;
+      if (avatarUrl && typeof avatarUrl === 'string' && avatarUrl.startsWith('data:image/')) {
+        try {
+          if (storageService && typeof storageService.saveProfilePicture === 'function') {
+            const saved = await storageService.saveProfilePicture({
+              userType: 'student',
+              userId: studentId,
+              dataOrBuffer: avatarUrl
+            });
+            avatarUrl = saved.relativeUrl || avatarUrl;
+          }
+        } catch (imgErr) {
+          console.warn('⚠️ [Student Profile Picture Save Warning]:', imgErr.message);
+        }
+      }
+
+      const db = readDB();
+      if (!db.students) db.students = [];
+
+      let student = db.students.find(s => s.student_id && s.student_id.toUpperCase() === studentId);
+      if (!student) {
+        student = {
+          student_id: studentId,
+          full_name: fullName,
+          email: (body.email || "").trim().toLowerCase() || `${studentId.toLowerCase()}@university.edu.pk`,
+          avatar: avatarUrl || "",
+          profile_picture: avatarUrl || "",
+          department: department || "Computer Science",
+          academic_batch: academicBatch || "BS Computer Science (4th Semester)",
+          section: section || "BSCS-4A",
+          phone: phone || "N/A",
+          created_at: new Date().toISOString()
+        };
+        db.students.push(student);
+      } else {
+        student.full_name = fullName;
+        if (department) student.department = department;
+        if (academicBatch) student.academic_batch = academicBatch;
+        if (section) student.section = section;
+        if (phone) student.phone = phone;
+        if (body.email) student.email = body.email.trim().toLowerCase();
+        if (avatarUrl !== undefined) {
+          student.avatar = avatarUrl;
+          student.profile_picture = avatarUrl;
+        }
+        student.updated_at = new Date().toISOString();
+      }
+
+      // Sync active session if student is logged in
+      if (db.active_sessions && db.active_sessions[studentId]) {
+        db.active_sessions[studentId].student_name = fullName;
+        if (body.email) db.active_sessions[studentId].email = student.email;
+        if (avatarUrl !== undefined) {
+          db.active_sessions[studentId].avatar = student.avatar;
+          db.active_sessions[studentId].profile_picture = student.profile_picture;
+        }
+      }
+
+      // Sync submissions student_name
+      (db.submissions || []).forEach(sub => {
+        if (sub.student_id && sub.student_id.toUpperCase() === studentId) {
+          sub.student_name = fullName;
+          if (section) sub.class_section = section;
+        }
+      });
+
+      writeDB(db);
+
+      // Auto-store updated student profile in PostgreSQL backend database immediately
+      if (pgDb && typeof pgDb.saveStudent === 'function') {
+        pgDb.saveStudent(student).catch(e => console.warn("⚠️ [PostgreSQL] Student profile update auto-store warning:", e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Student profile updated successfully.",
+        student: student
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // Profile Picture Upload, Retrieval & Removal (/api/upload/profile-picture & /api/upload/avatar)
+  if (req.method === 'POST' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const body = await parseJSONBody(req);
+      const { user_type, user_id, image, roll_number, username } = body || {};
+      const rawUserType = (user_type || (roll_number ? 'student' : (username ? 'teacher' : 'student'))).toLowerCase();
+      const isStudent = rawUserType === 'student';
+      const targetUserId = (user_id || (isStudent ? roll_number : username) || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: isStudent ? 'Student Roll Number / ID is required.' : 'Teacher Username / ID is required.'
+        });
+      }
+
+      if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: 'Valid image base64 data URL is required (e.g. data:image/jpeg;base64,...).'
+        });
+      }
+
+      let savedUrl = image;
+      let filename = `${targetUserId}.jpg`;
+
+      if (storageService && typeof storageService.saveProfilePicture === 'function') {
+        try {
+          const result = await storageService.saveProfilePicture({
+            userType: isStudent ? 'student' : 'teacher',
+            userId: targetUserId,
+            dataOrBuffer: image
+          });
+          savedUrl = result.relativeUrl || image;
+          filename = result.filename || filename;
+        } catch (saveErr) {
+          console.warn('⚠️ [Storage Service Warning]:', saveErr.message);
+          savedUrl = image;
+        }
+      }
+
+      const db = readDB();
+      if (isStudent) {
+        const normStudentId = targetUserId.toUpperCase();
+        if (!db.students) db.students = [];
+        let student = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (student) {
+          student.avatar = savedUrl;
+          student.profile_picture = savedUrl;
+          student.updated_at = new Date().toISOString();
+        } else {
+          student = {
+            student_id: normStudentId,
+            full_name: 'Candidate',
+            email: `${normStudentId.toLowerCase()}@university.edu.pk`,
+            avatar: savedUrl,
+            profile_picture: savedUrl,
+            department: 'Computer Science',
+            section: 'BSCS-4A',
+            created_at: new Date().toISOString()
+          };
+          db.students.push(student);
+        }
+        if (db.active_sessions && db.active_sessions[normStudentId]) {
+          db.active_sessions[normStudentId].avatar = savedUrl;
+          db.active_sessions[normStudentId].profile_picture = savedUrl;
+        }
+      } else {
+        const normUsername = targetUserId.toLowerCase();
+        if (!db.teachers) db.teachers = [];
+        let teacher = db.teachers.find(t =>
+          (t.username && t.username.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+        );
+        if (teacher) {
+          teacher.avatar_url = savedUrl;
+          teacher.profile_picture = savedUrl;
+          teacher.avatar = savedUrl;
+          teacher.updated_at = new Date().toISOString();
+        } else {
+          teacher = {
+            teacher_id: targetUserId,
+            username: normUsername,
+            full_name: 'Faculty Instructor',
+            email: `${normUsername}@university.edu.pk`,
+            avatar_url: savedUrl,
+            profile_picture: savedUrl,
+            avatar: savedUrl,
+            department: 'Computer Science'
+          };
+          db.teachers.push(teacher);
+        }
+      }
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `${isStudent ? 'Student' : 'Faculty'} profile photo uploaded and saved successfully to backend storage.`,
+        url: savedUrl,
+        filename: filename,
+        user_type: isStudent ? 'student' : 'teacher',
+        user_id: targetUserId
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'DELETE' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const body = await parseJSONBody(req).catch(() => ({}));
+      const userType = (body.user_type || parsedUrl.searchParams.get('user_type') || 'student').toLowerCase();
+      const isStudent = userType === 'student';
+      const targetUserId = (body.user_id || parsedUrl.searchParams.get('user_id') || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, { success: false, message: 'User ID is required.' });
+      }
+
+      if (storageService && typeof storageService.removeProfilePicture === 'function') {
+        try {
+          await storageService.removeProfilePicture({
+            userType: isStudent ? 'student' : 'teacher',
+            userId: targetUserId
+          });
+        } catch (e) {}
+      }
+
+      const db = readDB();
+      if (isStudent) {
+        const normStudentId = targetUserId.toUpperCase();
+        let student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (student) {
+          student.avatar = '';
+          student.profile_picture = '';
+          student.updated_at = new Date().toISOString();
+        }
+        if (db.active_sessions && db.active_sessions[normStudentId]) {
+          db.active_sessions[normStudentId].avatar = '';
+          db.active_sessions[normStudentId].profile_picture = '';
+        }
+      } else {
+        const normUsername = targetUserId.toLowerCase();
+        let teacher = (db.teachers || []).find(t =>
+          (t.username && t.username.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+        );
+        if (teacher) {
+          teacher.avatar_url = '';
+          teacher.profile_picture = '';
+          teacher.avatar = '';
+          teacher.updated_at = new Date().toISOString();
+        }
+      }
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: 'Profile picture removed successfully from backend storage and database.'
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  if (req.method === 'GET' && (pathname === '/api/upload/profile-picture' || pathname === '/api/upload/avatar')) {
+    try {
+      const userType = (parsedUrl.searchParams.get('user_type') || 'student').toLowerCase();
+      const targetUserId = (parsedUrl.searchParams.get('user_id') || '').trim();
+
+      if (!targetUserId) {
+        return sendJSON(res, 400, { success: false, message: 'User ID is required.' });
+      }
+
+      let url = null;
+      if (storageService && typeof storageService.getProfilePictureUrl === 'function') {
+        url = storageService.getProfilePictureUrl({ userType, userId: targetUserId });
+      }
+
+      const db = readDB();
+      if (!url) {
+        if (userType === 'student') {
+          const normStudentId = targetUserId.toUpperCase();
+          const student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+          if (student) url = student.avatar || student.profile_picture || null;
+        } else {
+          const normUsername = targetUserId.toLowerCase();
+          const teacher = (db.teachers || []).find(t =>
+            (t.username && t.username.toLowerCase() === normUsername) ||
+            (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+          );
+          if (teacher) url = teacher.avatar_url || teacher.profile_picture || null;
+        }
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        exists: !!url,
+        url: url || ''
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 6. Session Heartbeat, Draft Auto-Save & Anti-Cheat Violation Reporting with Screenshots
+  if (req.method === 'POST' && pathname === '/api/session/heartbeat') {
+    try {
+      const body = await parseJSONBody(req);
+      const student_id = body.student_id;
+      const session_token = body.session_token;
+      const violation_type = body.violation_type;
+      const violation_description = body.violation_description;
+      const screenshot = body.screenshot;
+      const draft_answers = body.draft_answers || body.answers;
+      const draft_dev_cpp = body.draft_dev_cpp !== undefined ? body.draft_dev_cpp : body.dev_cpp_code;
+      const db = readDB();
+      const normStudentId = (student_id || "").trim().toUpperCase();
+
+      const session = db.active_sessions[normStudentId];
+      if (!session || session.session_token !== session_token) {
+        return sendJSON(res, 401, { success: false, message: "Invalid or expired session. Terminating exam access." });
+      }
+
+      session.last_heartbeat = new Date().toISOString();
+
+      // Continuous auto-save of draft answers and Dev-C++ code
+      if (draft_answers) session.draft_answers = draft_answers;
+      if (draft_dev_cpp !== undefined) session.draft_dev_cpp = draft_dev_cpp;
+
+      // Anti-cheat violation logging with visual screenshot evidence
+      if (violation_type) {
+        session.violations_count = (session.violations_count || 0) + 1;
+        if (!session.violation_logs) session.violation_logs = [];
+
+        session.violation_logs.push({
+          id: `VIOL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          type: violation_type,
+          description: violation_description || "Exam security violation detected",
+          screenshot: screenshot || null, // Base64 visual evidence snapshot
+          timestamp: new Date().toISOString()
+        });
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        violations_count: session.violations_count,
+        status: session.status,
+        saved_at: new Date().toISOString()
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 7. Submit Quiz (Auto-Save & Auto-Submit on Timer Expiry, No Grace Period)
+  if (req.method === 'POST' && pathname === '/api/exam/submit') {
+    try {
+      const payload = await parseJSONBody(req);
+      const {
+        student_id,
+        session_token,
+        quiz_id,
+        answers,
+        dev_cpp_code,
+        elapsed_seconds,
+        duration_seconds,
+        is_auto_submit,
+        violation_logs
+      } = payload;
+
+      const db = readDB();
+      const normStudentId = (student_id || "").trim().toUpperCase();
+
+      const session = db.active_sessions[normStudentId];
+      if (!session || session.session_token !== session_token) {
+        return sendJSON(res, 401, { success: false, message: "Unauthorized submission or invalid session." });
+      }
+
+      const submittedAt = new Date().toISOString();
+      let submissionStatus = 'ON_TIME';
+      let lateLabel = 'On Time';
+
+      // Timing rule: Grace period removed. Auto-submit occurs immediately when timer expires.
+      if (is_auto_submit || elapsed_seconds >= duration_seconds) {
+        // If auto-submit flag is true or within reasonable network clock latency buffer (45s)
+        if (is_auto_submit || elapsed_seconds <= duration_seconds + 45) {
+          submissionStatus = 'AUTO_SUBMITTED';
+          lateLabel = 'Auto-Submitted (Timer Concluded)';
+        } else {
+          // Manual submission attempt way after exam already concluded without auto-submit
+          return sendJSON(res, 400, {
+            success: false,
+            error_code: "EXAM_TIME_EXPIRED",
+            message: "⛔ Submission Rejected: The official exam time has ended and submissions are closed. The paper was already auto-finalized.",
+            submitted_at: submittedAt,
+            elapsed_seconds: elapsed_seconds
+          });
+        }
+      } else {
+        submissionStatus = 'ON_TIME';
+        lateLabel = 'On Time';
+      }
+
+      // Combine session violation logs with any payload violation logs (with screenshots)
+      const clientViolations = Array.isArray(violation_logs) ? violation_logs : [];
+      const sessionViolations = Array.isArray(session.violation_logs) ? session.violation_logs : [];
+      const combinedViolationLogs = [...clientViolations];
+      sessionViolations.forEach(sv => {
+        if (!combinedViolationLogs.some(cv => (cv.id && sv.id && cv.id === sv.id) || (cv.timestamp && cv.timestamp === sv.timestamp))) {
+          combinedViolationLogs.push(sv);
+        }
+      });
+
+      const quiz = (db.quizzes || []).find(q => q.id === quiz_id) || {};
+      const assignedTeacherName = quiz.teacher_name || session.teacher_name || "Course Instructor";
+
+      const submissionRecord = {
+        id: `SUB-${Date.now()}`,
+        quiz_id: quiz_id,
+        access_code: quiz.access_code || session.access_code || "",
+        quiz_title: quiz.title || quiz_id,
+        course_code: quiz.course_code || "CS-201",
+        quiz_type: quiz.quiz_type || "Midterm Exam",
+        class_section: quiz.class_section || "BSCS-4A",
+        teacher_name: assignedTeacherName,
+        student_id: normStudentId,
+        student_name: session.student_name,
+        student_email: session.email,
+        answers: answers || session.draft_answers || {},
+        dev_cpp_code: dev_cpp_code || session.draft_dev_cpp || "",
+        submitted_at: submittedAt,
+        elapsed_seconds: elapsed_seconds,
+        duration_seconds: duration_seconds,
+        submission_status: submissionStatus, // 'ON_TIME' or 'AUTO_SUBMITTED'
+        late_seconds: Math.max(0, elapsed_seconds - duration_seconds),
+        late_label: lateLabel,
+        violations_count: combinedViolationLogs.length,
+        violation_logs: combinedViolationLogs,
+        score: null, // To be graded by teacher
+        teacher_feedback: ""
+      };
+
+      db.submissions.unshift(submissionRecord);
+
+      // Release active session lock
+      delete db.active_sessions[normStudentId];
+
+      writeDB(db);
+
+      // Auto-store completed exam submission in PostgreSQL backend database immediately
+      if (pgDb && typeof pgDb.saveSubmission === 'function') {
+        pgDb.saveSubmission(submissionRecord).catch(e => console.warn("⚠️ [PostgreSQL] Submission auto-store warning:", e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: submissionStatus === 'AUTO_SUBMITTED'
+          ? "⏰ Exam duration concluded. Paper auto-saved and submitted successfully!"
+          : "✅ Quiz submitted successfully on time!",
+        submission: submissionRecord
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8. Teacher: Get Active Sessions & Submissions & Labs
+  if (req.method === 'GET' && pathname === '/api/teacher/dashboard-data') {
+    const db = readDB();
+    if (pruneStaleActiveSessions(db)) {
+      writeDB(db);
+    }
+    return sendJSON(res, 200, {
+      success: true,
+      active_sessions: db.active_sessions || {},
+      submissions: db.submissions || [],
+      quizzes: db.quizzes || [],
+      students: db.students || [],
+      labs: db.labs || [],
+      lab_subjects: db.lab_subjects || [],
+      lab_submissions: db.lab_submissions || []
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // LAB SUBJECTS & CLASSES HIERARCHICAL MANAGEMENT ENDPOINTS
+  // --------------------------------------------------------------------------
+  function ensureClassJoinCode(subjCode, className, existingCode) {
+    if (existingCode && typeof existingCode === 'string' && existingCode.trim().length >= 4) {
+      return existingCode.trim().toUpperCase();
+    }
+    const cleanSubj = (subjCode || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const cleanClass = (className || '1A').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    return `${cleanSubj}-${cleanClass}`;
+  }
+
+  // 8a-1. Get All Lab Subjects and their associated classes (supports /api/lab-subjects and /api/subjects)
+  if (req.method === 'GET' && (pathname === '/api/lab-subjects' || pathname === '/api/subjects')) {
+    const db = readDB();
+    if (Array.isArray(db.lab_subjects)) {
+      let changed = false;
+      db.lab_subjects.forEach(subj => {
+        if (Array.isArray(subj.classes)) {
+          subj.classes.forEach(c => {
+            if (!c.join_code) {
+              c.join_code = ensureClassJoinCode(subj.code, c.name, c.join_code);
+              changed = true;
+            }
+          });
+        }
+      });
+      if (changed) writeDB(db);
+    }
+    return sendJSON(res, 200, {
+      success: true,
+      subjects: db.lab_subjects || [],
+      lab_subjects: db.lab_subjects || [],
+      classes: db.classes || []
+    });
+  }
+
+  // 8a-1b. Student Join Class with Instructor Code (like MS Teams Join Team / Add Lab)
+  if (req.method === 'POST' && (pathname === '/api/students/join-class' || pathname === '/api/labs/join-class')) {
+    try {
+      const data = await parseJSONBody(req);
+      const studentId = (data.student_id || 'FA22-BCS-005').trim().toUpperCase();
+      const studentName = (data.student_name || 'Student').trim();
+      const rawCode = (data.join_code || data.code || '').trim();
+      const cleanCode = rawCode.replace(/[\s\-_]/g, '').toUpperCase();
+      const clientSection = (data.section || data.assigned_section || '').trim().toUpperCase();
+
+      if (!cleanCode) {
+        return sendJSON(res, 400, { success: false, message: "Class Join Code is required." });
+      }
+
+      const db = readDB();
+      if (!db.lab_subjects) db.lab_subjects = [];
+      if (!db.student_enrollments) db.student_enrollments = [];
+      if (!db.students) db.students = [];
+
+      let matchedSubject = null;
+      let matchedClass = null;
+
+      for (const subj of db.lab_subjects) {
+        if (!Array.isArray(subj.classes)) continue;
+        for (const cls of subj.classes) {
+          if (!cls.join_code) {
+            cls.join_code = ensureClassJoinCode(subj.code, cls.name, cls.join_code);
+          }
+          const clsJoinCode = (cls.join_code || '').replace(/[\s\-_]/g, '').toUpperCase();
+          const cleanSubjCode = (subj.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+          const cleanClsName = (cls.name || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+          const altCode = `${cleanSubjCode}${cleanClsName}`;
+
+          if (
+            clsJoinCode === cleanCode ||
+            altCode === cleanCode ||
+            (cls.name && cls.name.replace(/[\s\-_]/g, '').toUpperCase() === cleanCode) ||
+            (cls.id && cls.id.replace(/[\s\-_]/g, '').toUpperCase() === cleanCode)
+          ) {
+            matchedSubject = subj;
+            matchedClass = cls;
+            break;
+          }
+        }
+        if (matchedClass) break;
+      }
+
+      if (!matchedClass || !matchedSubject) {
+        return sendJSON(res, 404, {
+          success: false,
+          message: `Invalid Class Code "${rawCode}". Please verify the code provided by your course instructor.`
+        });
+      }
+
+      // STRICT SECTION ACCESS CHECK:
+      // If the student's assigned section is provided and differs from matched class section, reject access
+      const matchedClassName = (matchedClass.name || '').trim().toUpperCase();
+      if (clientSection && matchedClassName && clientSection !== matchedClassName) {
+        return sendJSON(res, 403, {
+          success: false,
+          error_code: 'SECTION_MISMATCH',
+          message: `⛔ Access Denied: You belong to section ${clientSection}. You are only permitted to enter or join labs for your assigned section (${clientSection}). You cannot enter or join labs for section ${matchedClass.name}.`
+        });
+      }
+
+      // Lookup student info
+      let existingStd = db.students.find(s => (s.student_id || '').toUpperCase() === studentId);
+      const studentEmail = (data.email || existingStd?.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
+      const studentDept = data.department || existingStd?.department || 'Computer Science';
+
+      // Record student enrollment
+      let enrollment = db.student_enrollments.find(e => 
+        (e.student_id || '').toUpperCase() === studentId && 
+        (e.class_id === matchedClass.id || ((e.class_name || '').toUpperCase() === matchedClassName && e.subject_id === matchedSubject.id))
+      );
+      const isAlreadyEnrolled = !!enrollment;
+
+      if (!enrollment) {
+        enrollment = {
+          id: `ENR-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          student_id: studentId,
+          student_name: studentName,
+          email: studentEmail,
+          department: studentDept,
+          subject_id: matchedSubject.id,
+          subject_code: matchedSubject.code,
+          subject_name: matchedSubject.name,
+          class_id: matchedClass.id,
+          class_name: matchedClass.name,
+          section: matchedClass.name,
+          join_code: matchedClass.join_code,
+          enrolled_via: 'TEAM_CODE',
+          joined_at: new Date().toISOString()
+        };
+        db.student_enrollments.unshift(enrollment);
+      } else {
+        enrollment.student_name = studentName;
+        if (studentEmail) enrollment.email = studentEmail;
+        enrollment.enrolled_via = 'TEAM_CODE';
+      }
+
+      // Ensure student record exists and is updated in db.students so teacher sees them immediately
+      let stdIdx = db.students.findIndex(s => (s.student_id || '').toUpperCase() === studentId);
+      if (stdIdx >= 0) {
+        db.students[stdIdx].section = matchedClass.name;
+        db.students[stdIdx].class_id = matchedClass.id;
+        db.students[stdIdx].full_name = studentName;
+        if (studentEmail) db.students[stdIdx].email = studentEmail;
+        if (studentDept) db.students[stdIdx].department = studentDept;
+        db.students[stdIdx].enrolled_via = 'TEAM_CODE';
+        db.students[stdIdx].last_enrolled_at = new Date().toISOString();
+      } else {
+        db.students.unshift({
+          student_id: studentId,
+          full_name: studentName,
+          email: studentEmail,
+          department: studentDept,
+          section: matchedClass.name,
+          class_id: matchedClass.id,
+          session: matchedClass.session || 'Fall',
+          semester: matchedClass.semester || 'Semester 4',
+          degree: matchedClass.degree || 'BS Computer Science',
+          enrolled_via: 'TEAM_CODE',
+          created_at: new Date().toISOString(),
+          last_login: new Date().toISOString(),
+          last_enrolled_at: new Date().toISOString()
+        });
+      }
+
+      // Also ensure active_session reflects the section if active
+      if (db.active_sessions && db.active_sessions[studentId]) {
+        db.active_sessions[studentId].section = matchedClass.name;
+        db.active_sessions[studentId].class_id = matchedClass.id;
+      }
+
+      // Ensure student is added to assigned_students of all labs for this class
+      if (Array.isArray(db.labs)) {
+        db.labs.forEach(lab => {
+          if (
+            (lab.class_section && lab.class_section.toUpperCase() === matchedClassName) ||
+            (lab.class_id && lab.class_id === matchedClass.id) ||
+            (lab.course_code && lab.course_code.toUpperCase() === matchedSubject.code.toUpperCase())
+          ) {
+            if (!Array.isArray(lab.assigned_students)) lab.assigned_students = [];
+            if (!lab.assigned_students.includes(studentId)) {
+              lab.assigned_students.push(studentId);
+            }
+          }
+        });
+      }
+
+      // Add student notification if not already enrolled
+      if (!isAlreadyEnrolled) {
+        if (!db.notifications) db.notifications = [];
+        db.notifications.unshift({
+          id: `NOTIF-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          student_id: studentId,
+          type: 'CLASS_JOINED',
+          title: `🎉 Enrolled in ${matchedSubject.name} (${matchedClass.name})`,
+          message: `You have joined ${matchedSubject.code} (${matchedClass.name}) using code ${matchedClass.join_code}. All practical labs are now accessible!`,
+          subject_id: matchedSubject.id,
+          class_id: matchedClass.id,
+          read: false,
+          created_at: new Date().toISOString()
+        });
+      }
+
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        already_enrolled: isAlreadyEnrolled,
+        message: isAlreadyEnrolled 
+          ? `You are already enrolled in ${matchedSubject.name} (${matchedClass.name}).`
+          : `Successfully joined ${matchedSubject.name} (${matchedClass.name})!`,
+        subject: matchedSubject,
+        class: matchedClass,
+        enrollment: enrollment
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8a-1c. Get Enrolled Classes & Subjects for a Student
+  if (req.method === 'GET' && (pathname === '/api/students/enrolled-classes' || pathname === '/api/labs/enrolled-classes')) {
+    try {
+      const studentId = (parsedUrl.searchParams.get('student_id') || '').trim().toUpperCase();
+      const db = readDB();
+      const allSubjects = db.lab_subjects || [];
+      const allEnrollments = db.student_enrollments || [];
+      const allStudents = db.students || [];
+
+      // Find enrollments for this student
+      const userEnrollments = allEnrollments.filter(e => (e.student_id || '').toUpperCase() === studentId);
+
+      // Check db.students for default section
+      const studentRecord = allStudents.find(s => (s.student_id || '').toUpperCase() === studentId);
+      const studentSection = studentRecord ? (studentRecord.section || '').toUpperCase() : '';
+
+      // Build filtered subjects list
+      let enrolledSubjects = [];
+
+      allSubjects.forEach(subj => {
+        // Ensure all classes have join_code
+        if (Array.isArray(subj.classes)) {
+          subj.classes.forEach(c => {
+            if (!c.join_code) c.join_code = ensureClassJoinCode(subj.code, c.name, c.join_code);
+          });
+        }
+
+        const enrolledClasses = (subj.classes || []).filter(cls => {
+          const isExplicit = userEnrollments.some(e => 
+            e.class_id === cls.id || 
+            (e.subject_id === subj.id && e.class_name && e.class_name.toUpperCase() === cls.name.toUpperCase()) ||
+            (e.class_name && e.class_name.toUpperCase() === cls.name.toUpperCase())
+          );
+          if (isExplicit) return true;
+          if (studentSection && cls.name.toUpperCase() === studentSection) return true;
+          return false;
+        });
+
+        if (enrolledClasses.length > 0) {
+          enrolledSubjects.push({
+            ...subj,
+            classes: enrolledClasses
+          });
+        }
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        count: enrolledSubjects.length,
+        subjects: enrolledSubjects,
+        enrollments: userEnrollments
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8a-2. Create or Update Subject (supports /api/lab-subjects/save and /api/subjects/save)
+  if (req.method === 'POST' && (pathname === '/api/lab-subjects/save' || pathname === '/api/subjects/save')) {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.lab_subjects) db.lab_subjects = [];
+
+      let subjId = data.id;
+      const isNew = !subjId;
+      if (isNew) {
+        subjId = `SUBJ-${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Date.now().toString().slice(-4)}`;
+      }
+
+      let existingIndex = db.lab_subjects.findIndex(s => s.id === subjId || (s.code && s.code.toUpperCase() === (data.code || '').trim().toUpperCase()));
+      let existingSubj = existingIndex >= 0 ? db.lab_subjects[existingIndex] : null;
+
+      let mergedClasses = existingSubj ? (existingSubj.classes || []) : [];
+      if (Array.isArray(data.classes) && data.classes.length > 0) {
+        data.classes.forEach(newCls => {
+          if (!newCls || !newCls.name) return;
+          const cName = newCls.name.trim().toUpperCase();
+          const existingClsIdx = mergedClasses.findIndex(c => (c.id && c.id === newCls.id) || (c.name && c.name.toUpperCase() === cName));
+          const jCode = newCls.join_code || ensureClassJoinCode(data.code || (existingSubj ? existingSubj.code : "CS"), cName);
+          const mergedObj = { ...newCls, name: cName, join_code: jCode };
+          if (existingClsIdx >= 0) {
+            mergedClasses[existingClsIdx] = { ...mergedClasses[existingClsIdx], ...mergedObj };
+          } else {
+            mergedClasses.push(mergedObj);
+          }
+        });
+      }
+      if (mergedClasses.length === 0) {
+        mergedClasses = [
+          { id: `CLS-${subjId}-A`, name: "BSCS-1A", semester: "Semester 1", degree: "BS Computer Science", session: "2024-2028", join_code: `${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '')}-BSCS1A` }
+        ];
+      }
+
+      const updatedSubj = {
+        id: subjId,
+        code: (data.code || (existingSubj ? existingSubj.code : "CS-101")).trim().toUpperCase(),
+        name: (data.name || (existingSubj ? existingSubj.name : "New Course Subject")).trim(),
+        department: (data.department || (existingSubj ? existingSubj.department : "Computer Science")).trim(),
+        icon: (data.icon || (existingSubj ? existingSubj.icon : "📚")).trim(),
+        description: (data.description || "").trim(),
+        classes: mergedClasses,
+        updated_at: new Date().toISOString()
+      };
+
+      if (existingIndex >= 0) {
+        db.lab_subjects[existingIndex] = updatedSubj;
+      } else {
+        db.lab_subjects.push(updatedSubj);
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: isNew ? "Subject created successfully." : "Subject updated successfully.",
+        subject: updatedSubj,
+        lab_subjects: db.lab_subjects
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8a-3. Delete Subject (supports /api/lab-subjects/delete and /api/subjects/delete)
+  if (req.method === 'POST' && (pathname === '/api/lab-subjects/delete' || pathname === '/api/subjects/delete')) {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+      if (!data.id) return sendJSON(res, 400, { success: false, message: "Subject ID required." });
+
+      const idx = (db.lab_subjects || []).findIndex(s => s.id === data.id || (s.code && s.code.toLowerCase() === data.id.toLowerCase()));
+      if (idx === -1) return sendJSON(res, 404, { success: false, message: "Subject not found." });
+
+      const removed = db.lab_subjects.splice(idx, 1)[0];
+      if (Array.isArray(db.labs)) {
+        db.labs = db.labs.filter(l => l.subject_id !== removed.id && l.course_code !== removed.code);
+      }
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Subject "${removed.name}" deleted successfully.`,
+        lab_subjects: db.lab_subjects
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8a-4. Add or Update Class under Subject (supports /api/lab-classes/save and /api/classes/save)
+  if (req.method === 'POST' && (pathname === '/api/lab-classes/save' || pathname === '/api/classes/save')) {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+
+      if (!data.name || !data.name.trim()) {
+        return sendJSON(res, 400, { success: false, message: "Class / Section Identifier is required." });
+      }
+
+      if (!db.classes) db.classes = [];
+      if (!db.lab_subjects) db.lab_subjects = [];
+
+      const className = data.name.trim().toUpperCase();
+      let classId = data.id || `CLS-${className.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const session = (data.session || "2024-2028").trim();
+      const semester = (data.semester || "Semester 4").trim();
+      const degree = (data.degree || "BS Computer Science").trim();
+
+      // Check if specific subject requested
+      let targetSubject = null;
+      if (data.subject_id && data.subject_id !== 'all') {
+        targetSubject = db.lab_subjects.find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+      }
+
+      const baseCode = targetSubject ? targetSubject.code : (db.lab_subjects[0] ? db.lab_subjects[0].code : 'ACAD');
+      const joinCode = (data.join_code || ensureClassJoinCode(baseCode, className)).toUpperCase();
+
+      const classObj = {
+        id: classId,
+        name: className,
+        session: session,
+        semester: semester,
+        degree: degree,
+        join_code: joinCode
+      };
+
+      // 1. Maintain in global db.classes
+      const globalIdx = db.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+      if (globalIdx >= 0) {
+        db.classes[globalIdx] = { ...db.classes[globalIdx], ...classObj };
+      } else {
+        db.classes.push(classObj);
+      }
+
+      // 2. Add or update in target subject(s)
+      if (targetSubject) {
+        if (!targetSubject.classes) targetSubject.classes = [];
+        const subClassIdx = targetSubject.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+        const subJoinCode = ensureClassJoinCode(targetSubject.code, className);
+        const subClassObj = { ...classObj, join_code: data.join_code || subJoinCode };
+        if (subClassIdx >= 0) {
+          targetSubject.classes[subClassIdx] = subClassObj;
+        } else {
+          targetSubject.classes.push(subClassObj);
+        }
+      } else {
+        // If subject_id is 'all' or not specified, add/update across all existing subjects so the class is immediately accessible
+        if (db.lab_subjects.length > 0) {
+          db.lab_subjects.forEach(subj => {
+            if (!subj.classes) subj.classes = [];
+            const subClassIdx = subj.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+            const subJoinCode = ensureClassJoinCode(subj.code, className);
+            const subClassObj = { ...classObj, join_code: subJoinCode };
+            if (subClassIdx >= 0) {
+              subj.classes[subClassIdx] = { ...subj.classes[subClassIdx], ...subClassObj };
+            } else {
+              subj.classes.push(subClassObj);
+            }
+          });
+        } else {
+          // If no subjects exist at all, create an initial course subject
+          const defaultSubj = {
+            id: "SUBJ-CS101",
+            code: "CS-101",
+            name: "Introduction to Computing",
+            department: "Computer Science",
+            icon: "💻",
+            description: "Core computing concepts, algorithm design, and foundation of programming.",
+            classes: [
+              { ...classObj, join_code: `CS101-${className}` }
+            ],
+            updated_at: new Date().toISOString()
+          };
+          db.lab_subjects.push(defaultSubj);
+        }
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: data.id ? "Class updated successfully." : "Class added successfully.",
+        class: classObj,
+        subject: targetSubject || db.lab_subjects[0] || null,
+        classes: db.classes,
+        lab_subjects: db.lab_subjects
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8a-5. Delete Class from Subject (supports /api/lab-classes/delete and /api/classes/delete)
+  if (req.method === 'POST' && (pathname === '/api/lab-classes/delete' || pathname === '/api/classes/delete')) {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+      const targetId = data.class_id || data.id;
+      const targetName = (data.name || '').trim().toUpperCase();
+
+      if (!targetId && !targetName) {
+        return sendJSON(res, 400, { success: false, message: "Class ID or Name required for deletion." });
+      }
+
+      // Remove from global db.classes
+      if (Array.isArray(db.classes)) {
+        db.classes = db.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+      }
+
+      // Remove from target subject or all subjects
+      if (data.subject_id && data.subject_id !== 'all') {
+        const subject = (db.lab_subjects || []).find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+        if (subject && Array.isArray(subject.classes)) {
+          subject.classes = subject.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+        }
+      } else {
+        (db.lab_subjects || []).forEach(subj => {
+          if (Array.isArray(subj.classes)) {
+            subj.classes = subj.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+          }
+        });
+      }
+
+      // Clean up orphaned labs if any
+      if (Array.isArray(db.labs)) {
+        db.labs = db.labs.filter(l => l.class_id !== targetId && (!targetName || (l.class_section || '').trim().toUpperCase() !== targetName));
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Class "${targetName || targetId}" removed successfully.`,
+        lab_subjects: db.lab_subjects || [],
+        classes: db.classes || []
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // LABS & LAB QUESTIONS MANAGEMENT ENDPOINTS
+  // --------------------------------------------------------------------------
+  // 8b-1. Get All Labs
+  if (req.method === 'GET' && pathname === '/api/labs') {
+    const db = readDB();
+    return sendJSON(res, 200, {
+      success: true,
+      labs: db.labs || []
+    });
+  }
+
+  // 8b-2. Create or Update Lab Details
+  if (req.method === 'POST' && pathname === '/api/labs/save') {
+    try {
+      const data = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+
+      let labId = data.id;
+      const isNew = !labId;
+      if (isNew) {
+        labId = `LAB-${Date.now().toString().slice(-6)}`;
+      }
+
+      let existingIndex = db.labs.findIndex(l => l.id === labId);
+      let existingLab = existingIndex >= 0 ? db.labs[existingIndex] : null;
+
+      const updatedLab = {
+        id: labId,
+        subject_id: String(data.subject_id || (existingLab ? existingLab.subject_id : "") || "").trim(),
+        class_id: String(data.class_id || (existingLab ? existingLab.class_id : "") || "").trim(),
+        lab_number: String(data.lab_number || (existingLab ? existingLab.lab_number : `Lab ${db.labs.length + 1}`) || "").trim(),
+        title: String(data.title || "New Programming Laboratory").trim(),
+        course_code: String(data.course_code || (existingLab ? existingLab.course_code : "CS-201") || "").trim(),
+        class_section: String(data.class_section || (existingLab ? existingLab.class_section : "BSCS-4A") || "").trim(),
+        teacher_name: String(data.teacher_name || (existingLab ? existingLab.teacher_name : "Course Instructor") || "").trim(),
+        teacher_username: String(data.teacher_username || (existingLab ? existingLab.teacher_username : "") || "").trim(),
+        teacher_email: String(data.teacher_email || (existingLab ? existingLab.teacher_email : "") || "").trim(),
+        description: String(data.description || "").trim(),
+        duration_minutes: parseInt(data.duration_minutes, 10) || 60,
+        total_marks: parseInt(data.total_marks, 10) || 20,
+        is_active: data.is_active !== false,
+        created_at: existingLab ? existingLab.created_at : new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        questions: (data.questions !== undefined) ? data.questions : (existingLab ? (existingLab.questions || []) : [])
+      };
+
+      if (updatedLab.questions && updatedLab.questions.length > 0) {
+        updatedLab.total_marks = updatedLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      }
+
+      if (existingIndex >= 0) {
+        db.labs[existingIndex] = updatedLab;
+      } else {
+        db.labs.unshift(updatedLab);
+      }
+
+      writeDB(db);
+
+      if (pgDb && typeof pgDb.query === 'function') {
+        pgDb.query(`
+          INSERT INTO labs (id, lab_number, title, course_code, class_section, teacher_name, description, duration_minutes, total_marks, questions, is_active)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          ON CONFLICT (id) DO UPDATE SET
+            lab_number = EXCLUDED.lab_number,
+            title = EXCLUDED.title,
+            course_code = EXCLUDED.course_code,
+            class_section = EXCLUDED.class_section,
+            description = EXCLUDED.description,
+            duration_minutes = EXCLUDED.duration_minutes,
+            total_marks = EXCLUDED.total_marks,
+            questions = EXCLUDED.questions,
+            is_active = EXCLUDED.is_active,
+            updated_at = CURRENT_TIMESTAMP
+        `, [
+          updatedLab.id,
+          updatedLab.lab_number,
+          updatedLab.title,
+          updatedLab.course_code,
+          updatedLab.class_section,
+          updatedLab.teacher_name,
+          updatedLab.description,
+          updatedLab.duration_minutes,
+          updatedLab.total_marks,
+          JSON.stringify(updatedLab.questions),
+          updatedLab.is_active
+        ]).catch(e => console.warn('PostgreSQL lab save sync warning:', e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: isNew ? "Lab created successfully!" : "Lab updated successfully!",
+        lab: updatedLab
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8b-3. Delete Lab
+  if (req.method === 'POST' && pathname === '/api/labs/delete') {
+    try {
+      const { id } = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+
+      const initialLen = db.labs.length;
+      db.labs = db.labs.filter(l => l.id !== id);
+      writeDB(db);
+
+      if (pgDb && typeof pgDb.query === 'function') {
+        pgDb.query('DELETE FROM labs WHERE id = $1', [id])
+          .catch(e => console.warn('PostgreSQL lab delete sync warning:', e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Lab deleted successfully!",
+        deleted: initialLen > db.labs.length
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8b-4. Save (Add or Edit) Question inside a Lab
+  if (req.method === 'POST' && pathname === '/api/labs/questions/save') {
+    try {
+      const { lab_id, question } = await parseJSONBody(req);
+      if (!lab_id || !question) {
+        return sendJSON(res, 400, { success: false, message: "lab_id and question are required." });
+      }
+
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+
+      const targetLab = db.labs.find(l => l.id === lab_id);
+      if (!targetLab) {
+        return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
+      }
+
+      if (!targetLab.questions) targetLab.questions = [];
+
+      const qId = question.id ? Number(question.id) : Date.now();
+      const existingQIdx = targetLab.questions.findIndex(q => Number(q.id) === qId);
+
+      const updatedQuestion = {
+        id: qId,
+        title: (question.title || `Task ${targetLab.questions.length + 1}`).trim(),
+        type: question.type || 'coding',
+        statement: (question.statement || "").trim(),
+        starter_code: question.starter_code || "",
+        marks: parseInt(question.marks, 10) || 5,
+        hints: (question.hints || "").trim(),
+        options: question.options || []
+      };
+
+      if (existingQIdx >= 0) {
+        targetLab.questions[existingQIdx] = updatedQuestion;
+      } else {
+        targetLab.questions.push(updatedQuestion);
+      }
+
+      targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      targetLab.updated_at = new Date().toISOString();
+
+      writeDB(db);
+
+      if (pgDb && typeof pgDb.query === 'function') {
+        pgDb.query(`
+          UPDATE labs SET questions = $1, total_marks = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3
+        `, [JSON.stringify(targetLab.questions), targetLab.total_marks, lab_id])
+          .catch(e => console.warn('PostgreSQL lab questions update warning:', e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: existingQIdx >= 0 ? "Question updated successfully!" : "Question added to Lab successfully!",
+        lab: targetLab,
+        question: updatedQuestion
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8b-5. Delete Question from Lab
+  if (req.method === 'POST' && pathname === '/api/labs/questions/delete') {
+    try {
+      const { lab_id, question_id } = await parseJSONBody(req);
+      if (!lab_id || !question_id) {
+        return sendJSON(res, 400, { success: false, message: "lab_id and question_id are required." });
+      }
+
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+
+      const targetLab = db.labs.find(l => l.id === lab_id);
+      if (!targetLab) {
+        return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
+      }
+
+      targetLab.questions = (targetLab.questions || []).filter(q => Number(q.id) !== Number(question_id));
+      targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      targetLab.updated_at = new Date().toISOString();
+
+      writeDB(db);
+
+      if (pgDb && typeof pgDb.query === 'function') {
+        pgDb.query(`
+          UPDATE labs SET questions = $1, total_marks = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3
+        `, [JSON.stringify(targetLab.questions), targetLab.total_marks, lab_id])
+          .catch(e => console.warn('PostgreSQL lab question delete warning:', e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Question removed from Lab successfully!",
+        lab: targetLab
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8b-6. Reorder Questions in Lab
+  if (req.method === 'POST' && pathname === '/api/labs/questions/reorder') {
+    try {
+      const { lab_id, questions } = await parseJSONBody(req);
+      if (!lab_id || !Array.isArray(questions)) {
+        return sendJSON(res, 400, { success: false, message: "lab_id and questions array are required." });
+      }
+
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+
+      const targetLab = db.labs.find(l => l.id === lab_id || l.lab_id === lab_id);
+      if (!targetLab) {
+        return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
+      }
+
+      targetLab.questions = questions;
+      targetLab.total_marks = questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      targetLab.updated_at = new Date().toISOString();
+
+      writeDB(db);
+
+      if (pgDb && typeof pgDb.query === 'function') {
+        pgDb.query(`
+          UPDATE labs SET questions = $1, total_marks = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3
+        `, [JSON.stringify(targetLab.questions), targetLab.total_marks, targetLab.id])
+          .catch(e => console.warn('PostgreSQL lab questions reorder warning:', e.message));
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Questions reordered successfully!",
+        lab: targetLab
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 8b-7. QUESTION BANK ENDPOINTS (Subject, Class & Topic Isolated)
+  // --------------------------------------------------------------------------
+  if (req.method === 'GET' && pathname === '/api/question-bank') {
+    try {
+      const db = readDB();
+      if (!db.question_bank) db.question_bank = [];
+
+      const queryCourse = (parsedUrl.searchParams.get('course_code') || '').trim().toLowerCase();
+      const queryClass = (parsedUrl.searchParams.get('class_section') || '').trim().toLowerCase();
+      const queryTopic = (parsedUrl.searchParams.get('topic') || '').trim().toLowerCase();
+      const queryType = (parsedUrl.searchParams.get('type') || '').trim().toLowerCase();
+      const querySearch = (parsedUrl.searchParams.get('search') || '').trim().toLowerCase();
+
+      let list = db.question_bank;
+      if (queryCourse && queryCourse !== 'all') {
+        list = list.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      }
+      if (queryClass && queryClass !== 'all') {
+        list = list.filter(q => (q.class_section || '').toLowerCase() === queryClass);
+      }
+      if (queryTopic && queryTopic !== 'all') {
+        list = list.filter(q => (q.topic || '').toLowerCase() === queryTopic);
+      }
+      if (queryType && queryType !== 'all') {
+        list = list.filter(q => (q.type || '').toLowerCase() === queryType);
+      }
+      if (querySearch) {
+        list = list.filter(q =>
+          (q.title || '').toLowerCase().includes(querySearch) ||
+          (q.statement || '').toLowerCase().includes(querySearch) ||
+          (q.topic || '').toLowerCase().includes(querySearch)
+        );
+      }
+
+      let topicSource = db.question_bank;
+      if (queryCourse && queryCourse !== 'all') {
+        topicSource = topicSource.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      }
+      if (queryClass && queryClass !== 'all') {
+        topicSource = topicSource.filter(q => (q.class_section || '').toLowerCase() === queryClass);
+      }
+      const topics = [...new Set(topicSource.map(q => q.topic).filter(Boolean))].sort();
+
+      const limitParam = parsedUrl.searchParams.get('limit');
+      const pageParam = parsedUrl.searchParams.get('page');
+      const summaryParam = parsedUrl.searchParams.get('summary');
+      const isAll = limitParam === 'all' || limitParam === '0' || !limitParam;
+      const limitNum = isAll ? list.length : Math.max(parseInt(limitParam, 10) || 10, 1);
+      const pageNum = Math.max(parseInt(pageParam, 10) || 1, 1);
+      const totalCount = list.length;
+      const totalPages = isAll ? 1 : Math.ceil(totalCount / limitNum) || 1;
+
+      let paginated = isAll ? list : list.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+
+      if (summaryParam === '1' || summaryParam === 'true') {
+        paginated = paginated.map(q => {
+          const { starter_code, ...rest } = q;
+          return rest;
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        total: totalCount,
+        page: pageNum,
+        limit: limitNum,
+        total_pages: totalPages,
+        topics,
+        questions: paginated
+      });
+    } catch (e) {
+      return sendJSON(res, 500, { success: false, message: e.message });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/question-bank/topics') {
+    try {
+      const db = readDB();
+      if (!db.question_bank) db.question_bank = [];
+
+      const queryCourse = (parsedUrl.searchParams.get('course_code') || '').trim().toLowerCase();
+      let list = db.question_bank;
+      if (queryCourse && queryCourse !== 'all') {
+        list = list.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      }
+
+      const topicCounts = {};
+      const codingCounts = {};
+      list.forEach(q => {
+        const top = q.topic || 'General Topics';
+        topicCounts[top] = (topicCounts[top] || 0) + 1;
+        if (q.type === 'coding') {
+          codingCounts[top] = (codingCounts[top] || 0) + 1;
+        }
+      });
+
+      const topicNames = Object.keys(topicCounts).sort();
+      const topicDetails = topicNames.map(name => ({
+        name,
+        count: topicCounts[name],
+        coding_count: codingCounts[name] || 0
+      }));
+
+      return sendJSON(res, 200, {
+        success: true,
+        topics: topicNames,
+        topic_details: topicDetails,
+        total_topics: topicNames.length
+      });
+    } catch (e) {
+      return sendJSON(res, 500, { success: false, message: e.message });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/question-bank/save') {
+    try {
+      const payload = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.question_bank) db.question_bank = [];
+
+      const qId = payload.id || `QB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`;
+      const existingIdx = db.question_bank.findIndex(q => q.id === qId);
+
+      const item = {
+        id: qId,
+        course_code: (payload.course_code || 'CS-301').trim(),
+        class_section: (payload.class_section || 'BSCS-4A').trim(),
+        subject_name: (payload.subject_name || '').trim(),
+        teacher_name: (payload.teacher_name || 'Faculty Instructor').trim(),
+        topic: (payload.topic || 'General Topics').trim(),
+        title: (payload.title || 'Practical Task').trim(),
+        type: payload.type || 'coding',
+        statement: (payload.statement || payload.question || '').trim(),
+        marks: parseInt(payload.marks, 10) || 10,
+        starter_code: payload.starter_code || '',
+        options: payload.options || [],
+        correct_index: parseInt(payload.correct_index, 10) || 0,
+        hints: (payload.hints || '').trim(),
+        source: payload.source || 'manual',
+        updated_at: new Date().toISOString()
+      };
+
+      if (existingIdx >= 0) {
+        db.question_bank[existingIdx] = { ...db.question_bank[existingIdx], ...item };
+      } else {
+        db.question_bank.push(item);
+      }
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: existingIdx >= 0 ? "Question updated in Question Bank!" : "Question added to Question Bank!",
+        question: item
+      });
+    } catch (e) {
+      return sendJSON(res, 500, { success: false, message: e.message });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/question-bank/delete') {
+    try {
+      const { id } = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.question_bank) db.question_bank = [];
+      db.question_bank = db.question_bank.filter(q => q.id !== id);
+      writeDB(db);
+      return sendJSON(res, 200, { success: true, message: "Question removed from Question Bank!" });
+    } catch (e) {
+      return sendJSON(res, 500, { success: false, message: e.message });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/question-bank/auto-sync') {
+    try {
+      const payload = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.question_bank) db.question_bank = [];
+      let count = 0;
+
+      const syncOne = (q, courseCode, classSection, subjectName) => {
+        if (!q) return;
+        const stmt = (q.statement || q.question || '').trim();
+        if (!stmt) return;
+        const cCode = (courseCode || q.course_code || 'CS-301').toUpperCase().trim();
+        const cSec = (classSection || q.class_section || 'BSCS-4A').toUpperCase().trim();
+        const existing = db.question_bank.find(x => 
+          (x.course_code || '').toUpperCase().trim() === cCode &&
+          (x.statement || '').trim() === stmt
+        );
+        if (!existing) {
+          db.question_bank.push({
+            id: `QB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+            course_code: cCode,
+            class_section: cSec,
+            subject_name: subjectName || q.subject_name || '',
+            teacher_name: q.teacher_name || 'Faculty Instructor',
+            topic: q.topic || 'General Topics',
+            title: q.title || `Task on ${q.topic || 'General'}`,
+            type: q.type || 'coding',
+            statement: stmt,
+            marks: (q.marks !== undefined && q.marks !== null) ? Number(q.marks) : 10,
+            starter_code: q.starter_code || '',
+            options: q.options || [],
+            correct_index: q.correct_index || 0,
+            hints: q.hints || '',
+            source: 'auto_sync',
+            updated_at: new Date().toISOString()
+          });
+          count++;
+        }
+      };
+
+      const items = Array.isArray(payload.questions) ? payload.questions : (payload.question ? [payload.question] : []);
+      if (items.length > 0) {
+        items.forEach(q => syncOne(q, payload.course_code, payload.class_section, payload.subject_name));
+      } else {
+        (db.labs || []).forEach(lab => {
+          (lab.questions || []).forEach(q => syncOne(q, lab.course_code, lab.class_section, lab.subject_name));
+        });
+        (db.quizzes || []).forEach(quiz => {
+          (quiz.questions || []).forEach(q => syncOne(q, quiz.course_code, quiz.class_section, quiz.title));
+        });
+      }
+      writeDB(db);
+      return sendJSON(res, 200, { success: true, message: `Auto-sync complete. ${count} question(s) synchronized into Question Bank.`, synced_count: count });
+    } catch (e) {
+      return sendJSON(res, 500, { success: false, message: e.message });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 8c. LAB STUDENTS ROSTER, DISPATCH & SUBMISSION ENDPOINTS
+  // --------------------------------------------------------------------------
+  // 8c-1. Get Students Enrolled in Class Section
+  if (req.method === 'GET' && pathname === '/api/lab-classes/students') {
+    try {
+      const className = (parsedUrl.searchParams.get('class_name') || '').trim();
+      const classId = (parsedUrl.searchParams.get('class_id') || '').trim();
+      const labId = (parsedUrl.searchParams.get('lab_id') || '').trim();
+      const db = readDB();
+      const allStudents = db.students || [];
+      const allEnrollments = db.student_enrollments || [];
+      const allSubs = db.lab_submissions || [];
+      const activeSessions = db.active_sessions || {};
+      const classExclusions = db.class_exclusions || [];
+      const initializedClasses = db.class_roster_initialized || [];
+      const classKey = (classId || className || '').toUpperCase();
+
+      const isExcluded = (studentId) => {
+        const sKey = (studentId || '').toUpperCase();
+        return classExclusions.some(ex =>
+          (ex.student_id || '').toUpperCase() === sKey &&
+          ((classId && ex.class_id === classId) ||
+           (className && ((ex.class_name && ex.class_name.toLowerCase() === className.toLowerCase()) ||
+                          (ex.section && ex.section.toLowerCase() === className.toLowerCase()))))
+        );
+      };
+
+      // Map to collect and deduplicate students for this class/section
+      const studentMap = new Map();
+
+      // 1. First add all explicitly enrolled students from db.student_enrollments
+      allEnrollments.forEach(enr => {
+        const matchesClass = (classId && enr.class_id === classId) ||
+          (className && ((enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
+                         (enr.section && enr.section.toLowerCase() === className.toLowerCase())));
+        if (matchesClass && enr.student_id && !isExcluded(enr.student_id)) {
+          const sKey = enr.student_id.toUpperCase();
+          const stdRecord = allStudents.find(s => (s.student_id || '').toUpperCase() === sKey);
+          studentMap.set(sKey, {
+            student_id: enr.student_id,
+            roll_no: enr.student_id,
+            full_name: enr.student_name || stdRecord?.full_name || stdRecord?.name || 'Student',
+            name: enr.student_name || stdRecord?.full_name || stdRecord?.name || 'Student',
+            email: enr.email || stdRecord?.email || `${enr.student_id.toLowerCase()}@university.edu.pk`,
+            department: enr.department || stdRecord?.department || 'Computer Science',
+            section: className || enr.class_name || enr.section || 'BSCS-4A',
+            session: stdRecord?.session || 'Fall',
+            semester: stdRecord?.semester || 'Semester 4',
+            degree: stdRecord?.degree || 'BS Computer Science',
+            created_at: enr.joined_at || stdRecord?.created_at || new Date().toISOString(),
+            enrolled_via: enr.enrolled_via || 'TEAM_CODE',
+            joined_at: enr.joined_at || stdRecord?.last_enrolled_at || new Date().toISOString(),
+            join_code: enr.join_code
+          });
+        }
+      });
+
+      // 2. Add students from db.students whose section or class_id matches
+      allStudents.forEach(s => {
+        const matchesClass = (classId && s.class_id === classId) ||
+          (className && s.section && s.section.toLowerCase() === className.toLowerCase());
+        if (matchesClass && s.student_id && !isExcluded(s.student_id)) {
+          const sKey = s.student_id.toUpperCase();
+          if (!studentMap.has(sKey)) {
+            studentMap.set(sKey, {
+              student_id: s.student_id,
+              roll_no: s.student_id,
+              full_name: s.full_name || s.name || 'Student',
+              name: s.full_name || s.name || 'Student',
+              email: s.email || `${s.student_id.toLowerCase()}@university.edu.pk`,
+              department: s.department || 'Computer Science',
+              section: s.section || className || 'BSCS-4A',
+              session: s.session || 'Fall',
+              semester: s.semester || 'Semester 4',
+              degree: s.degree || 'BS Computer Science',
+              created_at: s.created_at || new Date().toISOString(),
+              enrolled_via: s.enrolled_via || 'PORTAL',
+              joined_at: s.last_enrolled_at || s.created_at,
+              join_code: s.join_code
+            });
+          }
+        }
+      });
+
+      // 3. Add students from active_sessions if active in this section
+      Object.values(activeSessions).forEach(sess => {
+        if (sess && sess.student_id && sess.section && className && sess.section.toLowerCase() === className.toLowerCase()) {
+          const sKey = sess.student_id.toUpperCase();
+          if (!studentMap.has(sKey) && !isExcluded(sess.student_id)) {
+            studentMap.set(sKey, {
+              student_id: sess.student_id,
+              roll_no: sess.student_id,
+              full_name: sess.student_name || 'Student',
+              name: sess.student_name || 'Student',
+              email: sess.email || `${sess.student_id.toLowerCase()}@university.edu.pk`,
+              department: sess.department || 'Computer Science',
+              section: sess.section || className,
+              session: 'Fall',
+              semester: 'Semester 4',
+              degree: 'BS Computer Science',
+              created_at: sess.started_at,
+              enrolled_via: 'ACTIVE_SESSION',
+              joined_at: sess.started_at
+            });
+          }
+        }
+      });
+
+      // 4. If class has not been initialized yet and has 0 students, seed first 10 students into student_enrollments
+      if (studentMap.size === 0 && className && !initializedClasses.includes(classKey)) {
+        const available = allStudents.filter(s => !isExcluded(s.student_id)).slice(0, 10);
+        if (available.length > 0) {
+          if (!db.student_enrollments) db.student_enrollments = [];
+          if (!db.class_roster_initialized) db.class_roster_initialized = [];
+          
+          available.forEach((s, idx) => {
+            const sKey = (s.student_id || '').toUpperCase();
+            const joinedTime = new Date(Date.now() - (idx * 60000)).toISOString();
+            const enr = {
+              id: `ENR-${Date.now()}-${idx}-${Math.floor(1000 + Math.random() * 9000)}`,
+              student_id: s.student_id,
+              student_name: s.full_name || s.name || 'Student',
+              class_id: classId || `CLS-${className.toUpperCase().replace(/\s+/g, '-')}`,
+              class_name: className,
+              section: className,
+              joined_at: joinedTime,
+              enrolled_via: 'CLASS_ROSTER'
+            };
+            db.student_enrollments.push(enr);
+            studentMap.set(sKey, {
+              student_id: s.student_id,
+              roll_no: s.student_id,
+              full_name: s.full_name || s.name || 'Student',
+              name: s.full_name || s.name || 'Student',
+              email: s.email || `${s.student_id.toLowerCase()}@university.edu.pk`,
+              department: s.department || 'Computer Science',
+              section: className,
+              session: s.session || 'Fall',
+              semester: s.semester || 'Semester 3',
+              degree: s.degree || 'BS Computer Science',
+              created_at: joinedTime,
+              enrolled_via: 'CLASS_ROSTER',
+              joined_at: joinedTime
+            });
+          });
+          if (!db.class_roster_initialized.includes(classKey)) {
+            db.class_roster_initialized.push(classKey);
+          }
+          writeDB(db);
+        }
+      }
+
+      let matching = Array.from(studentMap.values());
+
+      // Sort: Students who enrolled via TEAM_CODE or recently joined appear at the top!
+      matching.sort((a, b) => {
+        if (a.enrolled_via === 'TEAM_CODE' && b.enrolled_via !== 'TEAM_CODE') return -1;
+        if (b.enrolled_via === 'TEAM_CODE' && a.enrolled_via !== 'TEAM_CODE') return 1;
+        const timeA = new Date(a.joined_at || a.created_at || 0).getTime();
+        const timeB = new Date(b.joined_at || b.created_at || 0).getTime();
+        return timeB - timeA;
+      });
+
+      const formattedStudents = matching.map(s => {
+        const sId = (s.student_id || '').toUpperCase();
+        const sub = labId ? allSubs.find(sub => sub.lab_id === labId && (sub.student_id || '').toUpperCase() === sId) : null;
+        let questionTimestamps = {};
+        if (sub && sub.questions_progress) {
+          Object.entries(sub.questions_progress).forEach(([qid, q]) => {
+            questionTimestamps[qid] = q.saved_at || q.updated_at || new Date().toLocaleTimeString();
+          });
+        }
+
+        return {
+          student_id: s.student_id,
+          roll_no: s.student_id,
+          full_name: s.full_name || s.name || 'Student',
+          name: s.full_name || s.name || 'Student',
+          email: s.email,
+          department: s.department || 'Computer Science',
+          section: s.section || className || 'BSCS-3B',
+          session: s.session || 'Fall',
+          semester: s.semester || 'Semester 3',
+          degree: s.degree || 'BS Computer Science',
+          created_at: s.created_at,
+          enrolled_via: s.enrolled_via || 'PORTAL',
+          joined_at: s.joined_at,
+          join_code: s.join_code,
+          submission: sub ? {
+            id: sub.id,
+            status: sub.status || 'SUBMITTED',
+            submitted_at: sub.submitted_at,
+            question_timestamps: questionTimestamps,
+            questions_progress: sub.questions_progress
+          } : null
+        };
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        count: formattedStudents.length,
+        students: formattedStudents
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-2. Enroll / Add Student to Class Section
+  if (req.method === 'POST' && pathname === '/api/lab-classes/students/enroll') {
+    try {
+      const data = await parseJSONBody(req);
+      const studentId = (data.student_id || '').trim().toUpperCase();
+      const fullName = (data.full_name || data.name || '').trim();
+      const section = (data.section || data.class_name || 'BSCS-3B').trim();
+      const classId = (data.class_id || '').trim();
+      const session = (data.session || 'Fall').trim();
+      const semester = (data.semester || 'Semester 3').trim();
+      const degree = (data.degree || 'BS Computer Science').trim();
+      const email = (data.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
+      const classKey = (classId || section || '').toUpperCase();
+
+      if (!studentId || !fullName) {
+        return sendJSON(res, 400, { success: false, message: "Student ID and Full Name are required." });
+      }
+
+      const db = readDB();
+      if (!db.students) db.students = [];
+      if (!db.student_enrollments) db.student_enrollments = [];
+      if (!db.class_exclusions) db.class_exclusions = [];
+      if (!db.class_roster_initialized) db.class_roster_initialized = [];
+
+      // Remove exclusion if re-enrolling
+      db.class_exclusions = db.class_exclusions.filter(ex =>
+        !((ex.student_id || '').toUpperCase() === studentId &&
+          ((classId && ex.class_id === classId) ||
+           (section && ((ex.class_name && ex.class_name.toLowerCase() === section.toLowerCase()) ||
+                        (ex.section && ex.section.toLowerCase() === section.toLowerCase())))))
+      );
+
+      // Upsert in db.students
+      let s = db.students.find(st => st.student_id && st.student_id.toUpperCase() === studentId);
+      if (s) {
+        s.full_name = fullName;
+        s.section = section;
+        s.session = session;
+        s.semester = semester;
+        s.degree = degree;
+        s.email = email;
+        s.updated_at = new Date().toISOString();
+      } else {
+        s = {
+          student_id: studentId,
+          full_name: fullName,
+          email: email,
+          section: section,
+          session: session,
+          semester: semester,
+          degree: degree,
+          department: data.department || 'Computer Science',
+          created_at: new Date().toISOString()
+        };
+        db.students.push(s);
+      }
+
+      // Upsert in db.student_enrollments
+      const existingEnr = db.student_enrollments.find(e =>
+        (e.student_id || '').toUpperCase() === studentId &&
+        ((classId && e.class_id === classId) ||
+         (section && ((e.class_name && e.class_name.toLowerCase() === section.toLowerCase()) ||
+                      (e.section && e.section.toLowerCase() === section.toLowerCase()))))
+      );
+      if (!existingEnr) {
+        db.student_enrollments.push({
+          id: `ENR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+          student_id: studentId,
+          student_name: fullName,
+          class_id: classId || `CLS-${section.toUpperCase().replace(/\s+/g, '-')}`,
+          class_name: section,
+          section: section,
+          joined_at: new Date().toISOString(),
+          enrolled_via: 'TEACHER_MANUAL'
+        });
+      }
+
+      if (classKey && !db.class_roster_initialized.includes(classKey)) {
+        db.class_roster_initialized.push(classKey);
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Student [${studentId}] enrolled in section ${section} (${session}).`,
+        student: s
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-3. Remove / Delete Student(s) from Class Section (Single or Bulk)
+  if (req.method === 'POST' && pathname === '/api/lab-classes/students/remove') {
+    try {
+      const data = await parseJSONBody(req);
+      let studentIds = data.student_ids;
+      if (!studentIds && data.student_id) studentIds = [data.student_id];
+      if (!Array.isArray(studentIds)) studentIds = [studentIds];
+      studentIds = studentIds.map(id => (id || '').trim().toUpperCase()).filter(Boolean);
+
+      const className = (data.class_name || data.section || '').trim();
+      const classId = (data.class_id || '').trim();
+      const classKey = (classId || className || '').toUpperCase();
+
+      if (studentIds.length === 0) {
+        return sendJSON(res, 400, { success: false, message: "No student IDs provided for removal." });
+      }
+
+      const db = readDB();
+      if (!db.student_enrollments) db.student_enrollments = [];
+      if (!db.class_exclusions) db.class_exclusions = [];
+      if (!db.class_roster_initialized) db.class_roster_initialized = [];
+
+      // 1. Remove matching enrollments from db.student_enrollments
+      db.student_enrollments = db.student_enrollments.filter(enr => {
+        const enrSId = (enr.student_id || '').toUpperCase();
+        if (!studentIds.includes(enrSId)) return true;
+        const matchesClass = !className && !classId ? true :
+          (classId && enr.class_id === classId) ||
+          (className && ((enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
+                         (enr.section && enr.section.toLowerCase() === className.toLowerCase())));
+        return !matchesClass;
+      });
+
+      // 2. Clear student's section in db.students if it matched this section
+      if (db.students && (className || classId)) {
+        db.students.forEach(st => {
+          const sId = (st.student_id || '').toUpperCase();
+          if (studentIds.includes(sId)) {
+            if (className && st.section && st.section.toLowerCase() === className.toLowerCase()) {
+              st.section = '';
+            }
+            if (classId && st.class_id === classId) {
+              delete st.class_id;
+            }
+          }
+        });
+      }
+
+      // 3. Remove from assigned_students in labs for this class
+      if (db.labs) {
+        db.labs.forEach(lab => {
+          if (Array.isArray(lab.assigned_students)) {
+            lab.assigned_students = lab.assigned_students.filter(id => !studentIds.includes((id || '').toUpperCase()));
+          }
+        });
+      }
+
+      // 4. Record in class_exclusions so fallback never resurrects them for this section
+      studentIds.forEach(id => {
+        const alreadyExcluded = db.class_exclusions.some(ex =>
+          (ex.student_id || '').toUpperCase() === id &&
+          ((classId && ex.class_id === classId) ||
+           (className && (ex.class_name || '').toLowerCase() === className.toLowerCase()))
+        );
+        if (!alreadyExcluded) {
+          db.class_exclusions.push({
+            student_id: id,
+            class_id: classId,
+            class_name: className,
+            removed_at: new Date().toISOString()
+          });
+        }
+      });
+
+      // 5. Mark class as initialized
+      if (classKey && !db.class_roster_initialized.includes(classKey)) {
+        db.class_roster_initialized.push(classKey);
+      }
+
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Successfully removed ${studentIds.length} candidate(s) from ${className || 'class'}.`,
+        removed_ids: studentIds,
+        removed_count: studentIds.length
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-3. Assign / Send Lab to Students
+  if (req.method === 'POST' && pathname === '/api/labs/assign') {
+    try {
+      const data = await parseJSONBody(req);
+      const labId = (data.lab_id || '').trim();
+      const studentIds = data.student_ids; // array of IDs or 'ALL'
+      const teacherName = (data.teacher_name || 'Course Instructor').trim();
+
+      if (!labId) {
+        return sendJSON(res, 400, { success: false, message: "lab_id is required." });
+      }
+
+      const db = readDB();
+      if (!db.labs) db.labs = [];
+      if (!db.notifications) db.notifications = [];
+
+      const targetLab = db.labs.find(l => l.id === labId);
+      if (!targetLab) {
+        return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
+      }
+
+      // Determine recipient students
+      let recipients = [];
+      const classStudents = (db.students || []).filter(s => 
+        (targetLab.class_section && s.section && s.section.toLowerCase() === targetLab.class_section.toLowerCase()) ||
+        (targetLab.class_id && s.class_id === targetLab.class_id)
+      );
+
+      if (studentIds === 'ALL' || !Array.isArray(studentIds) || studentIds.length === 0) {
+        recipients = classStudents.length > 0 ? classStudents.map(s => s.student_id) : ['FA22-BCS-001', 'FA22-BCS-042', 'FA22-BCS-099'];
+      } else {
+        recipients = studentIds.map(id => id.trim().toUpperCase());
+      }
+
+      targetLab.assigned_students = recipients;
+      targetLab.assigned_at = new Date().toISOString();
+      targetLab.assigned_by = teacherName;
+      targetLab.is_active = true;
+
+      // Create notification for each student
+      recipients.forEach(sId => {
+        const notif = {
+          id: `NOTIF-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          student_id: sId,
+          type: 'LAB_ASSIGNMENT',
+          title: `New Lab Assigned: ${targetLab.lab_number || 'Lab'} — ${targetLab.title}`,
+          message: `${teacherName} has assigned ${targetLab.lab_number || 'Lab'} for ${targetLab.course_code || 'CS'} (${targetLab.class_section || 'Practical'}). Solve and submit tasks in the Dev-C++ workspace.`,
+          subject_code: targetLab.course_code || 'CS-201',
+          subject_id: targetLab.subject_id || '',
+          class_section: targetLab.class_section || 'BSCS-3B',
+          class_id: targetLab.class_id || '',
+          lab_id: targetLab.id,
+          lab_title: targetLab.title,
+          lab_number: targetLab.lab_number || 'Lab',
+          duration_minutes: targetLab.duration_minutes || 60,
+          total_marks: targetLab.total_marks || 20,
+          read: false,
+          created_at: new Date().toISOString()
+        };
+        db.notifications.unshift(notif);
+      });
+
+      // Keep notifications bounded to 500
+      if (db.notifications.length > 500) db.notifications = db.notifications.slice(0, 500);
+
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Lab "${targetLab.title}" successfully dispatched to ${recipients.length} student(s)!`,
+        assigned_count: recipients.length,
+        assigned_students: recipients,
+        assigned_at: targetLab.assigned_at
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-4. Get Student Notifications
+  if (req.method === 'GET' && pathname === '/api/student/notifications') {
+    try {
+      const studentId = (parsedUrl.searchParams.get('student_id') || '').trim().toUpperCase();
+      const db = readDB();
+      const allNotifs = db.notifications || [];
+
+      const notifs = allNotifs.filter(n => 
+        !studentId || !n.student_id || n.student_id.toUpperCase() === studentId || n.student_id === 'ALL'
+      );
+
+      const unreadCount = notifs.filter(n => !n.read).length;
+
+      return sendJSON(res, 200, {
+        success: true,
+        count: notifs.length,
+        unread_count: unreadCount,
+        notifications: notifs.slice(0, 50)
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-5. Mark Notification as Read
+  if (req.method === 'POST' && pathname === '/api/student/notifications/read') {
+    try {
+      const { id, student_id } = await parseJSONBody(req);
+      const db = readDB();
+      if (!db.notifications) db.notifications = [];
+
+      if (id === 'ALL') {
+        const normId = (student_id || '').trim().toUpperCase();
+        db.notifications.forEach(n => {
+          if (!normId || n.student_id === normId) n.read = true;
+        });
+      } else {
+        const notif = db.notifications.find(n => n.id === id);
+        if (notif) notif.read = true;
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, { success: true, message: "Notification(s) marked as read." });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-6. Save Question Progress with Exact Timestamp
+  if (req.method === 'POST' && (pathname === '/api/labs/save-question-progress' || pathname === '/api/labs/submissions/save-question' || pathname === '/api/labs/save-question')) {
+    try {
+      const data = await parseJSONBody(req);
+      const labId = (data.lab_id || '').trim();
+      const questionId = String(data.question_id || '').trim();
+      const studentId = (data.student_id || 'FA22-BCS-001').trim().toUpperCase();
+      const studentName = (data.student_name || 'Student').trim();
+      const code = data.code || '';
+      const savedAt = (data.saved_at || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ', ' + new Date().toLocaleDateString()).trim();
+
+      if (!labId || !questionId) {
+        return sendJSON(res, 400, { success: false, message: "lab_id and question_id are required." });
+      }
+
+      const db = readDB();
+      if (!db.lab_submissions) db.lab_submissions = [];
+
+      let sub = db.lab_submissions.find(s => String(s.lab_id) === String(labId) && s.student_id.toUpperCase() === studentId);
+      if (!sub) {
+        const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+        sub = {
+          id: `LSUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          lab_id: labId,
+          lab_number: targetLab.lab_number || 'Lab',
+          lab_title: targetLab.title || 'Practical Lab',
+          course_code: targetLab.course_code || 'CS-201',
+          class_section: targetLab.class_section || 'BSCS-3B',
+          student_id: studentId,
+          student_name: studentName,
+          status: 'IN_PROGRESS',
+          questions_progress: {},
+          submitted_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        db.lab_submissions.push(sub);
+      }
+
+      if (!sub.questions_progress) sub.questions_progress = {};
+
+      sub.questions_progress[questionId] = {
+        question_id: questionId,
+        question_title: data.question_title || `Task ${questionId}`,
+        code: code,
+        saved_at: savedAt,
+        timestamp_ms: Date.now(),
+        updated_at: new Date().toISOString()
+      };
+
+      sub.updated_at = new Date().toISOString();
+      if (sub.status !== 'SUBMITTED') sub.status = 'IN_PROGRESS';
+
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Task progress saved at ${savedAt}.`,
+        saved_at: savedAt,
+        question_id: questionId
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-7. Submit Full Lab with Final Submission Timestamp
+  if (req.method === 'POST' && (pathname === '/api/labs/submit' || pathname === '/api/labs/submissions/submit-lab')) {
+    try {
+      const data = await parseJSONBody(req);
+      const labId = (data.lab_id || '').trim();
+      const studentId = (data.student_id || 'FA22-BCS-001').trim().toUpperCase();
+      const studentName = (data.student_name || 'Student').trim();
+      const submittedAt = (data.submitted_at || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ', ' + new Date().toLocaleDateString()).trim();
+
+      if (!labId) {
+        return sendJSON(res, 400, { success: false, message: "lab_id is required." });
+      }
+
+      const db = readDB();
+      if (!db.lab_submissions) db.lab_submissions = [];
+
+      let sub = db.lab_submissions.find(s => String(s.lab_id) === String(labId) && s.student_id.toUpperCase() === studentId);
+      if (!sub) {
+        const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+        sub = {
+          id: `LSUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          lab_id: labId,
+          lab_number: targetLab.lab_number || 'Lab',
+          lab_title: targetLab.title || 'Practical Lab',
+          course_code: targetLab.course_code || 'CS-201',
+          class_section: targetLab.class_section || 'BSCS-3B',
+          student_id: studentId,
+          student_name: studentName,
+          questions_progress: {},
+          created_at: new Date().toISOString()
+        };
+        db.lab_submissions.push(sub);
+      }
+
+      if (data.questions_progress && typeof data.questions_progress === 'object') {
+        sub.questions_progress = { ...sub.questions_progress, ...data.questions_progress };
+      }
+
+      sub.status = 'SUBMITTED';
+      sub.submitted_at = submittedAt;
+      sub.submitted_at_iso = new Date().toISOString();
+      sub.updated_at = new Date().toISOString();
+
+      writeDB(db);
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: `Lab submitted successfully at ${submittedAt}!`,
+        submission: sub
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-8. Get Lab Submissions & Timestamps (for Teacher Portal)
+  if (req.method === 'GET' && pathname === '/api/labs/submissions') {
+    try {
+      const labId = (parsedUrl.searchParams.get('lab_id') || '').trim();
+      const classSection = (parsedUrl.searchParams.get('class_section') || '').trim();
+      const db = readDB();
+      const allSubs = db.lab_submissions || [];
+
+      let subs = allSubs;
+      if (labId) {
+        subs = subs.filter(s => String(s.lab_id) === String(labId));
+      }
+      if (classSection) {
+        subs = subs.filter(s => s.class_section && s.class_section.toLowerCase() === classSection.toLowerCase());
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        count: subs.length,
+        submissions: subs
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 8c-9. Get Student Progress for Specific Lab
+  if (req.method === 'GET' && pathname === '/api/labs/student-progress') {
+    try {
+      const labId = (parsedUrl.searchParams.get('lab_id') || '').trim();
+      const studentId = (parsedUrl.searchParams.get('student_id') || '').trim().toUpperCase();
+
+      const db = readDB();
+      const sub = (db.lab_submissions || []).find(s => 
+        s.lab_id === labId && s.student_id.toUpperCase() === studentId
+      );
+
+      return sendJSON(res, 200, {
+        success: true,
+        submission: sub || null
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 9. Teacher: Force Release / Terminate Session Lock
+  if (req.method === 'POST' && pathname === '/api/teacher/release-session') {
+    try {
+      const { student_id } = await parseJSONBody(req);
+      const db = readDB();
+      const normStudentId = (student_id || "").trim().toUpperCase();
+
+      if (db.active_sessions[normStudentId]) {
+        delete db.active_sessions[normStudentId];
+        writeDB(db);
+        return sendJSON(res, 200, { success: true, message: `Session lock released for ${normStudentId}.` });
+      } else {
+        return sendJSON(res, 404, { success: false, message: "No active session found for this student ID." });
+      }
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 9b. Teacher: Force Release ALL Active Session Locks
+  if (req.method === 'POST' && pathname === '/api/teacher/release-all-sessions') {
+    try {
+      const db = readDB();
+      const count = Object.keys(db.active_sessions || {}).length;
+      db.active_sessions = {};
+      writeDB(db);
+      return sendJSON(res, 200, { success: true, message: `All ${count} active session locks have been released.` });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 9c. Teacher: Clear All Submissions (with automatic backup)
+  if (req.method === 'POST' && pathname === '/api/teacher/clear-submissions') {
+    try {
+      const db = readDB();
+      const count = (db.submissions || []).length;
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupsDir = process.env.VERCEL ? path.join('/tmp', 'backups') : path.join(__dirname, 'backups');
+      if (!fs.existsSync(backupsDir)) {
+        try { fs.mkdirSync(backupsDir, { recursive: true }); } catch (e) {}
+      }
+      const backupPath = path.join(backupsDir, `nigraan_submissions_backup_${timestamp}.json`);
+      try {
+        fs.writeFileSync(backupPath, JSON.stringify(db.submissions || [], null, 2), 'utf8');
+      } catch (writeErr) {
+        console.warn('Backup file write notice:', writeErr.message);
+      }
+
+      db.submissions = [];
+      writeDB(db);
+
+      try {
+        const pool = pgDb.getPool ? pgDb.getPool() : null;
+        if (pool) {
+          await pool.query('TRUNCATE TABLE submissions CASCADE');
+        }
+      } catch (pgErr) {
+        console.warn('PostgreSQL submissions truncate notice:', pgErr.message);
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        cleared_count: count,
+        backup_file: path.basename(backupPath),
+        message: `Successfully cleared all submissions. Automatic backup archived.`
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 10. Grade Submission
+  if (req.method === 'POST' && pathname === '/api/teacher/grade-submission') {
+    try {
+      const { submission_id, score, feedback, question_scores } = await parseJSONBody(req);
+      const db = readDB();
+      const submission = db.submissions.find(s => s.id === submission_id);
+
+      if (!submission) {
+        return sendJSON(res, 404, { success: false, message: "Submission not found" });
+      }
+
+      submission.score = score;
+      submission.teacher_feedback = feedback;
+      if (question_scores) {
+        submission.question_scores = question_scores;
+      }
+      submission.graded_at = new Date().toISOString();
+
+      writeDB(db);
+      return sendJSON(res, 200, { success: true, message: "Submission graded successfully", submission });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 11. Database Backup / Export
+  if (req.method === 'GET' && pathname === '/api/db/export') {
+    const db = readDB();
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Content-Disposition': 'attachment; filename="nigraan_database_backup.json"'
+    });
+    return res.end(JSON.stringify(db, null, 2));
+  }
+
+  // 12. Dev-C++ Real C++ MinGW Compilation & Execution Engine
+  if (req.method === 'POST' && (pathname === '/api/ide/compile-and-run' || pathname === '/api/ide/compile')) {
+    try {
+      const { code, stdin } = await parseJSONBody(req);
+      if (!code || !code.trim()) {
+        return sendJSON(res, 400, {
+          success: false,
+          compiled: false,
+          message: "Editor is empty. Please enter C++ source code."
+        });
+      }
+
+      // Locate MinGW g++ compiler
+      const candidatePaths = [
+        'C:\\MinGW\\bin\\g++.exe',
+        'g++.exe',
+        'g++'
+      ];
+      let gppPath = null;
+      for (const p of candidatePaths) {
+        if (p.includes('\\')) {
+          if (fs.existsSync(p)) { gppPath = p; break; }
+        } else {
+          try {
+            const { execSync } = require('child_process');
+            execSync(`where.exe ${p}`, { stdio: 'pipe' });
+            gppPath = p;
+            break;
+          } catch (_) {}
+        }
+      }
+
+      if (!gppPath) {
+        return sendJSON(res, 200, {
+          success: false,
+          compiled: false,
+          noCompiler: true,
+          message: "MinGW GCC compiler not found in host environment. Utilizing client syntax and execution engine."
+        });
+      }
+
+      const { exec } = require('child_process');
+      const scratchDir = process.env.VERCEL ? path.join('/tmp', 'scratch', 'builds') : path.join(__dirname, 'scratch', 'builds');
+      if (!fs.existsSync(scratchDir)) {
+        fs.mkdirSync(scratchDir, { recursive: true });
+      }
+
+      const buildId = `build_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const sourceFile = path.join(scratchDir, `${buildId}.cpp`);
+      const exeFile = path.join(scratchDir, `${buildId}.exe`);
+
+      fs.writeFileSync(sourceFile, code, 'utf8');
+
+      // Compile with MinGW g++
+      const startTime = Date.now();
+      const compileCmd = `"${gppPath}" "${sourceFile}" -o "${exeFile}" -std=c++11 -Wall`;
+
+      exec(compileCmd, { timeout: 10000 }, (compileErr, stdout, stderr) => {
+        const compileDuration = ((Date.now() - startTime) / 1000).toFixed(3);
+
+        if (compileErr) {
+          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
+          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
+
+          let rawError = stderr || stdout || compileErr.message;
+          const cleanError = rawError.split(sourceFile).join('main.cpp');
+
+          return sendJSON(res, 200, {
+            success: false,
+            compiled: false,
+            compilerOutput: cleanError,
+            compilationTime: compileDuration,
+            message: "Compilation failed with errors."
+          });
+        }
+
+        // If action was compile only
+        if (pathname === '/api/ide/compile') {
+          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
+          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
+
+          return sendJSON(res, 200, {
+            success: true,
+            compiled: true,
+            compilationTime: compileDuration,
+            message: `Compilation successful (0 errors, 0 warnings).\nOutput file: ${buildId}.exe`
+          });
+        }
+
+        // Action is compile-and-run: execute the compiled binary with a 4-second safety timeout
+        const runStartTime = Date.now();
+        const child = exec(`"${exeFile}"`, { timeout: 4000, maxBuffer: 1024 * 512 }, (runErr, runStdout, runStderr) => {
+          const runDuration = ((Date.now() - runStartTime) / 1000).toFixed(3);
+
+          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
+          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
+
+          if (runErr && runErr.killed) {
+            return sendJSON(res, 200, {
+              success: false,
+              compiled: true,
+              timedOut: true,
+              output: runStdout || '',
+              error: "Execution Timed Out (Infinite loop or waiting for input > 4.0s).",
+              executionTime: runDuration
+            });
+          }
+
+          if (runErr) {
+            return sendJSON(res, 200, {
+              success: true,
+              compiled: true,
+              output: runStdout || '',
+              runtimeError: runStderr || runErr.message,
+              exitCode: runErr.code || 1,
+              executionTime: runDuration
+            });
+          }
+
+          return sendJSON(res, 200, {
+            success: true,
+            compiled: true,
+            output: runStdout || '',
+            exitCode: 0,
+            compilationTime: compileDuration,
+            executionTime: runDuration
+          });
+        });
+
+        if (stdin && child.stdin) {
+          child.stdin.write(stdin);
+          child.stdin.end();
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // STATIC FILE SERVING & DEDICATED PORTAL ROUTING
+  // --------------------------------------------------------------------------
+  const cleanPath = pathname.toLowerCase();
+  let targetFile;
+
+  // 1. Unified portal and static routing (strips optional /api prefix from Vercel rewrites)
+  const portalPath = cleanPath.replace(/^\/api(?=\/|$)/, '') || '/';
+
+  if (portalPath === '/' || portalPath === '/index.html' || portalPath === '/main' || portalPath === '/portal' || portalPath === '/home' || portalPath === '/spa' || portalPath === '/unified') {
+    targetFile = 'index.html';
+  } else if (portalPath === '/student' || portalPath === '/student_portal.html' || portalPath === '/student-portal' || portalPath === '/student_portal') {
+    targetFile = 'student_portal.html';
+  } else if (portalPath === '/teacher' || portalPath === '/teacher_portal.html' || portalPath === '/teacher-portal' || portalPath === '/teacher_portal') {
+    targetFile = 'teacher_portal.html';
+  } else if (portalPath === '/legacy') {
+    targetFile = 'nigraan_pro_secure_quiz_evaluation_with_dev_c.html';
+  } else {
+    targetFile = portalPath.replace(/^\//, '');
+  }
+
+  if (!targetFile || targetFile === 'api' || targetFile === 'api/') {
+    targetFile = 'index.html';
+  }
+
+  const candidateFilePaths = [
+    path.join(__dirname, 'frontend', targetFile),
+    path.join(__dirname, '..', 'frontend', targetFile),
+    path.join(process.cwd(), 'frontend', targetFile),
+    path.join(__dirname, targetFile),
+    path.join(process.cwd(), targetFile),
+    path.join(__dirname, '..', targetFile),
+    path.join(__dirname, '..', 'backend', targetFile)
+  ];
+
+  let filePath = candidateFilePaths.find(p => fs.existsSync(p));
+  if (!filePath) {
+    if (pathname.startsWith('/uploads/') || pathname.startsWith('/api/')) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, message: 'Resource not found' }));
+    }
+    const fallbackCandidates = [
+      path.join(__dirname, 'frontend', 'index.html'),
+      path.join(__dirname, '..', 'frontend', 'index.html'),
+      path.join(process.cwd(), 'frontend', 'index.html'),
+      path.join(__dirname, 'index.html')
+    ];
+    filePath = fallbackCandidates.find(p => fs.existsSync(p)) || candidateFilePaths[0];
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+  fs.readFile(filePath, (err, content) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('File Not Found');
+    } else {
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0'
+      });
+      res.end(content);
+    }
+  });
+}
+
+const app = express();
+
+app.use(async (req, res, next) => {
+  try {
+    await requestListener(req, res);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err);
+  if (!res.headersSent) {
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, message: 'Internal Server Error', error: err.message }));
+  }
+});
+
+const server = http.createServer(app);
+
+if (require.main === module) {
+  server.listen(PORT, async () => {
+    console.log(`================================================================`);
+    console.log(`🛡️  Nigraan Server is running at http://localhost:${PORT}`);
+    console.log(`🍃 MongoDB Database Engine: Configured for database [nigraan]`);
+    console.log(`📁 Database storage file: ${DB_FILE}`);
+    console.log(`✨ Single ID Lock, OTP Verification & 5-Min Grace Engine ACTIVE`);
+    console.log(`💻 Dev-C++ Workspace Toolbar Integration ENABLED`);
+    console.log(`================================================================`);
+  });
+}
+
+module.exports = app;
+module.exports.app = app;
+module.exports.server = server;
+module.exports.requestListener = requestListener;

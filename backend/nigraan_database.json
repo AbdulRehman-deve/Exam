@@ -6515,7 +6515,7 @@
       "section": "BSCS-4A",
       "phone": "+923120173686",
       "created_at": "2026-10-18T06:02:56.066Z",
-      "last_login": "2026-11-10T14:38:51.910Z",
+      "last_login": "2026-11-14T03:57:18.614Z",
       "avatar": "/uploads/profiles/students/FA22-BCS-005.png",
       "updated_at": "2026-10-24T11:40:11.981Z",
       "session": "Fall",
@@ -16237,6 +16237,20 @@
       "client_info": "Exam Workstation",
       "violations_count": 0,
       "status": "ACTIVE"
+    },
+    "FA22-BCS-005": {
+      "session_token": "c3fd79e4-f537-40da-8b87-2f63a946184c",
+      "student_id": "FA22-BCS-005",
+      "student_name": "Abdul Rehman",
+      "email": "abdulrehmanhamid107@gmail.com",
+      "section": "BSCS-4A",
+      "department": "Computer Science",
+      "quiz_id": "QUIZ-CUSTOM-5399877",
+      "started_at": "2026-11-14T03:57:18.614Z",
+      "last_heartbeat": "2026-11-14T03:57:18.614Z",
+      "client_info": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0",
+      "violations_count": 0,
+      "status": "ACTIVE"
     }
   },
   "otps": {
@@ -17854,20 +17868,6 @@
       "expires_at": "2026-11-11T09:51:17.359Z",
       "created_at": "2026-11-11T09:46:17.407Z",
       "last_sent_at": 1794390377407,
-      "attempts": 0,
-      "max_attempts": 5
-    },
-    "abdulrehmanhamid107@gmail.com": {
-      "hash": "e0ac2cf1048654e00f91d8d139422ef1cd4254d533b891565d0c4ba63f73248a",
-      "code": "408125",
-      "student_id": "FA22-BCS-005",
-      "full_name": "Abdul Rehman",
-      "section": "BSCS-4A",
-      "department": "Computer Science",
-      "is_registration": false,
-      "expires_at": "2026-11-14T03:56:35.196Z",
-      "created_at": "2026-11-14T03:51:38.160Z",
-      "last_sent_at": 1794628298160,
       "attempts": 0,
       "max_attempts": 5
     },
@@ -20763,6 +20763,15 @@
       "department": "Artificial Intelligence & Robotics",
       "password": "password123",
       "created_at": "2026-11-14T03:54:30.899Z"
+    },
+    {
+      "id": "TCH-1794631649548",
+      "username": "prof_new_1794631649454",
+      "full_name": "Engr. Sarah Connor",
+      "email": "prof_new_1794631649454@university.edu.pk",
+      "department": "Artificial Intelligence & Robotics",
+      "password": "password123",
+      "created_at": "2026-11-14T04:47:29.548Z"
     }
   ],
   "password_resets": {
@@ -20775,6 +20784,19 @@
     }
   },
   "sent_emails": [
+    {
+      "id": "MAIL-1794628585995-186",
+      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+      "reply_to": "nigraan.exam.noreply@gmail.com",
+      "to": "abdulrehmanhamid107@gmail.com",
+      "subject": "Nigraan • Student Exam Verification OTP: 107694",
+      "sent_at": "2026-11-14T03:56:25.995Z",
+      "text": "Dear Abdul Rehman,\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: 107694\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: FA22-BCS-005\nSection: BSCS-4A\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System",
+      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px; letter-spacing: 0.5px;\">Nigraan • Secure Examination Portal</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Online Evaluation & Anti-Cheat Engine</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Abdul Rehman</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>FA22-BCS-005</strong> (Section: <strong>BSCS-4A</strong>).\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Your One-Time Password (OTP)</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;\">107694</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                For security reasons, never share this code with anyone. Passwords and codes are confidential.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
+      "smtp_delivered": true,
+      "delivery_method": "smtp",
+      "message_id": "<1b525e65-493e-aefe-f638-1e8fd44e8ce4@gmail.com>"
+    },
     {
       "id": "MAIL-1794628470281-631",
       "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
@@ -21541,19 +21563,6 @@
       "smtp_delivered": true,
       "delivery_method": "smtp",
       "message_id": "<mock-1794564782679@nigraan.test>"
-    },
-    {
-      "id": "MAIL-1794564782183-706",
-      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
-      "reply_to": "nigraan.exam.noreply@gmail.com",
-      "to": "usman.8176981@university.edu.pk",
-      "subject": "Nigraan • Student Exam Verification OTP: 930006",
-      "sent_at": "2026-11-13T10:13:02.183Z",
-      "text": "Dear Usman Ali,\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: 930006\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: FA22-BCS-EXP-8176981\nSection: BSCS-4A\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System",
-      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px; letter-spacing: 0.5px;\">Nigraan • Secure Examination Portal</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Online Evaluation & Anti-Cheat Engine</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Usman Ali</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>FA22-BCS-EXP-8176981</strong> (Section: <strong>BSCS-4A</strong>).\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Your One-Time Password (OTP)</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;\">930006</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                For security reasons, never share this code with anyone. Passwords and codes are confidential.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
-      "smtp_delivered": true,
-      "delivery_method": "smtp",
-      "message_id": "<mock-1794564782183@nigraan.test>"
     }
   ],
   "smtp_config": {

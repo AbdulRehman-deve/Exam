@@ -1,0 +1,30 @@
+{
+  "name": "nigraan-backend",
+  "version": "3.0.0",
+  "description": "Nigraan Examination System — Backend REST API, Email OTP, and Proctoring Server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "start:mern": "node index.js"
+  },
+  "keywords": [
+    "exam",
+    "backend",
+    "express",
+    "mongodb",
+    "proctoring",
+    "anti-cheat",
+    "smtp"
+  ],
+  "author": "Abdul Rehman",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "mongoose": "^9.11.4",
+    "nodemailer": "^10.1.2"
+  }
+}
+

@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/api",
+      "destination": "/api"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api?__api_path=$1"
+    },
+    {
+      "source": "/student",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/student-portal",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/student_portal",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/teacher",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/teacher-portal",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/teacher_portal",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
+    }
+  ]
+}
