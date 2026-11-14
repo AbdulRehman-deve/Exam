@@ -3226,7 +3226,11 @@ int main() {
             if (alertBox) {
               alertBox.style.display = 'block';
               alertBox.className = 'auth-alert error';
-              alertBox.innerText = '❌ ' + (data.message || 'Invalid email/username or password.');
+              if (data.not_registered) {
+                alertBox.innerHTML = `❌ <strong>Account Not Found:</strong> ${escapeHtml(data.message)}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('register')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main); font-weight: 700; padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); cursor: pointer;">👉 Register as New Instructor</button>`;
+              } else {
+                alertBox.innerText = '❌ ' + (data.message || 'Invalid email/username or password.');
+              }
             }
             showToast(data.message || 'Invalid credentials.', '❌');
           }

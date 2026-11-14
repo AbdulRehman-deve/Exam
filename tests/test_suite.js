@@ -280,6 +280,13 @@ async function runTests() {
   // TEST 10: Teacher Authentication (Role-Based Access)
   total++;
   console.log(`\n[TEST 10] Testing Teacher Authentication Portal (admin/admin123)...`);
+  await post('/api/teacher/register', {
+    full_name: 'Abdul Rehman',
+    email: 'admin@university.edu.pk',
+    department: 'Computer Science & Engineering',
+    username: 'admin',
+    password: 'admin123'
+  });
   const teacherLoginRes = await post('/api/teacher/login', {
     username: 'admin',
     password: 'admin123'
@@ -578,6 +585,13 @@ async function runTests() {
   // TEST 22: MS Teams / Google Classroom Style Code Enrollment System
   total++;
   console.log(`\n[TEST 22] Testing Classroom Code Enrollment System (/api/students/join-class)...`);
+  await post('/api/lab-subjects/save', {
+    code: 'CS-301',
+    name: 'Data Structures & Algorithms',
+    classes: [
+      { id: 'CLS-BSCS-3B', name: 'BSCS-3B', session: 'Fall', semester: 'Semester 3', degree: 'BS Computer Science', join_code: 'CS301-BSCS3B' }
+    ]
+  });
   const joinSuccessRes = await post('/api/students/join-class', {
     student_id: student1_id,
     student_name: 'Abdul Rehman',

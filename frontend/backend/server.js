@@ -52,95 +52,15 @@ const pgDb = null;
 const DEFAULT_DB = {
   meta: {
     system_name: "Nigraan Secure Examination System",
-    version: "2.5.0",
+    version: "3.0.0",
     created_at: new Date().toISOString()
   },
-  quizzes: [
-    {
-      id: "QUIZ-CS201",
-      title: "CS201: C++ Programming & Data Structures Midterm",
-      course_code: "CS-201",
-      teacher_name: "Abdul Rehman",
-      access_code: "583921",
-      duration_minutes: 30, // Default duration set by teacher
-      grace_period_minutes: 0, // Grace period removed per institutional policy (Immediate Auto-Submit)
-      instructions: "Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced. Integrated Dev-C++ available on sidebar.",
-      created_at: new Date().toISOString(),
-      is_active: true,
-      questions: [
-        {
-          id: 1,
-          type: "mcq",
-          question: "Which of the following operators cannot be overloaded in C++?",
-          options: [
-            ":: (Scope Resolution)",
-            "+ (Addition)",
-            "== (Equality)",
-            "[] (Subscript)"
-          ],
-          correct_index: 0,
-          marks: 5
-        },
-        {
-          id: 2,
-          type: "mcq",
-          question: "What is the time complexity of searching in a balanced Binary Search Tree (BST)?",
-          options: [
-            "O(1)",
-            "O(log N)",
-            "O(N)",
-            "O(N^2)"
-          ],
-          correct_index: 1,
-          marks: 5
-        },
-        {
-          id: 3,
-          type: "theory",
-          question: "Explain the difference between Pass by Value and Pass by Reference in C++ with memory implications.",
-          starter_text: "In C++, pass by value creates a copy of the argument in stack memory, whereas...",
-          marks: 10
-        },
-        {
-          id: 4,
-          type: "coding",
-          question: "Write a C++ function to reverse a singly linked list or an array of integers. Use the Dev-C++ sidebar tool to write and test your code, then submit it here.",
-          starter_code: "#include <iostream>\nusing namespace std;\n\nvoid reverseArray(int arr[], int n) {\n    // TODO: Write reversal logic\n}\n\nint main() {\n    int arr[] = {1, 2, 3, 4, 5};\n    int n = 5;\n    reverseArray(arr, n);\n    for(int i = 0; i < n; i++) cout << arr[i] << \" \";\n    return 0;\n}",
-          marks: 15
-        }
-      ]
-    }
-  ],
-  students: [
-    {
-      student_id: "FA22-BCS-001",
-      full_name: "Abdul Rehman",
-      email: "abdulrehman.student@university.edu.pk",
-      department: "Computer Science",
-      created_at: new Date().toISOString()
-    },
-    {
-      student_id: "FA22-BCS-042",
-      full_name: "Zainab Fatima",
-      email: "zainab.cs@university.edu.pk",
-      department: "Software Engineering",
-      created_at: new Date().toISOString()
-    }
-  ],
-  teachers: [
-    {
-      id: "TCH-001",
-      username: "admin",
-      full_name: "Abdul Rehman",
-      email: "abdulrehmanhamid107@gmail.com",
-      department: "Computer Science & Engineering",
-      password: "admin123",
-      created_at: new Date().toISOString()
-    }
-  ],
-  active_sessions: {}, // Key: student_id => session details
-  otps: {},            // Key: email => { code, expires_at, student_id }
-  password_resets: {}, // Key: email => { code, role, username, expires_at }
+  quizzes: [],
+  students: [],
+  teachers: [],
+  active_sessions: {},
+  otps: {},
+  password_resets: {},
   smtp_config: {
     enabled: true,
     host: "smtp.gmail.com",
@@ -150,9 +70,14 @@ const DEFAULT_DB = {
     from: "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
     reply_to: "nigraan.exam.noreply@gmail.com"
   },
-  sent_emails: [],     // Log of dispatched emails
-  submissions: [],     // List of completed submissions
-  labs: []             // Practical laboratories and lab questions
+  sent_emails: [],
+  submissions: [],
+  labs: [],
+  lab_subjects: [],
+  notifications: [],
+  student_enrollments: [],
+  classes: [],
+  question_bank: []
 };
 
 // Database manager
@@ -212,44 +137,7 @@ function readDB() {
     if (!data.sent_emails) data.sent_emails = [];
     if (!data.smtp_config) data.smtp_config = null;
     if (!data.labs) data.labs = [];
-    if (!data.lab_subjects || data.lab_subjects.length === 0) {
-      data.lab_subjects = [
-        {
-          id: "SUBJ-CS201",
-          code: "CS-201",
-          name: "Object Oriented Programming",
-          department: "Computer Science",
-          icon: "💻",
-          description: "C++ Classes, Objects, Inheritance, Polymorphism, Operator Overloading, and Templates.",
-          classes: [
-            { id: "CLS-BSCS-4A", name: "BSCS-4A", session: "Fall", semester: "Semester 4", degree: "BS Computer Science" },
-            { id: "CLS-BSCS-3A", name: "BSCS-3A", session: "Fall", semester: "Semester 3", degree: "BS Computer Science" }
-          ]
-        },
-        {
-          id: "SUBJ-CS301",
-          code: "CS-301",
-          name: "Data Structures & Algorithms",
-          department: "Computer Science",
-          icon: "🌲",
-          description: "Arrays, Linked Lists, Stacks, Queues, Binary Search Trees, and Graphs.",
-          classes: [
-            { id: "CLS-BSCS-3B", name: "BSCS-3B", session: "Fall", semester: "Semester 3", degree: "BS Computer Science" }
-          ]
-        },
-        {
-          id: "SUBJ-CS401",
-          code: "CS-401",
-          name: "Database Systems",
-          department: "Computer Science",
-          icon: "🤖",
-          description: "Relational Algebra, SQL Queries, Schema Normalization, and Transaction Management.",
-          classes: [
-            { id: "CLS-BSAI-5B", name: "BSAI-5B", session: "Fall", semester: "Semester 5", degree: "BS Artificial Intelligence" }
-          ]
-        }
-      ];
-    }
+    if (!data.lab_subjects) data.lab_subjects = [];
     return data;
   } catch (err) {
     console.error("Error reading database file, using fallback:", err);
@@ -1266,20 +1154,7 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: "Username/Email is required." });
       }
 
-      if (!db.teachers || db.teachers.length === 0) {
-        db.teachers = [
-          {
-            id: "TCH-001",
-            username: "admin",
-            full_name: "Abdul Rehman",
-            email: "abdulrehmanhamid107@gmail.com",
-            department: "Computer Science & Engineering",
-            password: "admin123",
-            created_at: new Date().toISOString()
-          }
-        ];
-        writeDB(db);
-      }
+      if (!db.teachers) db.teachers = [];
 
       const teacher = db.teachers.find(t =>
         (t.username && t.username.toLowerCase() === inputUser) ||
@@ -1492,9 +1367,20 @@ async function requestListener(req, res) {
     try {
       const { quiz_id, questions } = await parseJSONBody(req);
       const db = readDB();
-      const targetQuiz = db.quizzes.find(q => q.id === (quiz_id || "QUIZ-CS201"));
+      let targetQuiz = db.quizzes.find(q => q.id === (quiz_id || "QUIZ-CS201"));
       if (!targetQuiz) {
-        return sendJSON(res, 404, { success: false, message: "Quiz not found" });
+        targetQuiz = {
+          id: quiz_id || "QUIZ-CS201",
+          title: "Examination Paper",
+          course_code: "CS-201",
+          quiz_type: "Midterm Exam",
+          class_section: "BSCS-4A",
+          duration_minutes: 60,
+          access_code: "123456",
+          questions: questions || []
+        };
+        if (!db.quizzes) db.quizzes = [];
+        db.quizzes.push(targetQuiz);
       }
 
       targetQuiz.questions = questions || [];
@@ -1996,24 +1882,10 @@ async function requestListener(req, res) {
           normFullName = matchedStudent.full_name || normFullName || "Candidate";
           normSection = matchedStudent.section || normSection || "BSCS-4A";
           normDept = matchedStudent.department || normDept || "Computer Science";
-        } else {
-          // Dynamic auto-enrollment: Any valid personal email receives verification OTP!
-          if (!normFullName) {
-            const emailNamePart = normEmail.split('@')[0].replace(/[._0-9+-]+/g, ' ').trim();
-            normFullName = emailNamePart
-              ? emailNamePart.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-              : "Candidate";
-          }
-          if (!normStudentId) {
-            const maxNum = db.students.reduce((max, s) => {
-              const m = (s.student_id || '').match(/(\d+)$/);
-              return m ? Math.max(max, parseInt(m[1], 10)) : max;
-            }, 0);
-            normStudentId = `FA24-BCS-${(maxNum + 1).toString().padStart(3, '0')}`;
-          }
+        } else if (normStudentId && normFullName) {
+          // Explicit registration data provided in request
           normSection = normSection || "BSCS-4A";
           normDept = normDept || "Computer Science";
-
           const newStudent = {
             student_id: normStudentId,
             full_name: normFullName,
@@ -2024,11 +1896,14 @@ async function requestListener(req, res) {
           };
           db.students.push(newStudent);
           writeDB(db);
-
-          if (pgDb && typeof pgDb.saveStudent === 'function') {
-            pgDb.saveStudent(newStudent).catch(() => {});
-          }
-          console.log(`👤 Auto-enrolled candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
+          matchedStudent = newStudent;
+          console.log(`👤 Registered candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
+        } else {
+          return sendJSON(res, 404, {
+            success: false,
+            not_registered: true,
+            message: `Student account for [${email}] is not registered. Please register first so that your account is created.`
+          });
         }
       }
 

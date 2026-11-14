@@ -4552,11 +4552,11 @@ int main() {
 
         if (subjRes && subjRes.ok) {
           const sData = await subjRes.json();
-          studentLabSubjectsList = (sData.success && Array.isArray(sData.subjects) && sData.subjects.length > 0)
+          studentLabSubjectsList = (sData.success && Array.isArray(sData.subjects))
             ? sData.subjects
-            : DEFAULT_STUDENT_SUBJECTS;
+            : [];
         } else {
-          studentLabSubjectsList = DEFAULT_STUDENT_SUBJECTS;
+          studentLabSubjectsList = [];
         }
 
         // Ensure join_code is present on each class
@@ -4609,24 +4609,13 @@ int main() {
             }
           });
         } else {
-          // If fresh or default, enroll in profile section or CS-301
-          const profileSec = ((studentSession && studentSession.section) || 'BSCS-3B').trim().toUpperCase();
-          const autoMatched = [];
-          studentLabSubjectsList.forEach(s => {
-            const matchCls = (s.classes || []).filter(c => (c.name || '').toUpperCase() === profileSec);
-            if (matchCls.length > 0) {
-              autoMatched.push({ ...s, classes: matchCls });
-            }
-          });
-          studentEnrolledSubjects = autoMatched.length > 0
-            ? autoMatched
-            : studentLabSubjectsList.filter(s => s.code === 'CS-301' || s.code === 'CS-201');
+          studentEnrolledSubjects = [];
         }
       } catch (err) {
         console.warn('Network error loading hierarchical labs:', err);
-        studentLabSubjectsList = DEFAULT_STUDENT_SUBJECTS;
+        studentLabSubjectsList = [];
         studentLabsList = [];
-        studentEnrolledSubjects = DEFAULT_STUDENT_SUBJECTS.slice(0, 1);
+        studentEnrolledSubjects = [];
       }
 
       // Ensure all lab questions are indexed in allLabQuestions for Dev-C++ IDE
@@ -4968,60 +4957,15 @@ int main() {
         (l.course_code === studentCurrentSubject.code || l.subject_id === studentCurrentSubject.id)
       );
 
-      // If teacher hasn't created labs for this specific class yet, synthesize standard curriculum labs
       if (labs.length === 0) {
-        labs = [
-          {
-            id: `lab-synth-${studentCurrentSubject.code}-01`,
-            lab_number: 'Lab 01',
-            title: 'Dynamic Memory Allocation, Arrays & Pointers',
-            course_code: studentCurrentSubject.code,
-            class_section: studentCurrentClass.name,
-            duration_minutes: 90,
-            description: 'Master new/delete dynamic allocation, pointer manipulation, address referencing, and reversing arrays in place in Dev-C++.',
-            questions: [
-              DEFAULT_LAB_QUESTIONS[0],
-              DEFAULT_LAB_QUESTIONS[1]
-            ]
-          },
-          {
-            id: `lab-synth-${studentCurrentSubject.code}-02`,
-            lab_number: 'Lab 02',
-            title: 'Object-Oriented Programming, Classes & Encapsulation',
-            course_code: studentCurrentSubject.code,
-            class_section: studentCurrentClass.name,
-            duration_minutes: 90,
-            description: 'Construct BankAccount and Student classes, practice private data hiding, parameterized constructors, and member methods.',
-            questions: [
-              DEFAULT_LAB_QUESTIONS[2],
-              DEFAULT_LAB_QUESTIONS[3]
-            ]
-          },
-          {
-            id: `lab-synth-${studentCurrentSubject.code}-03`,
-            lab_number: 'Lab 03',
-            title: 'Inheritance, Polymorphism & Virtual Functions',
-            course_code: studentCurrentSubject.code,
-            class_section: studentCurrentClass.name,
-            duration_minutes: 90,
-            description: 'Implement base and derived class hierarchies, override virtual print() methods, and construct polymorphic animal/vehicle sound systems.',
-            questions: [
-              DEFAULT_LAB_QUESTIONS[4]
-            ]
-          },
-          {
-            id: `lab-synth-${studentCurrentSubject.code}-04`,
-            lab_number: 'Lab 04',
-            title: 'Operator Overloading, Matrix Operations & Viva',
-            course_code: studentCurrentSubject.code,
-            class_section: studentCurrentClass.name,
-            duration_minutes: 90,
-            description: 'Overload operators +, ==, and << for custom Complex and Matrix objects. Practice viva conceptual responses.',
-            questions: [
-              DEFAULT_LAB_QUESTIONS[5]
-            ]
-          }
-        ];
+        container.innerHTML = `
+          <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--bg-card); border: 1px dashed var(--border-subtle); border-radius: var(--radius-lg); color: var(--text-muted);">
+            <div style="font-size: 3rem; margin-bottom: 0.75rem;">🧪</div>
+            <h3 style="font-size: 1.2rem; color: var(--text-main); margin-bottom: 0.5rem;">No Practical Labs Assigned Yet</h3>
+            <p style="font-size: 0.88rem; max-width: 480px; margin: 0 auto;">Your instructor has not published any practical laboratory assignments for this class section yet.</p>
+          </div>
+        `;
+        return;
       }
 
       container.innerHTML = labs.map(lab => {
