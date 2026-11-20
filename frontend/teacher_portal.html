@@ -2861,7 +2861,7 @@ int main() {
       }
 
       const fullNameInput = document.getElementById('authRegFullName');
-      const emailInput = document.getElementById('authRegEmail');
+      const emailInput = document.getElementById('authUsernameInput');
       const deptInput = document.getElementById('authRegDept');
 
       if (mode === 'login') {
@@ -2874,6 +2874,8 @@ int main() {
         if (title) title.innerText = 'Login';
         if (desc) desc.innerText = 'Enter your account details';
         if (labelUser) labelUser.innerText = 'Email';
+        if (inputUser) inputUser.placeholder = 'Enter your email address';
+        if (inputUser) inputUser.placeholder = 'Enter your email address';
         if (submitBtn) submitBtn.innerHTML = 'Login';
         if (heroSub) heroSub.innerText = 'Login to access your dashboard';
         if (prompt) prompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'register\')">Sign up</button>';
@@ -2887,10 +2889,22 @@ int main() {
         if (title) title.innerText = 'Sign up';
         if (desc) desc.innerText = 'Enter your faculty details';
         if (labelUser) labelUser.innerText = 'Email *';
+        if (inputUser) inputUser.placeholder = 'Enter your email address';
+        if (inputUser) inputUser.placeholder = 'Enter your email address';
         if (submitBtn) submitBtn.innerHTML = 'Sign up';
         if (heroSub) heroSub.innerText = 'Sign up to create your faculty account';
         if (prompt) prompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'login\')">Login</button>';
       }
+    }
+
+        function switchToLoginWithEmail(email) {
+      switchTeacherAuthGate('login');
+      const input = document.getElementById('authUsernameInput');
+      if (input && email) {
+        input.value = email;
+      }
+      const passInput = document.getElementById('authPasswordInput');
+      if (passInput) passInput.focus();
     }
 
     function switchToRegisterWithPrefill(username) {
@@ -2898,7 +2912,7 @@ int main() {
       const userVal = username || document.getElementById('authUsernameInput')?.value.trim() || '';
       if (userVal) {
         const usernameInput = document.getElementById('authUsernameInput');
-        const emailInput = document.getElementById('authRegEmail');
+        const emailInput = document.getElementById('authUsernameInput');
         const fullNameInput = document.getElementById('authRegFullName');
 
         if (usernameInput) usernameInput.value = userVal;
@@ -3265,7 +3279,7 @@ int main() {
       } else {
         // Registration Mode
         const fullNameInput = document.getElementById('authRegFullName');
-        const emailInput = document.getElementById('authRegEmail');
+        const emailInput = document.getElementById('authUsernameInput');
         const deptInput = document.getElementById('authRegDept');
         const phoneInput = document.getElementById('authRegPhone');
         const usernameInput = document.getElementById('authUsernameInput');

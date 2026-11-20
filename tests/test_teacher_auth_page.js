@@ -40,7 +40,7 @@ assert.ok(html.includes('function switchTeacherAuthGate(mode)'), 'Missing switch
 assert.ok(html.includes('id="btnSubmitTeacherAuth"'), 'Missing #btnSubmitTeacherAuth');
 assert.ok(html.includes('id="teacherAuthRegFields"'), 'Missing #teacherAuthRegFields');
 assert.ok(html.includes('id="authRegFullName"'), 'Missing #authRegFullName');
-assert.ok(html.includes('id="authRegEmail"'), 'Missing #authRegEmail');
+assert.ok(html.includes('id="authUsernameInput"'), 'Missing #authUsernameInput');
 assert.ok(html.includes('id="authRegDept"'), 'Missing #authRegDept');
 assert.ok(html.includes('id="authRegPhone"'), 'Missing #authRegPhone');
 assert.ok(html.includes('switchTeacherAuthGate(\'register\')'), 'Missing switchTeacherAuthGate(\'register\') call');

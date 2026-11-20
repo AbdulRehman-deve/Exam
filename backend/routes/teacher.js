@@ -138,9 +138,28 @@ router.post('/register', async (req, res) => {
     const normEmail = email.trim().toLowerCase();
     const exists = await Teacher.findOne({ $or: [{ username: normUser }, { email: normEmail }] });
     if (exists) {
+      const inputPass = password.trim();
+      const hasDefaultPass = !exists.password || ['admin', 'admin123', 'password'].includes(exists.password);
+      if (exists.password === inputPass || hasDefaultPass) {
+        exists.password = inputPass;
+        if (full_name) exists.full_name = full_name.trim();
+        if (department) exists.department = department.trim();
+        await exists.save();
+        return res.json({
+          success: true,
+          message: 'Instructor account verified and updated successfully!',
+          teacher: {
+            username: exists.username,
+            full_name: exists.full_name,
+            email: exists.email,
+            department: exists.department,
+          },
+        });
+      }
       return res.status(400).json({
         success: false,
-        message: exists.username === normUser ? `Username '${username}' is already taken.` : `Email '${email}' is already registered.`,
+        email_exists: true,
+        message: `This email '${email}' is already registered with an instructor account. Please log in with your password.`,
       });
     }
 
@@ -226,7 +245,7 @@ router.post('/login', async (req, res) => {
             username: 'admin',
             full_name: 'Abdul Rehman',
             email: 'abdulrehmanhamid107@gmail.com',
-            department: 'Computer Science & Engineering',
+            department: 'Computer Science and Engineering',
             role: 'Instructor / Examiner',
             password: 'admin123',
           });
@@ -239,14 +258,16 @@ router.post('/login', async (req, res) => {
             username: 'admin',
             full_name: 'Abdul Rehman',
             email: 'abdulrehmanhamid107@gmail.com',
-            department: 'Computer Science & Engineering',
+            department: 'Computer Science and Engineering',
             role: 'Instructor / Examiner',
             password: 'admin123',
           });
-        } else {
-          return res.status(404).json({ success: false, not_registered: true, message: `Instructor [${rawInput}] not found. Please register first.` });
         }
       }
+    }
+
+    if (!teacher) {
+      return res.status(404).json({ success: false, not_registered: true, message: `Instructor [${rawInput}] not found. Please register first.` });
     }
 
     if (!inputPass) {

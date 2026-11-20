@@ -123,8 +123,10 @@ async function run() {
 
     // Verify file exists if relative URL was generated
     if (returnedPhoto && returnedPhoto.startsWith('/uploads/')) {
-      const diskPath = path.join(__dirname, returnedPhoto.replace(/^\//, ''));
-      assert(fs.existsSync(diskPath), 'Image file exists on disk at ' + diskPath);
+      const cand1 = path.join(__dirname, '..', 'backend', returnedPhoto.replace(/^\//, ''));
+      const cand2 = path.join(__dirname, '..', returnedPhoto.replace(/^\//, ''));
+      const existsOnDisk = fs.existsSync(cand1) || fs.existsSync(cand2);
+      assert(existsOnDisk, 'Image file exists on disk at ' + (fs.existsSync(cand1) ? cand1 : cand2));
     }
 
     // Restore original profile details
