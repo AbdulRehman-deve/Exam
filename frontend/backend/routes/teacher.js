@@ -389,15 +389,21 @@ router.post('/profile/update', async (req, res) => {
     // Handle structured backend profile picture storage
     if (profile_picture !== undefined) {
       if (typeof profile_picture === 'string' && profile_picture.startsWith('data:image/')) {
-        const saved = await storageService.saveProfilePicture({
-          userType: 'teacher',
-          userId: username,
-          dataOrBuffer: profile_picture
-        });
-        teacher.profile_picture = saved.relativeUrl;
-        teacher.avatar_url = saved.relativeUrl;
+        try {
+          const saved = await storageService.saveProfilePicture({
+            userType: 'teacher',
+            userId: username,
+            dataOrBuffer: profile_picture
+          });
+          teacher.avatar_url = saved?.relativeUrl || profile_picture;
+        } catch (e) {
+          teacher.avatar_url = profile_picture;
+        }
+        teacher.profile_picture = profile_picture;
       } else if (profile_picture === '') {
-        await storageService.removeProfilePicture({ userType: 'teacher', userId: username });
+        try {
+          await storageService.removeProfilePicture({ userType: 'teacher', userId: username });
+        } catch (e) {}
         teacher.profile_picture = '';
         teacher.avatar_url = '';
       } else if (typeof profile_picture === 'string' && profile_picture.startsWith('/uploads/')) {

@@ -1154,7 +1154,8 @@ async function requestListener(req, res) {
   // 3b. Teacher Registration Flow
   if (req.method === 'POST' && (pathname === '/api/teacher/register' || pathname === '/api/auth/teacher-register')) {
     try {
-      const { full_name, email, department, username, password, phone } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const { full_name, email, department, username, password, phone } = body;
       const db = readDB();
 
       const rawEmail = (email || username || '').trim();
@@ -1219,6 +1220,10 @@ async function requestListener(req, res) {
               full_name: duplicate.full_name,
               email: duplicate.email || normEmail,
               department: duplicate.department || effectiveDept,
+              designation: duplicate.designation || "",
+              phone: duplicate.phone || "",
+              profile_picture: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
+              avatar: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
               role: duplicate.role || "Instructor / Examiner"
             }
           });
@@ -1239,6 +1244,9 @@ async function requestListener(req, res) {
         email: normEmail,
         department: effectiveDept,
         phone: (phone || '').trim(),
+        designation: (body.designation || '').trim(),
+        profile_picture: (body.profile_picture || body.avatar || ''),
+        avatar: (body.profile_picture || body.avatar || ''),
         role: "Instructor / Examiner",
         password: password.trim(),
         created_at: new Date().toISOString()
@@ -1259,6 +1267,10 @@ async function requestListener(req, res) {
           full_name: newTeacher.full_name,
           email: newTeacher.email,
           department: newTeacher.department,
+          designation: newTeacher.designation || "",
+          phone: newTeacher.phone || "",
+          profile_picture: newTeacher.profile_picture || "",
+          avatar: newTeacher.avatar || "",
           role: newTeacher.role
         }
       });
@@ -1382,6 +1394,10 @@ async function requestListener(req, res) {
           full_name: teacher.full_name,
           email: teacher.email,
           department: teacher.department,
+          designation: teacher.designation || "",
+          phone: teacher.phone || "",
+          profile_picture: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          avatar: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
           role: teacher.role || "Instructor / Examiner"
         }
       });
@@ -1477,34 +1493,38 @@ async function requestListener(req, res) {
 
       // Handle profile picture update / upload / removal
       if (profilePic !== undefined) {
+        teacher.profile_picture = profilePic;
+        teacher.avatar = profilePic;
+        teacher.avatar_url = profilePic;
         if (typeof profilePic === 'string' && profilePic.startsWith('data:image/')) {
           try {
             let storageService = null;
             try {
-              storageService = require('./backend/services/storageService');
+              storageService = require('./services/storageService');
             } catch (e1) {
               try {
-                storageService = require('./services/storageService');
-              } catch (e2) {
-                storageService = require('./server/services/storageService');
-              }
+                storageService = require('./backend/services/storageService');
+              } catch (e2) {}
             }
-            const saveProfilePicture = storageService ? storageService.saveProfilePicture : null;
-            const saved = await saveProfilePicture({
-              userType: 'teacher',
-              userId: teacher.username || teacher.id || 'teacher',
-              dataOrBuffer: profilePic
-            });
-            teacher.profile_picture = saved.relativeUrl;
-            teacher.avatar = saved.relativeUrl;
-          } catch (imgErr) {
-            console.warn('⚠️ [Teacher Profile Picture Save Warning]:', imgErr.message);
-            teacher.profile_picture = profilePic;
-            teacher.avatar = profilePic;
-          }
-        } else {
-          teacher.profile_picture = profilePic;
-          teacher.avatar = profilePic;
+            if (storageService && typeof storageService.saveProfilePicture === 'function') {
+              storageService.saveProfilePicture({
+                userType: 'teacher',
+                userId: teacher.username || teacher.id || 'teacher',
+                dataOrBuffer: profilePic
+              }).catch(() => {});
+            }
+          } catch (imgErr) {}
+        }
+        // Also sync across any duplicate records for this teacher
+        if (db.teachers) {
+          db.teachers.forEach(t => {
+            if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
+                (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
+              t.profile_picture = profilePic;
+              t.avatar = profilePic;
+              t.avatar_url = profilePic;
+            }
+          });
         }
       }
 
@@ -1785,6 +1805,10 @@ async function requestListener(req, res) {
           full_name: updatedTeacher.full_name,
           email: updatedTeacher.email,
           department: updatedTeacher.department,
+          designation: updatedTeacher.designation || "",
+          phone: updatedTeacher.phone || "",
+          profile_picture: updatedTeacher.profile_picture || updatedTeacher.avatar || updatedTeacher.avatar_url || "",
+          avatar: updatedTeacher.profile_picture || updatedTeacher.avatar || updatedTeacher.avatar_url || "",
           role: updatedTeacher.role || "Instructor / Examiner"
         } : null,
         student: updatedStudent ? {

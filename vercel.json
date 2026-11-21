@@ -39,6 +39,10 @@
       "destination": "/frontend/index.html"
     },
     {
+      "source": "/uploads/(.*)",
+      "destination": "/api?__upload_path=$1"
+    },
+    {
       "source": "/((?!api|uploads).*)",
       "destination": "/frontend/$1"
     }
