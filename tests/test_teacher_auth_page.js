@@ -45,6 +45,10 @@ assert.ok(html.includes('id="authRegDept"'), 'Missing #authRegDept');
 assert.ok(html.includes('id="authRegPhone"'), 'Missing #authRegPhone');
 assert.ok(html.includes('switchTeacherAuthGate(\'register\')'), 'Missing switchTeacherAuthGate(\'register\') call');
 assert.ok(html.includes('switchTeacherAuthGate(\'login\')'), 'Missing switchTeacherAuthGate(\'login\') call');
+assert.ok(html.includes("if (submitBtn) submitBtn.innerHTML = 'Sign up';"), 'Register mode must set submit button to Sign up');
+assert.ok(html.includes("if (prompt) prompt.innerHTML = '<span>Already have an account?</span>"), 'Register mode must prompt Already have an account?');
+assert.ok(html.includes("if (submitBtn) submitBtn.innerHTML = 'Login';"), 'Login mode must set submit button to Login');
+assert.ok(html.includes("if (prompt) prompt.innerHTML = '<span>Don\\'t have an account?</span>"), 'Login mode must prompt Don\'t have an account?');
 console.log('✅ TEST 3 PASSED: Both Login and Sign Up views verified!');
 
 // TEST 4: Password Eye Visibility Toggle

@@ -2877,13 +2877,14 @@ int main() {
         if (tabRegister) tabRegister.classList.remove('active');
         if (regFields) regFields.style.display = 'none';
         if (fullNameInput) fullNameInput.required = false;
-        if (emailInput) emailInput.required = false;
+        if (emailInput) {
+          emailInput.required = false;
+          emailInput.placeholder = 'Enter your email address';
+        }
         if (deptInput) deptInput.required = false;
         if (title) title.innerText = 'Login';
         if (desc) desc.innerText = 'Enter your account details';
         if (labelUser) labelUser.innerText = 'Email';
-        if (inputUser) inputUser.placeholder = 'Enter your email address';
-        if (inputUser) inputUser.placeholder = 'Enter your email address';
         if (submitBtn) submitBtn.innerHTML = 'Login';
         if (heroSub) heroSub.innerText = 'Login to access your dashboard';
         if (prompt) prompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'register\')">Sign up</button>';
@@ -2892,13 +2893,14 @@ int main() {
         if (tabRegister) tabRegister.classList.add('active');
         if (regFields) regFields.style.display = 'block';
         if (fullNameInput) fullNameInput.required = true;
-        if (emailInput) emailInput.required = false;
+        if (emailInput) {
+          emailInput.required = false;
+          emailInput.placeholder = 'Enter your personal email';
+        }
         if (deptInput) deptInput.required = true;
         if (title) title.innerText = 'Sign up';
         if (desc) desc.innerText = 'Enter your faculty details';
         if (labelUser) labelUser.innerText = 'Email *';
-        if (inputUser) inputUser.placeholder = 'Enter your email address';
-        if (inputUser) inputUser.placeholder = 'Enter your email address';
         if (submitBtn) submitBtn.innerHTML = 'Sign up';
         if (heroSub) heroSub.innerText = 'Sign up to create your faculty account';
         if (prompt) prompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'login\')">Login</button>';
