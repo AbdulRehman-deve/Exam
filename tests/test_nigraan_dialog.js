@@ -61,6 +61,14 @@ portals.forEach(portalFile => {
 });
 console.log('✅ TEST 5 PASSED: Strict 100% English verified with zero Urdu characters in all modified files!');
 
+// 6. Test button click handling & DOM active class toggling
+assert(cssContent.includes('.nigraan-dialog-backdrop.active'), 'CSS must define .nigraan-dialog-backdrop.active');
+assert(jsContent.includes("backdrop.classList.add('active')"), 'JS must add active class to show dialog');
+assert(jsContent.includes("backdrop.classList.remove('active')"), 'JS must remove active class to hide dialog');
+assert(jsContent.includes('btnOk.onclick = onOkClick'), 'JS must assign onclick handler to OK button');
+assert(jsContent.includes('btnCancel.onclick = onCancelClick'), 'JS must assign onclick handler to Cancel button');
+console.log('✅ TEST 6 PASSED: Active class visibility and explicit onclick button binding verified!');
+
 console.log('\n================================================================');
 console.log('🎉 ALL NIGRAAN DIALOG VERIFICATION TESTS PASSED (100% SUCCESS)');
 console.log('================================================================');

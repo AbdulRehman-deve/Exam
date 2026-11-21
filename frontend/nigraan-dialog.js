@@ -11,14 +11,16 @@
   var keydownHandler = null;
 
   function ensureDialogDOM() {
-    if (document.getElementById('nigraanDialogBackdrop')) {
-      return document.getElementById('nigraanDialogBackdrop');
+    var existing = document.getElementById('nigraanDialogBackdrop');
+    if (existing) {
+      return existing;
     }
 
     var backdrop = document.createElement('div');
     backdrop.id = 'nigraanDialogBackdrop';
     backdrop.className = 'nigraan-dialog-backdrop';
-    backdrop.style.display = 'none';
+    backdrop.setAttribute('data-active', 'false');
+    backdrop.style.setProperty('display', 'none', 'important');
 
     backdrop.innerHTML = [
       '<div class="nigraan-dialog-card" role="dialog" aria-modal="true" aria-labelledby="nigraanDialogTitle">',
@@ -95,12 +97,16 @@
     isDialogActive = true;
 
     var backdrop = ensureDialogDOM();
-    if (!backdrop) {
-      // DOM not yet ready, retry shortly
-      dialogQueue.unshift(item);
-      isDialogActive = false;
-      setTimeout(processQueue, 50);
-      return;
+    if (!backdrop || !document.body || !document.body.contains(backdrop)) {
+      if (document.body && backdrop && !document.body.contains(backdrop)) {
+        document.body.appendChild(backdrop);
+      }
+      if (!backdrop) {
+        dialogQueue.unshift(item);
+        isDialogActive = false;
+        setTimeout(processQueue, 50);
+        return;
+      }
     }
 
     var titleEl = document.getElementById('nigraanDialogTitle');
@@ -114,36 +120,58 @@
     if (bodyEl) bodyEl.textContent = item.message;
     if (btnOk) {
       btnOk.textContent = item.okText;
-      btnOk.style.display = '';
+      btnOk.style.setProperty('display', '', '');
     }
 
     if (btnCancel) {
       if (item.type === 'confirm') {
         btnCancel.textContent = item.cancelText;
-        btnCancel.style.display = '';
+        btnCancel.style.setProperty('display', '', '');
       } else {
-        btnCancel.style.display = 'none';
+        btnCancel.style.setProperty('display', 'none', 'important');
       }
     }
 
-    backdrop.style.display = 'flex';
+    backdrop.setAttribute('data-active', 'true');
+    backdrop.classList.add('active');
+    backdrop.style.setProperty('display', 'flex', 'important');
+
+    var isResolved = false;
 
     function closeWith(val) {
-      if (!isDialogActive) return;
-      cleanup();
-      backdrop.style.display = 'none';
+      if (isResolved) return;
+      isResolved = true;
       isDialogActive = false;
-      if (item.resolve) {
-        item.resolve(val);
+
+      cleanup();
+
+      backdrop.setAttribute('data-active', 'false');
+      backdrop.classList.remove('active');
+      backdrop.style.setProperty('display', 'none', 'important');
+
+      if (typeof item.resolve === 'function') {
+        try {
+          item.resolve(val);
+        } catch (err) {
+          console.error('Error resolving dialog promise:', err);
+        }
       }
       setTimeout(processQueue, 30);
     }
 
-    function onOkClick() {
+    function onOkClick(e) {
+      if (e) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      }
       closeWith(true);
     }
 
-    function onCancelClick() {
+    function onCancelClick(e) {
+      if (e) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      }
       closeWith(false);
     }
 
@@ -158,7 +186,6 @@
         e.preventDefault();
         closeWith(item.type === 'confirm' ? false : true);
       } else if (e.key === 'Enter') {
-        // If focus is specifically on cancel, don't trigger ok
         if (document.activeElement === btnCancel) {
           e.preventDefault();
           closeWith(false);
@@ -170,14 +197,30 @@
     }
 
     function cleanup() {
-      if (btnOk) btnOk.removeEventListener('click', onOkClick);
-      if (btnCancel) btnCancel.removeEventListener('click', onCancelClick);
+      if (btnOk) {
+        btnOk.onclick = null;
+        btnOk.removeEventListener('click', onOkClick, true);
+        btnOk.removeEventListener('pointerup', onOkClick, true);
+      }
+      if (btnCancel) {
+        btnCancel.onclick = null;
+        btnCancel.removeEventListener('click', onCancelClick, true);
+        btnCancel.removeEventListener('pointerup', onCancelClick, true);
+      }
       if (backdrop) backdrop.removeEventListener('click', onBackdropClick);
       document.removeEventListener('keydown', onKeydown);
     }
 
-    if (btnOk) btnOk.addEventListener('click', onOkClick);
-    if (btnCancel) btnCancel.addEventListener('click', onCancelClick);
+    if (btnOk) {
+      btnOk.onclick = onOkClick;
+      btnOk.addEventListener('click', onOkClick, true);
+      btnOk.addEventListener('pointerup', onOkClick, true);
+    }
+    if (btnCancel) {
+      btnCancel.onclick = onCancelClick;
+      btnCancel.addEventListener('click', onCancelClick, true);
+      btnCancel.addEventListener('pointerup', onCancelClick, true);
+    }
     backdrop.addEventListener('click', onBackdropClick);
     document.addEventListener('keydown', onKeydown);
 

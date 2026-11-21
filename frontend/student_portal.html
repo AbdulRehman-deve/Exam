@@ -5978,14 +5978,23 @@ int main() {
 
     // Sign out of current student workstation session
     async function logoutStudent() {
-      if (await nigraanConfirm('Are you sure you want to end your candidate session on this workstation?')) {
-        try {
-          localStorage.removeItem('nigraan_student_session');
-        } catch(e){}
-        studentSession = null;
-        currentQuiz = null;
-        showScreen('screenLogin');
-        cancelOtpStep();
+      try {
+        const confirmed = await nigraanConfirm('Are you sure you want to end your candidate session on this workstation?');
+        if (confirmed) {
+          try {
+            localStorage.removeItem('nigraan_student_session');
+            sessionStorage.removeItem('nigraan_student_session');
+          } catch(e){}
+          studentSession = null;
+          currentQuiz = null;
+          showScreen('screenLogin');
+          cancelOtpStep();
+          if (typeof showFloatingExamToast === 'function') {
+            showFloatingExamToast('Session concluded successfully.', 'info');
+          }
+        }
+      } catch (err) {
+        console.error('Logout error:', err);
       }
     }
 
