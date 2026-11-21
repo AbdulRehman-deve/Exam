@@ -8804,7 +8804,15 @@ int main() {
         const dataSubs = await resSubs.json();
 
         if (dataStudents.success) {
-          currentClassStudents = dataStudents.students || [];
+          let loaded = dataStudents.students || [];
+          try {
+            const excluded = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+            if (Array.isArray(excluded) && excluded.length > 0) {
+              const exSet = new Set(excluded.map(x => String(x).toUpperCase()));
+              loaded = loaded.filter(s => !exSet.has((s.student_id || '').toUpperCase()));
+            }
+          } catch (e) {}
+          currentClassStudents = loaded;
           const subBadge = document.getElementById('classSubTabStudentsCount');
           if (subBadge) subBadge.innerText = currentClassStudents.length;
         }
@@ -9396,6 +9404,14 @@ int main() {
 
         const data = await res.json();
         if (data.success) {
+          try {
+            const stored = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+            if (Array.isArray(stored)) {
+              const upperId = studentId.toUpperCase();
+              const filtered = stored.filter(x => String(x).toUpperCase() !== upperId);
+              localStorage.setItem('nigraan_excluded_students', JSON.stringify(filtered));
+            }
+          } catch (e) {}
           closeModal('enrollStudentModal');
           showToast(`Student [${studentId}] enrolled in ${section} (${session})!`);
           document.getElementById('enrollStudentId').value = '';
@@ -9680,7 +9696,7 @@ int main() {
       executeRemoveStudents(Array.from(removeModalSelectedIds));
     }
 
-    async function executeRemoveStudents(studentIds) {
+    async function executeRemoveStudents(studentIds, alreadyConfirmed = false) {
       if (!studentIds || studentIds.length === 0) return;
       const count = studentIds.length;
       const secName = currentLabClass?.name || 'this class section';
@@ -9688,7 +9704,7 @@ int main() {
         ? `Are you sure you want to remove student [${studentIds[0]}] from section ${secName}?`
         : `Are you sure you want to remove ${count} selected student(s) from section ${secName}?`;
 
-      if (!await nigraanConfirm(confirmMsg)) return;
+      if (!alreadyConfirmed && !await nigraanConfirm(confirmMsg)) return;
 
       const btnSubmit = document.getElementById('btnSubmitRemoveStudentsModal');
       const origBtnText = btnSubmit ? btnSubmit.innerHTML : '';
@@ -9696,6 +9712,22 @@ int main() {
         btnSubmit.disabled = true;
         btnSubmit.innerText = 'Removing...';
       }
+
+      // Optimistically remove from local array immediately so student vanishes instantly
+      const upperIds = studentIds.map(id => (id || '').toUpperCase());
+      currentClassStudents = (currentClassStudents || []).filter(s => !upperIds.includes((s.student_id || '').toUpperCase()));
+      renderClassStudents();
+      const countBadge = document.getElementById('enrolledStudentsCountBadge');
+      if (countBadge) countBadge.innerText = `${currentClassStudents.length} Students Enrolled`;
+
+      // Persist in localStorage so Vercel cold starts or reloads NEVER resurrect removed candidates
+      try {
+        const stored = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+        upperIds.forEach(id => {
+          if (!stored.includes(id)) stored.push(id);
+        });
+        localStorage.setItem('nigraan_excluded_students', JSON.stringify(stored));
+      } catch (e) {}
 
       try {
         const res = await fetch('/api/lab-classes/students/remove', {
@@ -9719,9 +9751,11 @@ int main() {
           renderLabsSection();
         } else {
           alert(data.message || 'Error removing student(s)');
+          await loadClassStudents();
         }
       } catch (err) {
         alert('Network error removing students: ' + err.message);
+        await loadClassStudents();
       } finally {
         if (btnSubmit) {
           btnSubmit.disabled = false;
@@ -9736,7 +9770,7 @@ int main() {
       if (!await nigraanConfirm(`Are you sure you want to remove ${display} from section ${secName}?`)) {
         return;
       }
-      executeRemoveStudents([studentId]);
+      await executeRemoveStudents([studentId], true);
     }
 
     function openStudentLabDossier(studentId) {

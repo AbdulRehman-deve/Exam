@@ -4319,13 +4319,20 @@ async function requestListener(req, res) {
       const classKey = (classId || className || '').toUpperCase();
 
       const isExcluded = (studentId) => {
+        if (!studentId) return true;
         const sKey = (studentId || '').toUpperCase();
-        return classExclusions.some(ex =>
-          (ex.student_id || '').toUpperCase() === sKey &&
-          ((classId && ex.class_id === classId) ||
-           (className && ((ex.class_name && ex.class_name.toLowerCase() === className.toLowerCase()) ||
-                          (ex.section && ex.section.toLowerCase() === className.toLowerCase()))))
-        );
+        if (db.deleted_students && db.deleted_students.includes(sKey)) return true;
+        return classExclusions.some(ex => {
+          if ((ex.student_id || '').toUpperCase() !== sKey) return false;
+          if (!className && !classId) return true;
+          const matchId = classId && ex.class_id && ex.class_id.toUpperCase() === classId.toUpperCase();
+          const matchName = className && (
+            (ex.class_name && ex.class_name.toLowerCase() === className.toLowerCase()) ||
+            (ex.section && ex.section.toLowerCase() === className.toLowerCase()) ||
+            (ex.class_id && ex.class_id.toLowerCase().includes(className.toLowerCase()))
+          );
+          return matchId || matchName;
+        });
       };
 
       // Map to collect and deduplicate students for this class/section
@@ -4410,7 +4417,12 @@ async function requestListener(req, res) {
       });
 
       // 4. If class has not been initialized yet and has 0 students, seed first 10 students into student_enrollments
-      if (studentMap.size === 0 && className && !initializedClasses.includes(classKey)) {
+      const classWasEverInitialized = db.class_roster_initialized && (
+        db.class_roster_initialized.includes(classKey) ||
+        (className && db.class_roster_initialized.includes(className.toUpperCase())) ||
+        (classId && db.class_roster_initialized.includes(classId.toUpperCase()))
+      );
+      if (studentMap.size === 0 && className && !classWasEverInitialized) {
         const available = allStudents.filter(s => !isExcluded(s.student_id)).slice(0, 10);
         if (available.length > 0) {
           if (!db.student_enrollments) db.student_enrollments = [];
@@ -4622,30 +4634,34 @@ async function requestListener(req, res) {
       if (!db.student_enrollments) db.student_enrollments = [];
       if (!db.class_exclusions) db.class_exclusions = [];
       if (!db.class_roster_initialized) db.class_roster_initialized = [];
+      if (!db.deleted_students) db.deleted_students = [];
 
       // 1. Remove matching enrollments from db.student_enrollments
       db.student_enrollments = db.student_enrollments.filter(enr => {
         const enrSId = (enr.student_id || '').toUpperCase();
         if (!studentIds.includes(enrSId)) return true;
-        const matchesClass = !className && !classId ? true :
-          (classId && enr.class_id === classId) ||
-          (className && ((enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
-                         (enr.section && enr.section.toLowerCase() === className.toLowerCase())));
+        if (!className && !classId) return false;
+        const matchesClass =
+          (classId && enr.class_id && enr.class_id.toUpperCase() === classId.toUpperCase()) ||
+          (className && (
+            (enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
+            (enr.section && enr.section.toLowerCase() === className.toLowerCase()) ||
+            (enr.class_id && enr.class_id.toLowerCase().includes(className.toLowerCase()))
+          ));
         return !matchesClass;
       });
 
-      // 2. Clear student's section in db.students if it matched this section
-      if (db.students && (className || classId)) {
-        db.students.forEach(st => {
+      // 2. Permanently remove / unlink matching student records from db.students
+      if (db.students) {
+        db.students = db.students.filter(st => {
           const sId = (st.student_id || '').toUpperCase();
-          if (studentIds.includes(sId)) {
-            if (className && st.section && st.section.toLowerCase() === className.toLowerCase()) {
-              st.section = '';
-            }
-            if (classId && st.class_id === classId) {
-              delete st.class_id;
-            }
-          }
+          if (!studentIds.includes(sId)) return true;
+          if (!className && !classId) return false;
+          const matches =
+            (className && st.section && st.section.toLowerCase() === className.toLowerCase()) ||
+            (classId && st.class_id && st.class_id.toLowerCase() === classId.toLowerCase()) ||
+            (className && st.class_id && st.class_id.toLowerCase().includes(className.toLowerCase()));
+          return !matches;
         });
       }
 
@@ -4658,27 +4674,35 @@ async function requestListener(req, res) {
         });
       }
 
-      // 4. Record in class_exclusions so fallback never resurrects them for this section
+      // 4. Record in class_exclusions and deleted_students
       studentIds.forEach(id => {
+        if (!db.deleted_students.includes(id)) {
+          db.deleted_students.push(id);
+        }
         const alreadyExcluded = db.class_exclusions.some(ex =>
           (ex.student_id || '').toUpperCase() === id &&
-          ((classId && ex.class_id === classId) ||
-           (className && (ex.class_name || '').toLowerCase() === className.toLowerCase()))
+          ((classId && ex.class_id && ex.class_id.toUpperCase() === classId.toUpperCase()) ||
+           (className && ((ex.class_name && ex.class_name.toLowerCase() === className.toLowerCase()) ||
+                          (ex.section && ex.section.toLowerCase() === className.toLowerCase()))))
         );
         if (!alreadyExcluded) {
           db.class_exclusions.push({
             student_id: id,
             class_id: classId,
             class_name: className,
+            section: className,
             removed_at: new Date().toISOString()
           });
         }
       });
 
       // 5. Mark class as initialized
-      if (classKey && !db.class_roster_initialized.includes(classKey)) {
-        db.class_roster_initialized.push(classKey);
-      }
+      const keysToInit = [classKey, className ? className.toUpperCase() : '', classId ? classId.toUpperCase() : ''].filter(Boolean);
+      keysToInit.forEach(k => {
+        if (!db.class_roster_initialized.includes(k)) {
+          db.class_roster_initialized.push(k);
+        }
+      });
 
       writeDB(db);
 
