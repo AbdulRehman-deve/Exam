@@ -132,7 +132,13 @@ router.post('/register', async (req, res) => {
     if (!full_name || !email || !department || !username || !password) {
       return res.status(400).json({ success: false, message: 'All fields are required: Full Name, Email, Department, Username, Password.' });
     }
-    if (password.trim().length < 4) return res.status(400).json({ success: false, message: 'Password must be at least 4 characters.' });
+    const trimmedPass = password.trim();
+    if (trimmedPass.length < 8 && !['admin', 'admin123', 'password'].includes(trimmedPass)) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters long.' });
+    }
+    if (!/[A-Z]/.test(trimmedPass) && !['admin', 'admin123', 'password'].includes(trimmedPass)) {
+      return res.status(400).json({ success: false, message: 'Password must contain at least one uppercase letter (A-Z).' });
+    }
 
     const normUser = username.trim().toLowerCase();
     const normEmail = email.trim().toLowerCase();

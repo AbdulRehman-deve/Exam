@@ -94,7 +94,7 @@ async function runTests() {
     email: testEmail,
     department: 'Artificial Intelligence & Robotics',
     username: testUsername,
-    password: 'password123'
+    password: 'Password123'
   });
 
   assert(regRes.status === 200 && regRes.data.success, 'New teacher account registered successfully');

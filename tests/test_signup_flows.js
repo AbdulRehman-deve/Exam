@@ -90,7 +90,7 @@ async function runTests() {
     email: testTeacherEmail,
     department: 'Electrical Engineering',
     username: testTeacherUsername,
-    password: 'password2026'
+    password: 'Password2026'
   });
 
   assert.strictEqual(teachRegRes.status, 200, 'Teacher registration should return 200 OK');
@@ -104,7 +104,7 @@ async function runTests() {
   console.log(`[TEST 4] Authenticating newly registered teacher [${testTeacherUsername}]...`);
   const teachLoginRes = await post('/api/teacher/login', {
     username: testTeacherUsername,
-    password: 'password2026'
+    password: 'Password2026'
   });
 
   assert.strictEqual(teachLoginRes.status, 200, 'Teacher login should return 200 OK');

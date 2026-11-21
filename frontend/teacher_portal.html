@@ -406,7 +406,7 @@
 
               <!-- Password Field (with Eye Icon toggle from template) -->
               <div class="split-input-group" style="margin-top: 1rem;">
-                <label for="authPasswordInput">Password</label>
+                <label id="labelAuthPass" for="authPasswordInput">Password</label>
                 <div class="split-input-wrapper">
                   <input type="password" id="authPasswordInput" class="split-input-control" required
                     placeholder="Enter your password" autocomplete="current-password" style="padding-right: 36px;" />
@@ -2555,9 +2555,9 @@ int main() {
         </div>
 
         <div class="form-group" style="margin-bottom: 0.8rem;">
-          <label for="teacherForgotNewPass" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">New Password (min. 4 characters) *</label>
+          <label for="teacherForgotNewPass" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">New Password (min. 8 characters, 1 uppercase) *</label>
           <div class="split-input-wrapper">
-            <input type="password" id="teacherForgotNewPass" class="form-control" placeholder="Enter new strong password"
+            <input type="password" id="teacherForgotNewPass" class="form-control" placeholder="Enter new password (e.g. Pakistan2026)"
               autocomplete="new-password" style="padding: 0.55rem 2.2rem 0.55rem 0.85rem; font-size: 0.88rem; border-radius: 10px;" required />
             <button type="button" class="pass-toggle-btn" onclick="togglePasswordInputVisibility('teacherForgotNewPass', this)"
               title="Toggle password visibility" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%);">
@@ -2871,6 +2871,8 @@ int main() {
       const fullNameInput = document.getElementById('authRegFullName');
       const emailInput = document.getElementById('authUsernameInput');
       const deptInput = document.getElementById('authRegDept');
+      const labelPass = document.getElementById('labelAuthPass');
+      const passInput = document.getElementById('authPasswordInput');
 
       if (mode === 'login') {
         if (tabLogin) tabLogin.classList.add('active');
@@ -2885,6 +2887,8 @@ int main() {
         if (title) title.innerText = 'Login';
         if (desc) desc.innerText = 'Enter your account details';
         if (labelUser) labelUser.innerText = 'Email';
+        if (labelPass) labelPass.innerText = 'Password';
+        if (passInput) passInput.placeholder = 'Enter your password';
         if (submitBtn) submitBtn.innerHTML = 'Login';
         if (heroSub) heroSub.innerText = 'Login to access your dashboard';
         if (prompt) prompt.innerHTML = '<span>Don\'t have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'register\')">Sign up</button>';
@@ -2901,6 +2905,8 @@ int main() {
         if (title) title.innerText = 'Sign up';
         if (desc) desc.innerText = 'Enter your faculty details';
         if (labelUser) labelUser.innerText = 'Email *';
+        if (labelPass) labelPass.innerText = 'Password (min. 8 characters, 1 uppercase) *';
+        if (passInput) passInput.placeholder = 'Create secure password (e.g. Pakistan2026)';
         if (submitBtn) submitBtn.innerHTML = 'Sign up';
         if (heroSub) heroSub.innerText = 'Sign up to create your faculty account';
         if (prompt) prompt.innerHTML = '<span>Already have an account?</span> <button type="button" class="split-pill-toggle-btn" onclick="switchTeacherAuthGate(\'login\')">Login</button>';
@@ -3100,11 +3106,21 @@ int main() {
         return;
       }
 
-      if (!new_password || new_password.length < 4) {
+      if (!new_password || new_password.length < 8) {
         if (alertBox) {
           alertBox.style.display = 'block';
           alertBox.className = 'auth-alert error';
-          alertBox.innerText = '⚠️ New password must be at least 4 characters long.';
+          alertBox.innerText = '⚠️ New password must be at least 8 characters long.';
+        }
+        if (newPassInput) newPassInput.focus();
+        return;
+      }
+
+      if (!/[A-Z]/.test(new_password)) {
+        if (alertBox) {
+          alertBox.style.display = 'block';
+          alertBox.className = 'auth-alert error';
+          alertBox.innerText = '⚠️ New password must contain at least one uppercase letter (A-Z).';
         }
         if (newPassInput) newPassInput.focus();
         return;
@@ -3349,6 +3365,30 @@ int main() {
           if (!full_name && fullNameInput) fullNameInput.focus();
           else if (!userVal && usernameInput) usernameInput.focus();
           else if (!password) document.getElementById('authPasswordInput')?.focus();
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Sign up';
+          return;
+        }
+
+        if (password.length < 8) {
+          if (alertBox) {
+            alertBox.style.display = 'block';
+            alertBox.className = 'auth-alert error';
+            alertBox.innerText = '⚠️ Password must be at least 8 characters long.';
+          }
+          document.getElementById('authPasswordInput')?.focus();
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Sign up';
+          return;
+        }
+
+        if (!/[A-Z]/.test(password)) {
+          if (alertBox) {
+            alertBox.style.display = 'block';
+            alertBox.className = 'auth-alert error';
+            alertBox.innerText = '⚠️ Password must contain at least one uppercase letter (A-Z).';
+          }
+          document.getElementById('authPasswordInput')?.focus();
           submitBtn.disabled = false;
           submitBtn.innerHTML = 'Sign up';
           return;
