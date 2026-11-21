@@ -72,11 +72,15 @@
       background: var(--auth-card-bg) !important;
       border: 1px solid var(--auth-card-border) !important;
       box-shadow: var(--auth-card-shadow) !important;
+      max-width: 380px !important;
+      width: 100% !important;
+      border-radius: 20px !important;
       transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease !important;
     }
 
     .split-auth-form-panel {
       background: var(--auth-card-bg) !important;
+      padding: 2.25rem 2rem 2rem 2rem !important;
       transition: background 0.25s ease !important;
     }
 
@@ -2504,11 +2508,11 @@ int main() {
   <!-- MODAL: FORGOT PASSWORD & CREDENTIAL RECOVERY                              -->
   <!-- ========================================================================= -->
   <div id="modalTeacherForgotPassword" class="modal-overlay">
-    <div class="modal-content" style="max-width: 390px; width: 92%; padding: 1.35rem 1.45rem; border-radius: 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);">
-      <div class="modal-header" style="margin-bottom: 0.85rem; padding-bottom: 0.65rem;">
+    <div class="modal-content" style="max-width: 325px; width: 88%; padding: 1.15rem 1.25rem; border-radius: 16px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);">
+      <div class="modal-header" style="margin-bottom: 0.75rem; padding-bottom: 0.55rem;">
         <div>
-          <h3 class="modal-title" style="font-size: 1.12rem; font-weight: 700; margin: 0;">🔑 Reset Faculty Password</h3>
-          <p style="font-size: 0.76rem; color: var(--text-muted); margin: 2px 0 0 0;">
+          <h3 class="modal-title" style="font-size: 1.05rem; font-weight: 700; margin: 0;">🔑 Reset Faculty Password</h3>
+          <p style="font-size: 0.74rem; color: var(--text-muted); margin: 2px 0 0 0;">
             Secure Credential Recovery via Official Email OTP
           </p>
         </div>
@@ -2516,26 +2520,26 @@ int main() {
       </div>
 
       <!-- Live Alert Box -->
-      <div id="teacherForgotAlert" class="auth-alert" style="margin: 0.4rem 0 0.85rem 0;"></div>
+      <div id="teacherForgotAlert" class="auth-alert" style="margin: 0.35rem 0 0.75rem 0; font-size: 0.78rem; padding: 0.5rem 0.75rem;"></div>
 
       <!-- STEP 1: Enter Email / Username -->
       <div id="teacherForgotStep1">
-        <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.95rem; line-height: 1.45;">
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.85rem; line-height: 1.4;">
           Enter your registered faculty email to receive a 6-digit recovery code.
         </p>
-        <div class="form-group" style="margin-bottom: 0.85rem;">
-          <label for="teacherForgotEmailInput" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">Academic Email *</label>
+        <div class="form-group" style="margin-bottom: 0.8rem;">
+          <label for="teacherForgotEmailInput" style="font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 0.3rem;">Academic Email *</label>
           <input type="text" id="teacherForgotEmailInput" class="form-control"
             placeholder="e.g. abdulrehman@university.edu.pk" autocomplete="username"
-            style="padding: 0.55rem 0.85rem; font-size: 0.88rem; border-radius: 10px;" required />
+            style="padding: 0.48rem 0.75rem; font-size: 0.84rem; border-radius: 9px; width: 100%; box-sizing: border-box;" required />
         </div>
-        <div style="display: flex; gap: 8px; margin-top: 1.15rem;">
+        <div style="display: flex; gap: 8px; margin-top: 1rem;">
           <button type="button" class="btn btn-outline" onclick="closeModal('modalTeacherForgotPassword')"
-            style="flex: 1; padding: 0.55rem 0.9rem; font-size: 0.85rem; border-radius: 10px;">
+            style="flex: 1; padding: 0.48rem 0.75rem; font-size: 0.82rem; border-radius: 9px;">
             Cancel
           </button>
           <button type="button" class="btn btn-primary" id="btnTeacherForgotSendOtp" onclick="handleTeacherForgotSendOtp()"
-            style="flex: 2; background: linear-gradient(135deg, #7c3aed, #6366f1); border: none; font-weight: 700; padding: 0.55rem 1rem; font-size: 0.85rem; border-radius: 10px;">
+            style="flex: 2; background: linear-gradient(135deg, #7c3aed, #6366f1); border: none; font-weight: 700; padding: 0.48rem 0.85rem; font-size: 0.82rem; border-radius: 9px;">
             📨 Send Recovery Code
           </button>
         </div>
@@ -2543,25 +2547,25 @@ int main() {
 
       <!-- STEP 2: Enter OTP & New Password -->
       <div id="teacherForgotStep2" style="display: none;">
-        <div style="background: rgba(99, 102, 241, 0.08); border-left: 3px solid var(--primary-light); padding: 8px 10px; border-radius: 8px; font-size: 0.78rem; margin-bottom: 0.95rem; line-height: 1.4;">
+        <div style="background: rgba(99, 102, 241, 0.08); border-left: 3px solid var(--primary-light); padding: 7px 9px; border-radius: 8px; font-size: 0.75rem; margin-bottom: 0.85rem; line-height: 1.35;">
           Please enter the 6-digit code received on <strong id="teacherForgotTargetEmailText">your email</strong>.
         </div>
 
-        <div class="form-group" style="margin-bottom: 0.8rem;">
-          <label for="teacherForgotOtpInput" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">6-Digit Recovery Code *</label>
+        <div class="form-group" style="margin-bottom: 0.75rem; text-align: center;">
+          <label for="teacherForgotOtpInput" style="font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 0.3rem; text-align: left;">6-Digit Recovery Code *</label>
           <input type="text" id="teacherForgotOtpInput" class="form-control"
             placeholder="• • • • • •" maxlength="6"
-            style="text-align: center; font-size: 1.15rem; letter-spacing: 5px; font-weight: 800; padding: 0.5rem; border-radius: 10px;" required />
+            style="width: 170px; margin: 0 auto; display: block; text-align: center; font-size: 1.15rem; letter-spacing: 6px; font-weight: 800; padding: 0.42rem 0.5rem; border-radius: 9px;" required />
         </div>
 
-        <div class="form-group" style="margin-bottom: 0.8rem;">
-          <label for="teacherForgotNewPass" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">New Password (min. 8 characters, 1 uppercase) *</label>
-          <div class="split-input-wrapper">
+        <div class="form-group" style="margin-bottom: 0.75rem;">
+          <label for="teacherForgotNewPass" style="font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 0.3rem;">New Password (min. 8 characters, 1 uppercase) *</label>
+          <div class="split-input-wrapper" style="position: relative;">
             <input type="password" id="teacherForgotNewPass" class="form-control" placeholder="Enter new password (e.g. Pakistan2026)"
-              autocomplete="new-password" style="padding: 0.55rem 2.2rem 0.55rem 0.85rem; font-size: 0.88rem; border-radius: 10px;" required />
+              autocomplete="new-password" style="padding: 0.48rem 2.2rem 0.48rem 0.75rem; font-size: 0.84rem; border-radius: 9px; width: 100%; box-sizing: border-box;" required />
             <button type="button" class="pass-toggle-btn" onclick="togglePasswordInputVisibility('teacherForgotNewPass', this)"
-              title="Toggle password visibility" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%);">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              title="Toggle password visibility" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; padding: 4px; display: flex; align-items: center;">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
                 <line x1="1" y1="1" x2="23" y2="23"></line>
               </svg>
@@ -2569,25 +2573,25 @@ int main() {
           </div>
         </div>
 
-        <div class="form-group" style="margin-bottom: 0.95rem;">
-          <label for="teacherForgotConfirmPass" style="font-size: 0.8rem; font-weight: 600; display: block; margin-bottom: 0.35rem;">Confirm New Password *</label>
+        <div class="form-group" style="margin-bottom: 0.85rem;">
+          <label for="teacherForgotConfirmPass" style="font-size: 0.78rem; font-weight: 600; display: block; margin-bottom: 0.3rem;">Confirm New Password *</label>
           <input type="password" id="teacherForgotConfirmPass" class="form-control" placeholder="Re-enter your new password"
-            style="padding: 0.55rem 0.85rem; font-size: 0.88rem; border-radius: 10px;" required />
+            style="padding: 0.48rem 0.75rem; font-size: 0.84rem; border-radius: 9px; width: 100%; box-sizing: border-box;" required />
         </div>
 
         <div style="display: flex; gap: 8px;">
           <button type="button" class="btn btn-outline" onclick="resetTeacherForgotModalStep()"
-            style="flex: 1; padding: 0.55rem 0.9rem; font-size: 0.85rem; border-radius: 10px;">
+            style="flex: 1; padding: 0.48rem 0.75rem; font-size: 0.82rem; border-radius: 9px;">
             ← Back
           </button>
           <button type="button" class="btn btn-primary" id="btnTeacherForgotSubmitPass" onclick="handleTeacherForgotSubmitPass()"
-            style="flex: 2; background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 700; padding: 0.55rem 1rem; font-size: 0.85rem; border-radius: 10px;">
+            style="flex: 2; background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 700; padding: 0.48rem 0.85rem; font-size: 0.82rem; border-radius: 9px;">
             🔒 Update Password
           </button>
         </div>
 
-        <div style="text-align: center; margin-top: 0.75rem;">
-          <button type="button" class="btn btn-sm btn-link" onclick="handleTeacherForgotSendOtp(true)" style="color: var(--primary-light); font-size: 0.78rem; text-decoration: none;">
+        <div style="text-align: center; margin-top: 0.65rem;">
+          <button type="button" class="btn btn-sm btn-link" onclick="handleTeacherForgotSendOtp(true)" style="color: var(--primary-light); font-size: 0.76rem; text-decoration: none;">
             Didn't receive code? Resend Code
           </button>
         </div>

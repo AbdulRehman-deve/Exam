@@ -331,7 +331,7 @@ router.post('/login', async (req, res) => {
 router.get('/profile', async (req, res) => {
   try {
     const qEmail = (req.query.email || '').trim().toLowerCase();
-    const qUser  = (req.query.username || req.query.teacher_id || req.query.id || '').trim().toLowerCase();
+    const qUser = (req.query.username || req.query.teacher_id || req.query.id || '').trim().toLowerCase();
 
     let teacher = null;
     if (qEmail) teacher = await Teacher.findOne({ email: qEmail });
@@ -371,10 +371,10 @@ router.get('/profile', async (req, res) => {
 // POST /api/teacher/profile/update
 router.post('/profile/update', async (req, res) => {
   try {
-    const username  = (req.body.username || '').trim().toLowerCase();
+    const username = (req.body.username || '').trim().toLowerCase();
     const full_name = (req.body.full_name || req.body.name || '').trim();
-    const email     = (req.body.email || '').trim();
-    const department= (req.body.department || '').trim();
+    const email = (req.body.email || '').trim();
+    const department = (req.body.department || '').trim();
     const profile_picture = req.body.profile_picture !== undefined ? req.body.profile_picture : req.body.avatar_url;
 
     if (!username || !full_name) return res.status(400).json({ success: false, message: 'Username and Full Name required.' });
@@ -403,7 +403,7 @@ router.post('/profile/update', async (req, res) => {
       } else if (profile_picture === '') {
         try {
           await storageService.removeProfilePicture({ userType: 'teacher', userId: username });
-        } catch (e) {}
+        } catch (e) { }
         teacher.profile_picture = '';
         teacher.avatar_url = '';
       } else if (typeof profile_picture === 'string' && profile_picture.startsWith('/uploads/')) {

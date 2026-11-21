@@ -298,7 +298,7 @@
 
     .split-auth-card {
       width: 100%;
-      max-width: 480px;
+      max-width: 380px;
       display: flex;
       flex-direction: column;
       background: #16171d;
@@ -312,7 +312,7 @@
     /* Dark Auth Form Panel */
     .split-auth-form-panel {
       background: #16171d;
-      padding: 3.25rem 2.75rem 2.5rem 2.75rem;
+      padding: 2.25rem 2rem 2rem 2rem;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -690,7 +690,7 @@
     @media (max-width: 900px) {
       .split-auth-card {
         grid-template-columns: 1fr;
-        max-width: 480px;
+        max-width: 380px;
         min-height: auto;
       }
 
@@ -699,7 +699,7 @@
       }
 
       .split-auth-form-panel {
-        padding: 2.5rem 1.75rem 2rem 1.75rem;
+        padding: 2rem 1.5rem 1.75rem 1.5rem;
       }
     }
 
@@ -4618,7 +4618,7 @@
 
   .split-auth-card {
     grid-template-columns: 1fr !important;
-    max-width: 480px !important;
+    max-width: 380px !important;
     width: 100% !important;
     border-radius: 18px !important;
     margin: 0 auto !important;
@@ -4629,7 +4629,7 @@
   }
 
   .split-auth-form-panel {
-    padding: 2rem 1.25rem 1.75rem 1.25rem !important;
+    padding: 1.75rem 1.25rem 1.5rem 1.25rem !important;
   }
 
   .split-auth-title {

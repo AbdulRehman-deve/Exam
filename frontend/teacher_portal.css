@@ -1637,7 +1637,7 @@
 
     .split-auth-card {
       width: 100%;
-      max-width: 480px;
+      max-width: 380px;
       display: flex;
       flex-direction: column;
       background: #16171d;
@@ -1651,7 +1651,7 @@
     /* Dark Auth Form Panel */
     .split-auth-form-panel {
       background: #16171d;
-      padding: 3.25rem 2.75rem 2.5rem 2.75rem;
+      padding: 2.25rem 2rem 2rem 2rem;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -1667,12 +1667,12 @@
     }
 
     .split-form-header {
-      margin-bottom: 2rem;
+      margin-bottom: 1.4rem;
     }
 
     .split-auth-title {
       font-family: var(--font-heading);
-      font-size: 2.4rem;
+      font-size: 1.85rem;
       font-weight: 700;
       color: #ffffff;
       margin: 0 0 0.35rem 0;
@@ -2010,7 +2010,7 @@
     @media (max-width: 900px) {
       .split-auth-card {
         grid-template-columns: 1fr;
-        max-width: 480px;
+        max-width: 380px;
         min-height: auto;
       }
 
@@ -2019,7 +2019,7 @@
       }
 
       .split-auth-form-panel {
-        padding: 2.5rem 1.75rem 2rem 1.75rem;
+        padding: 2rem 1.5rem 1.75rem 1.5rem;
       }
     }
 
@@ -3633,7 +3633,7 @@
   /* 1. Authentication Card on Mobile */
   .split-auth-card {
     grid-template-columns: 1fr !important;
-    max-width: 480px !important;
+    max-width: 380px !important;
     width: 100% !important;
     border-radius: 18px !important;
   }
@@ -3643,7 +3643,7 @@
   }
 
   .split-auth-form-panel {
-    padding: 2rem 1.25rem 1.75rem 1.25rem !important;
+    padding: 1.75rem 1.25rem 1.5rem 1.25rem !important;
   }
 
   /* 2. Top Navigation Bar */
