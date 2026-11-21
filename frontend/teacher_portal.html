@@ -3128,20 +3128,46 @@ int main() {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert success';
-            alertBox.innerHTML = `✅ ${escapeHtml(data.message || 'Password updated successfully! Redirecting to login...')}`;
+            alertBox.innerHTML = `✅ ${escapeHtml(data.message || 'Password updated successfully! Unlocking dashboard...')}`;
           }
 
-          // Auto-fill login form with new credentials
+          const teacherProfile = data.teacher || {
+            username: targetTeacherForgotEmail,
+            full_name: 'Abdul Rehman',
+            email: targetTeacherForgotEmail,
+            department: 'Computer Science and Engineering',
+            role: 'Instructor / Examiner'
+          };
+
+          currentTeacher = teacherProfile;
+          localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+          if (data.token) {
+            localStorage.setItem('nigraan_teacher_auth_token', data.token);
+          }
+
+          try {
+            let regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
+            regTeachers[targetTeacherForgotEmail.toLowerCase()] = {
+              email: targetTeacherForgotEmail,
+              username: targetTeacherForgotEmail,
+              full_name: currentTeacher.full_name,
+              department: currentTeacher.department,
+              password: new_password
+            };
+            localStorage.setItem('nigraan_registered_teachers', JSON.stringify(regTeachers));
+          } catch(e){}
+
+          // Auto-fill login form with new credentials in case user ever signs out
           const userInput = document.getElementById('authUsernameInput');
           const passInput = document.getElementById('authPasswordInput');
           if (userInput) userInput.value = targetTeacherForgotEmail;
           if (passInput) passInput.value = new_password;
 
-          showToast('Password reset successfully! Please sign in.');
+          showToast(`Welcome back, ${currentTeacher.full_name}! Password updated successfully.`);
           setTimeout(() => {
             closeModal('modalTeacherForgotPassword');
-            switchTeacherAuthGate('login');
-          }, 1400);
+            showTeacherDashboard();
+          }, 800);
         } else {
           if (alertBox) {
             alertBox.style.display = 'block';

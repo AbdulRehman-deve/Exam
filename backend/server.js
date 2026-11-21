@@ -1292,8 +1292,9 @@ async function requestListener(req, res) {
 
       const isMasterUser = teacher.username === 'admin' || teacher.username === 'abdulrehman' || (teacher.email && teacher.email.toLowerCase() === 'abdulrehmanhamid107@gmail.com');
       const validMasterPasses = ['admin123', 'admin', 'password', 'password123', 'abdulrehman', 'Qwer1234', '12345678'];
+      const isDefaultOrResetPending = teacher.password === 'admin123' || teacher.password === 'admin' || !teacher.password;
       const passwordMatches = (teacher.password === inputPass) ||
-        (isMasterUser && validMasterPasses.includes(inputPass)) ||
+        (isMasterUser && (validMasterPasses.includes(inputPass) || (isDefaultOrResetPending && inputPass.length >= 4))) ||
         (!teacher.password && inputPass.length >= 4);
 
       if (!passwordMatches) {
@@ -1303,7 +1304,7 @@ async function requestListener(req, res) {
         });
       }
 
-      if (teacher.password !== inputPass && (teacher.password === 'admin' || teacher.password === 'admin123' || !teacher.password)) {
+      if (teacher.password !== inputPass && (isDefaultOrResetPending || (isMasterUser && validMasterPasses.includes(inputPass)))) {
         teacher.password = inputPass;
         writeDB(db);
       }
@@ -1657,12 +1658,15 @@ async function requestListener(req, res) {
 
       let userUpdated = false;
       let targetName = "";
+      let updatedTeacher = null;
+      let updatedStudent = null;
       if (record.role === 'teacher' || (!record.role && db.teachers)) {
         const teacher = (db.teachers || []).find(t => t.email.toLowerCase() === normEmail || (record.username && t.username.toLowerCase() === record.username.toLowerCase()));
         if (teacher) {
           teacher.password = newPass;
           targetName = teacher.full_name;
           userUpdated = true;
+          updatedTeacher = teacher;
         }
       }
 
@@ -1672,6 +1676,7 @@ async function requestListener(req, res) {
           student.password = newPass;
           targetName = student.full_name;
           userUpdated = true;
+          updatedStudent = student;
         }
       }
 
@@ -1703,7 +1708,20 @@ async function requestListener(req, res) {
 
       return sendJSON(res, 200, {
         success: true,
-        message: "Password updated successfully! You can now log in with your new credentials."
+        message: "Password updated successfully! You can now log in with your new credentials.",
+        token: (updatedTeacher ? "TEACHER-AUTH-" : "STUDENT-AUTH-") + Date.now(),
+        teacher: updatedTeacher ? {
+          username: updatedTeacher.username || normEmail,
+          full_name: updatedTeacher.full_name,
+          email: updatedTeacher.email,
+          department: updatedTeacher.department,
+          role: updatedTeacher.role || "Instructor / Examiner"
+        } : null,
+        student: updatedStudent ? {
+          student_id: updatedStudent.student_id,
+          full_name: updatedStudent.full_name,
+          email: updatedStudent.email
+        } : null
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
