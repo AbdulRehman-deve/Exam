@@ -18,6 +18,10 @@
 
   <!-- External Stylesheet -->
   <link rel="stylesheet" href="index.css">
+
+  <!-- In-Window Modal Dialog & Confirmation System -->
+  <link rel="stylesheet" href="nigraan-dialog.css">
+  <script src="nigraan-dialog.js"></script>
 </head>
 <body>
 
@@ -754,7 +758,7 @@ Press Compile or Run to test your C++ solutions.
     }
 
     async function spaDeleteQuestion(id) {
-      if (!confirm('Delete this question?')) return;
+      if (!await nigraanConfirm('Delete this question?')) return;
       const questions = (NigraanSPA.quiz?.questions || []).filter(q => q.id !== id);
       await fetch('/api/quiz/questions/update', {
         method: 'POST',

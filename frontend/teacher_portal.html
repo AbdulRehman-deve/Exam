@@ -311,6 +311,10 @@
 
   <!-- Client-side PDF Generation Engine -->
   <script src="html2pdf.bundle.min.js"></script>
+
+  <!-- In-Window Modal Dialog & Confirmation System -->
+  <link rel="stylesheet" href="nigraan-dialog.css">
+  <script src="nigraan-dialog.js"></script>
 </head>
 
 <body>
@@ -4402,7 +4406,7 @@ int main() {
     async function toggleStudentFreeze(studentId, action, reason = 'teacher_manual') {
       try {
         if (action === 'freeze') {
-          if (!confirm(`Are you sure you want to pause/freeze the exam timer for candidate [${studentId}]?\n\nPolicy: When paused manually by the teacher, the candidate's remaining time will be preserved and NO time will be lost upon unfreezing.`)) return;
+          if (!await nigraanConfirm(`Are you sure you want to pause/freeze the exam timer for candidate [${studentId}]?\n\nPolicy: When paused manually by the teacher, the candidate's remaining time will be preserved and NO time will be lost upon unfreezing.`)) return;
 
           const res = await fetch('/api/teacher/freeze-session', {
             method: 'POST',
@@ -4447,7 +4451,7 @@ int main() {
 
     // Force Release Single Student Session Lock
     async function terminateSession(studentId) {
-      if (!confirm(`Are you sure you want to release the session lock for student ID [${studentId}]?`)) return;
+      if (!await nigraanConfirm(`Are you sure you want to release the session lock for student ID [${studentId}]?`)) return;
       try {
         const res = await fetch('/api/teacher/release-session', {
           method: 'POST',
@@ -4473,7 +4477,7 @@ int main() {
         alert('No active workstation sessions to release.');
         return;
       }
-      if (!confirm(`⚠️ Are you sure you want to release ALL (${activeCount}) active student session locks?\n\nThis will allow all candidates to re-authenticate or clear old test sessions.`)) return;
+      if (!await nigraanConfirm(`⚠️ Are you sure you want to release ALL (${activeCount}) active student session locks?\n\nThis will allow all candidates to re-authenticate or clear old test sessions.`)) return;
 
       try {
         const res = await fetch('/api/teacher/release-all-sessions', {
@@ -4946,7 +4950,7 @@ int main() {
 
     // Delete Question
     async function deleteQuestion(id) {
-      if (!confirm('Are you sure you want to delete this question?')) return;
+      if (!await nigraanConfirm('Are you sure you want to delete this question?')) return;
       const questions = (currentQuiz?.questions || []).filter(q => q.id !== id);
 
       try {
@@ -5693,7 +5697,7 @@ int main() {
     async function deleteExam(quizId) {
       if (!quizId) return;
       const toDelete = (allQuizzesList || []).find(q => q.id === quizId);
-      const conf = confirm(`⚠️ Are you sure you want to delete this examination:\n\n"${toDelete?.title || quizId}"?\n\nThis will remove the assessment from student testing.`);
+      const conf = await nigraanConfirm(`⚠️ Are you sure you want to delete this examination:\n\n"${toDelete?.title || quizId}"?\n\nThis will remove the assessment from student testing.`);
       if (!conf) return;
 
       try {
@@ -6119,7 +6123,7 @@ int main() {
         showToast('Submissions list is already empty.', 'ℹ️');
         return;
       }
-      const conf = confirm(`⚠️ Are you sure you want to clear all ${submissionsList.length} student submission(s)?\n\nAn automatic backup will be preserved on the server.`);
+      const conf = await nigraanConfirm(`⚠️ Are you sure you want to clear all ${submissionsList.length} student submission(s)?\n\nAn automatic backup will be preserved on the server.`);
       if (!conf) return;
 
       try {
@@ -7713,7 +7717,7 @@ int main() {
         (s._id && String(s._id) === String(subjId))
       );
       const name = subj ? `${subj.code}: ${subj.name}` : 'this subject';
-      if (!confirm(`Are you sure you want to delete ${name} and all its configured classes?`)) {
+      if (!await nigraanConfirm(`Are you sure you want to delete ${name} and all its configured classes?`)) {
         return;
       }
 
@@ -7840,7 +7844,7 @@ int main() {
       const allClasses = getAllDistinctClasses();
       const cls = allClasses.find(c => c.id === classId || c.name === classId);
       const name = cls ? cls.name : 'this class';
-      if (!confirm(`Are you sure you want to remove ${name} and its configuration?`)) {
+      if (!await nigraanConfirm(`Are you sure you want to remove ${name} and its configuration?`)) {
         return;
       }
 
@@ -8352,7 +8356,7 @@ int main() {
     async function deleteLab(labId) {
       const lab = labsList.find(l => l.id === labId);
       const name = lab ? `${lab.lab_number} (${lab.title})` : 'this lab';
-      if (!confirm(`Are you sure you want to permanently delete ${name} and all its practical questions?`)) {
+      if (!await nigraanConfirm(`Are you sure you want to permanently delete ${name} and all its practical questions?`)) {
         return;
       }
 
@@ -8511,7 +8515,7 @@ int main() {
     }
 
     async function deleteLabQuestion(labId, questionId) {
-      if (!confirm('Are you sure you want to delete this practical question / task from the lab?')) {
+      if (!await nigraanConfirm('Are you sure you want to delete this practical question / task from the lab?')) {
         return;
       }
 
@@ -9684,7 +9688,7 @@ int main() {
         ? `Are you sure you want to remove student [${studentIds[0]}] from section ${secName}?`
         : `Are you sure you want to remove ${count} selected student(s) from section ${secName}?`;
 
-      if (!confirm(confirmMsg)) return;
+      if (!await nigraanConfirm(confirmMsg)) return;
 
       const btnSubmit = document.getElementById('btnSubmitRemoveStudentsModal');
       const origBtnText = btnSubmit ? btnSubmit.innerHTML : '';
@@ -9726,10 +9730,10 @@ int main() {
       }
     }
 
-    function confirmRemoveSingleStudent(studentId, studentName) {
+    async function confirmRemoveSingleStudent(studentId, studentName) {
       const display = studentName ? `"${studentName}" (${studentId})` : `student [${studentId}]`;
       const secName = currentLabClass?.name || 'this class section';
-      if (!confirm(`Are you sure you want to remove ${display} from section ${secName}?`)) {
+      if (!await nigraanConfirm(`Are you sure you want to remove ${display} from section ${secName}?`)) {
         return;
       }
       executeRemoveStudents([studentId]);
@@ -10456,7 +10460,7 @@ int main() {
     }
 
     async function deleteClassQuestionBankEntry(qId) {
-      if (!confirm('Are you sure you want to delete this question from the Question Bank?')) return;
+      if (!await nigraanConfirm('Are you sure you want to delete this question from the Question Bank?')) return;
       try {
         const res = await fetch('/api/question-bank/delete', {
           method: 'POST',
@@ -11025,7 +11029,7 @@ int main() {
     }
 
     async function deleteQuestionBankEntry(qId) {
-      if (!confirm('Are you sure you want to remove this question from the Question Bank?')) return;
+      if (!await nigraanConfirm('Are you sure you want to remove this question from the Question Bank?')) return;
 
       try {
         const res = await fetch('/api/question-bank/delete', {

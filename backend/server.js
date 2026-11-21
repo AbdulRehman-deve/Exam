@@ -748,9 +748,14 @@ async function requestListener(req, res) {
   if (!resolvedPath) {
     try {
       const defaultParsed = new URL(req.url, `http://${host}`);
-      resolvedPath = defaultParsed.pathname.replace(/\.js$/, '');
+      resolvedPath = defaultParsed.pathname.startsWith('/api')
+        ? defaultParsed.pathname.replace(/\.js$/, '')
+        : defaultParsed.pathname;
     } catch (e) {
-      resolvedPath = (req.url || '/').split('?')[0].replace(/\.js$/, '');
+      const rawPath = (req.url || '/').split('?')[0];
+      resolvedPath = rawPath.startsWith('/api')
+        ? rawPath.replace(/\.js$/, '')
+        : rawPath;
     }
   }
 

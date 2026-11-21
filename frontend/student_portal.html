@@ -226,6 +226,10 @@
 
   <!-- Client-side PDF Generation Engine -->
   <script src="html2pdf.bundle.min.js"></script>
+
+  <!-- In-Window Modal Dialog & Confirmation System -->
+  <link rel="stylesheet" href="nigraan-dialog.css">
+  <script src="nigraan-dialog.js"></script>
 </head>
 
 <body>
@@ -5720,7 +5724,7 @@ int main() {
         return;
       }
 
-      if (!confirm(`Are you sure you want to final-submit "${lab.title}"? Your solution and timestamps will be registered with your faculty instructor.`)) {
+      if (!await nigraanConfirm(`Are you sure you want to final-submit "${lab.title}"? Your solution and timestamps will be registered with your faculty instructor.`)) {
         return;
       }
 
@@ -5969,8 +5973,8 @@ int main() {
     }
 
     // Sign out of current student workstation session
-    function logoutStudent() {
-      if (confirm('Are you sure you want to end your candidate session on this workstation?')) {
+    async function logoutStudent() {
+      if (await nigraanConfirm('Are you sure you want to end your candidate session on this workstation?')) {
         try {
           localStorage.removeItem('nigraan_student_session');
         } catch(e){}
@@ -6131,9 +6135,9 @@ int main() {
       reader.readAsDataURL(file);
     }
 
-    function removeStudentPhoto() {
+    async function removeStudentPhoto() {
       if (!studentSession) return;
-      if (!confirm('Remove current profile picture?')) return;
+      if (!await nigraanConfirm('Remove current profile picture?')) return;
       studentSession.avatar = "";
       studentSession.profile_picture = "";
       try {
@@ -8448,8 +8452,8 @@ int main() {
       showFloatingExamToast('Use Ctrl+V or right-click to paste text into the page.', 'info');
     }
 
-    function wordNewDocument() {
-      if (!confirm('Start a new clean document? Current unsaved edits will be cleared.')) return;
+    async function wordNewDocument() {
+      if (!await nigraanConfirm('Start a new clean document? Current unsaved edits will be cleared.')) return;
       const doc = document.getElementById('wordEditorDoc');
       if (doc) {
         doc.innerHTML = '<h2>Untitled Document</h2><p>Start typing your response here...</p>';
@@ -8458,8 +8462,8 @@ int main() {
       }
     }
 
-    function wordClearDoc() {
-      if (!confirm('Clear all document content?')) return;
+    async function wordClearDoc() {
+      if (!await nigraanConfirm('Clear all document content?')) return;
       const doc = document.getElementById('wordEditorDoc');
       if (doc) {
         doc.innerHTML = '<p><br></p>';
@@ -9035,8 +9039,8 @@ ${doc.innerHTML}
       selectExcelCell(activeExcelCell);
     }
 
-    function excelClearSheet() {
-      if (!confirm('Clear all spreadsheet data?')) return;
+    async function excelClearSheet() {
+      if (!await nigraanConfirm('Clear all spreadsheet data?')) return;
       excelData = {};
       recalculateExcelGrid();
       renderExcelGrid();
@@ -9044,8 +9048,8 @@ ${doc.innerHTML}
       showFloatingExamToast('Spreadsheet cleared.', 'info');
     }
 
-    function excelNewSheet() {
-      if (!confirm('Start a fresh new sheet?')) return;
+    async function excelNewSheet() {
+      if (!await nigraanConfirm('Start a fresh new sheet?')) return;
       excelData = {};
       excelRows = 15;
       excelCols = 8;
@@ -9443,8 +9447,8 @@ ${doc.innerHTML}
       pptRenderDeck();
     }
 
-    function pptNewDeck() {
-      if (!confirm('Start a new presentation?')) return;
+    async function pptNewDeck() {
+      if (!await nigraanConfirm('Start a new presentation?')) return;
       pptDeck = [{
         id: Date.now(),
         layout: 'title',
@@ -10395,8 +10399,8 @@ ${doc.innerHTML}
       showFloatingExamToast('📋 Shape duplicated.', 'info');
     }
 
-    function visioClearCanvas() {
-      if (!confirm('Are you sure you want to clear all diagram shapes?')) return;
+    async function visioClearCanvas() {
+      if (!await nigraanConfirm('Are you sure you want to clear all diagram shapes?')) return;
       visioShapes = [];
       visioConnectors = [];
       activeVisioShapeId = null;
@@ -11472,8 +11476,8 @@ ${doc.innerHTML}
     }
 
     // Submit Exam
-    function confirmSubmitExam() {
-      if (!confirm('Are you sure you want to finalize and submit your examination? Once submitted, no further changes can be made.')) return;
+    async function confirmSubmitExam() {
+      if (!await nigraanConfirm('Are you sure you want to finalize and submit your examination? Once submitted, no further changes can be made.')) return;
       finalizeAndSubmit(false);
     }
 
