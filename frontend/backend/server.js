@@ -151,6 +151,32 @@ function readDB() {
     if (!data.smtp_config) data.smtp_config = null;
     if (!data.labs) data.labs = [];
     if (!data.lab_subjects) data.lab_subjects = [];
+    if (!data.excluded_classes) data.excluded_classes = [];
+    if (!data.excluded_subjects) data.excluded_subjects = [];
+
+    // Filter out tombstoned classes
+    if (data.excluded_classes.length > 0) {
+      const exClassesSet = new Set(data.excluded_classes.map(c => String(c).trim().toUpperCase()));
+      if (Array.isArray(data.classes)) {
+        data.classes = data.classes.filter(c => !exClassesSet.has(String(c.id || '').toUpperCase()) && !exClassesSet.has(String(c.name || '').trim().toUpperCase()));
+      }
+      if (Array.isArray(data.lab_subjects)) {
+        data.lab_subjects.forEach(s => {
+          if (Array.isArray(s.classes)) {
+            s.classes = s.classes.filter(c => !exClassesSet.has(String(c.id || '').toUpperCase()) && !exClassesSet.has(String(c.name || '').trim().toUpperCase()));
+          }
+        });
+      }
+    }
+
+    // Filter out tombstoned subjects
+    if (data.excluded_subjects.length > 0) {
+      const exSubjSet = new Set(data.excluded_subjects.map(s => String(s).trim().toLowerCase()));
+      if (Array.isArray(data.lab_subjects)) {
+        data.lab_subjects = data.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').toLowerCase()) && !exSubjSet.has(String(s.code || '').trim().toLowerCase()));
+      }
+    }
+
     return data;
   } catch (err) {
     console.error("Error reading database file, using fallback:", err);
@@ -3721,6 +3747,14 @@ async function requestListener(req, res) {
         db.lab_subjects.push(updatedSubj);
       }
 
+      // Un-exclude subject if previously tombstoned
+      if (Array.isArray(db.excluded_subjects)) {
+        db.excluded_subjects = db.excluded_subjects.filter(s => 
+          String(s).trim().toLowerCase() !== subjId.toLowerCase() &&
+          String(s).trim().toLowerCase() !== updatedSubj.code.toLowerCase()
+        );
+      }
+
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
@@ -3747,6 +3781,12 @@ async function requestListener(req, res) {
       if (Array.isArray(db.labs)) {
         db.labs = db.labs.filter(l => l.subject_id !== removed.id && l.course_code !== removed.code);
       }
+
+      // Record in tombstone list so cold starts never resurrect it
+      if (!db.excluded_subjects) db.excluded_subjects = [];
+      if (removed.id && !db.excluded_subjects.includes(removed.id)) db.excluded_subjects.push(removed.id);
+      if (removed.code && !db.excluded_subjects.includes(removed.code)) db.excluded_subjects.push(removed.code);
+
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
@@ -3831,6 +3871,16 @@ async function requestListener(req, res) {
         }
       }
 
+      // Un-exclude class if previously tombstoned
+      if (Array.isArray(db.excluded_classes)) {
+        const cUpper = className.toUpperCase();
+        const idUpper = classId.toUpperCase();
+        db.excluded_classes = db.excluded_classes.filter(c => {
+          const u = String(c).trim().toUpperCase();
+          return u !== cUpper && u !== idUpper;
+        });
+      }
+
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
@@ -3880,6 +3930,11 @@ async function requestListener(req, res) {
       if (Array.isArray(db.labs)) {
         db.labs = db.labs.filter(l => l.class_id !== targetId && (!targetName || (l.class_section || '').trim().toUpperCase() !== targetName));
       }
+
+      // Record in tombstone list so cold starts never resurrect it
+      if (!db.excluded_classes) db.excluded_classes = [];
+      if (targetId && !db.excluded_classes.includes(targetId)) db.excluded_classes.push(targetId);
+      if (targetName && !db.excluded_classes.includes(targetName)) db.excluded_classes.push(targetName);
 
       writeDB(db);
       return sendJSON(res, 200, {

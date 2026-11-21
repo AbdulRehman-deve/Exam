@@ -589,20 +589,20 @@ async function runTests() {
     code: 'CS-301',
     name: 'Data Structures & Algorithms',
     classes: [
-      { id: 'CLS-BSCS-3B', name: 'BSCS-3B', session: 'Fall', semester: 'Semester 3', degree: 'BS Computer Science', join_code: 'CS301-BSCS3B' }
+      { id: 'CLS-TEST-JOIN', name: 'TEST-JOIN-SEC', session: 'Fall', semester: 'Semester 3', degree: 'BS Computer Science', join_code: 'CS301-TESTJOIN' }
     ]
   });
   const joinSuccessRes = await post('/api/students/join-class', {
     student_id: student1_id,
     student_name: 'Abdul Rehman',
-    join_code: 'CS301-BSCS3B'
+    join_code: 'CS301-TESTJOIN'
   });
   const enrolledClassesRes = await get(`/api/students/enrolled-classes?student_id=${student1_id}`);
   const hasCS301 = (enrolledClassesRes.data?.subjects || []).some(s => s.code === 'CS-301');
   const duplicateJoinRes = await post('/api/students/join-class', {
     student_id: student1_id,
     student_name: 'Abdul Rehman',
-    join_code: 'cs301-bscs3b'
+    join_code: 'cs301-testjoin'
   });
   const invalidJoinRes = await post('/api/students/join-class', {
     student_id: student1_id,
@@ -618,7 +618,7 @@ async function runTests() {
       invalidJoinRes.status === 404 && 
       invalidJoinRes.data.success === false) {
     console.log(`✅ TEST 22 PASSED: MS Teams / Classroom code enrollment verified.`);
-    console.log(`   1. Class CS301-BSCS3B joined successfully.`);
+    console.log(`   1. Class TEST-JOIN-SEC joined successfully.`);
     console.log(`   2. Enrolled classes list reflects CS-301.`);
     console.log(`   3. Duplicate join handled gracefully (already_enrolled = true).`);
     console.log(`   4. Invalid join code strictly rejected (404 Not Found).`);
@@ -626,6 +626,9 @@ async function runTests() {
   } else {
     console.error(`❌ TEST 22 FAILED:`, { joinSuccessRes, enrolledClassesRes, duplicateJoinRes, invalidJoinRes });
   }
+
+  // Clean up test class so it never pollutes the database
+  await post('/api/lab-classes/delete', { class_id: 'CLS-TEST-JOIN', name: 'TEST-JOIN-SEC' });
 
   // Reset mock SMTP and clean up test data after tests complete
   try {

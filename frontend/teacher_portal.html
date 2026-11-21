@@ -3941,6 +3941,9 @@ int main() {
           labsList = data.labs || [];
           labSubjectsList = data.lab_subjects || [];
           academicClassesList = data.classes || [];
+          if (typeof applyClassAndSubjectExclusions === 'function') {
+            applyClassAndSubjectExclusions();
+          }
           if (data.lab_submissions) {
             allLabSubmissions = data.lab_submissions;
             if (currentLabClass && (!currentLabSubmissions || currentLabSubmissions.length === 0)) {
@@ -7412,14 +7415,103 @@ int main() {
       }
     }
 
+    // Exclusions and Custom Persistence for Classes and Subjects
+    function applyClassAndSubjectExclusions() {
+      let exClasses = [];
+      let exSubjects = [];
+      let customClasses = [];
+      let customSubjects = [];
+
+      try {
+        exClasses = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        if (!Array.isArray(exClasses)) exClasses = [];
+      } catch (e) {}
+      try {
+        exSubjects = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        if (!Array.isArray(exSubjects)) exSubjects = [];
+      } catch (e) {}
+      try {
+        customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        if (!Array.isArray(customClasses)) customClasses = [];
+      } catch (e) {}
+      try {
+        customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        if (!Array.isArray(customSubjects)) customSubjects = [];
+      } catch (e) {}
+
+      const exClassSet = new Set(exClasses.map(c => String(c).trim().toUpperCase()));
+      const exSubjSet = new Set(exSubjects.map(s => String(s).trim().toLowerCase()));
+
+      // 1. Filter out excluded classes from academicClassesList
+      if (Array.isArray(academicClassesList)) {
+        academicClassesList = academicClassesList.filter(c => 
+          !exClassSet.has(String(c.id || '').toUpperCase()) &&
+          !exClassSet.has(String(c.name || '').trim().toUpperCase())
+        );
+      } else {
+        academicClassesList = [];
+      }
+
+      // Merge customClasses into academicClassesList
+      customClasses.forEach(cc => {
+        const ccName = String(cc.name || '').trim().toUpperCase();
+        if (!ccName || exClassSet.has(ccName) || exClassSet.has(String(cc.id || '').toUpperCase())) return;
+        const idx = academicClassesList.findIndex(c => (c.name || '').trim().toUpperCase() === ccName || (c.id && c.id === cc.id));
+        if (idx >= 0) {
+          academicClassesList[idx] = { ...academicClassesList[idx], ...cc };
+        } else {
+          academicClassesList.push(cc);
+        }
+      });
+
+      // 2. Filter out excluded subjects from labSubjectsList and excluded classes inside each subject
+      if (Array.isArray(labSubjectsList)) {
+        labSubjectsList = labSubjectsList.filter(s => 
+          !exSubjSet.has(String(s.id || '').toLowerCase()) &&
+          !exSubjSet.has(String(s.code || '').trim().toLowerCase())
+        );
+        labSubjectsList.forEach(s => {
+          if (Array.isArray(s.classes)) {
+            s.classes = s.classes.filter(c => 
+              !exClassSet.has(String(c.id || '').toUpperCase()) &&
+              !exClassSet.has(String(c.name || '').trim().toUpperCase())
+            );
+          }
+        });
+      } else {
+        labSubjectsList = [];
+      }
+
+      // Merge customSubjects into labSubjectsList
+      customSubjects.forEach(cs => {
+        const csCode = String(cs.code || '').trim().toLowerCase();
+        const csId = String(cs.id || '').toLowerCase();
+        if (exSubjSet.has(csCode) || exSubjSet.has(csId)) return;
+        const idx = labSubjectsList.findIndex(s => (s.code || '').trim().toLowerCase() === csCode || (s.id && s.id === cs.id));
+        if (idx >= 0) {
+          labSubjectsList[idx] = { ...labSubjectsList[idx], ...cs };
+        } else {
+          labSubjectsList.push(cs);
+        }
+      });
+    }
+
     // Helper: Collect all distinct academic classes across all subjects and classes list
     function getAllDistinctClasses() {
+      applyClassAndSubjectExclusions();
       const classMap = new Map();
+      let exClasses = [];
+      try {
+        exClasses = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        if (!Array.isArray(exClasses)) exClasses = [];
+      } catch (e) {}
+      const exClassSet = new Set(exClasses.map(c => String(c).trim().toUpperCase()));
 
       // 1. Include all standalone created academic classes
       (academicClassesList || []).forEach(cls => {
         if (!cls || !cls.name) return;
         const key = cls.name.trim().toUpperCase();
+        if (exClassSet.has(key) || exClassSet.has(String(cls.id || '').toUpperCase())) return;
         if (!classMap.has(key)) {
           classMap.set(key, {
             id: cls.id || `CLS-${key}`,
@@ -7437,6 +7529,7 @@ int main() {
       (labSubjectsList || []).forEach(subj => {
         (subj.classes || []).forEach(cls => {
           const key = cls.name ? cls.name.trim().toUpperCase() : (cls.id || 'CLS');
+          if (exClassSet.has(key) || exClassSet.has(String(cls.id || '').toUpperCase())) return;
           if (!classMap.has(key)) {
             classMap.set(key, {
               id: cls.id || `CLS-${key}`,
@@ -7805,7 +7898,7 @@ int main() {
     async function saveSubject(event) {
       if (event) event.preventDefault();
       const id = document.getElementById('subjectModalId').value.trim();
-      const code = document.getElementById('subjectModalCode').value.trim();
+      const code = document.getElementById('subjectModalCode').value.trim().toUpperCase();
       const existingSub = id ? labSubjectsList.find(s => s.id === id || s.subject_id === id) : null;
       const icon = document.getElementById('subjectModalIcon')?.value?.trim() || existingSub?.icon || '💻';
       const name = document.getElementById('subjectModalName').value.trim();
@@ -7816,6 +7909,29 @@ int main() {
         alert('Please enter Course Code and Subject Title.');
         return;
       }
+
+      // Un-exclude from localStorage tombstone and add to custom subjects
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        if (Array.isArray(stored)) {
+          stored = stored.filter(x => 
+            String(x).toLowerCase() !== code.toLowerCase() && 
+            (!id || String(x).toLowerCase() !== id.toLowerCase())
+          );
+          localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+        }
+
+        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        if (!Array.isArray(customSubjects)) customSubjects = [];
+        const subjObj = { id: id || `SUBJ-${code}`, code, icon, name, department, description };
+        const idx = customSubjects.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === id));
+        if (idx >= 0) {
+          customSubjects[idx] = { ...customSubjects[idx], ...subjObj };
+        } else {
+          customSubjects.push(subjObj);
+        }
+        localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+      } catch (e) {}
 
       // If created while inside an Exam or Lab class view, ensure class is linked!
       let classes = existingSub?.classes ? [...existingSub.classes] : [];
@@ -7858,6 +7974,7 @@ int main() {
           } else {
             labSubjectsList.push(data.subject);
           }
+          applyClassAndSubjectExclusions();
           closeModal('subjectModal');
           showToast(data.message || 'Subject saved successfully!', '✅');
           renderLabSubjects();
@@ -7884,21 +8001,59 @@ int main() {
         return;
       }
 
+      const targetId = subj?.id || subjId;
+      const targetCode = (subj?.code || '').toLowerCase();
+
+      // Immediately persist tombstone in localStorage
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        if (!Array.isArray(stored)) stored = [];
+        if (targetId && !stored.includes(targetId)) stored.push(targetId);
+        if (targetCode && !stored.includes(targetCode)) stored.push(targetCode);
+        localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+
+        // Remove from custom subjects
+        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        if (Array.isArray(customSubjects)) {
+          customSubjects = customSubjects.filter(s => 
+            String(s.id || '').toLowerCase() !== String(targetId).toLowerCase() &&
+            String(s.code || '').trim().toLowerCase() !== targetCode
+          );
+          localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+        }
+      } catch (e) {}
+
+      // Immediately purge from in-memory state
+      labSubjectsList = (labSubjectsList || []).filter(s => 
+        s.id !== targetId && s.subject_id !== targetId && 
+        String(s.code || '').toLowerCase() !== targetCode
+      );
+
+      if (currentLabSubject && (currentLabSubject.id === targetId || String(currentLabSubject.code || '').toLowerCase() === targetCode)) {
+        currentLabSubject = null;
+      }
+      if (currentExamSubject && (currentExamSubject.id === targetId || String(currentExamSubject.code || '').toLowerCase() === targetCode)) {
+        currentExamSubject = null;
+      }
+
+      // Render immediately
+      renderLabSubjects();
+      if (typeof renderExamSubjects === 'function') {
+        renderExamSubjects();
+      }
+
       try {
         const res = await fetch('/api/lab-subjects/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: subjId })
+          body: JSON.stringify({ id: targetId })
         });
         const data = await res.json();
         if (data.success) {
-          labSubjectsList = labSubjectsList.filter(s => s.id !== subjId && s.subject_id !== subjId && s.code !== subjId);
-          if (currentLabSubject && (currentLabSubject.id === subjId || currentLabSubject.code === subjId)) {
-            currentLabSubject = null;
+          if (Array.isArray(data.lab_subjects)) {
+            labSubjectsList = data.lab_subjects;
           }
-          if (currentExamSubject && (currentExamSubject.id === subjId || currentExamSubject.code === subjId)) {
-            currentExamSubject = null;
-          }
+          applyClassAndSubjectExclusions();
           showToast(data.message || 'Subject deleted.');
           renderLabSubjects();
           if (typeof renderExamSubjects === 'function') {
@@ -7964,6 +8119,47 @@ int main() {
         return;
       }
 
+      const classId = id || `CLS-${name.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const newClassObj = {
+        id: classId,
+        name: name,
+        session: session,
+        semester: semester,
+        degree: degree,
+        join_code: `${name}-${session.slice(-2)}`
+      };
+
+      // Un-exclude from localStorage tombstone and add to custom classes
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        if (Array.isArray(stored)) {
+          stored = stored.filter(x => 
+            String(x).toUpperCase() !== name && 
+            String(x).toUpperCase() !== classId.toUpperCase()
+          );
+          localStorage.setItem('nigraan_excluded_classes', JSON.stringify(stored));
+        }
+
+        let customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        if (!Array.isArray(customClasses)) customClasses = [];
+        const idx = customClasses.findIndex(c => (c.name || '').toUpperCase() === name || (c.id && c.id === classId));
+        if (idx >= 0) {
+          customClasses[idx] = { ...customClasses[idx], ...newClassObj };
+        } else {
+          customClasses.push(newClassObj);
+        }
+        localStorage.setItem('nigraan_custom_classes', JSON.stringify(customClasses));
+      } catch (e) {}
+
+      // Update in-memory academicClassesList immediately
+      if (!academicClassesList) academicClassesList = [];
+      const inMemIdx = academicClassesList.findIndex(c => (c.name || '').toUpperCase() === name || (c.id && c.id === classId));
+      if (inMemIdx >= 0) {
+        academicClassesList[inMemIdx] = { ...academicClassesList[inMemIdx], ...newClassObj };
+      } else {
+        academicClassesList.push(newClassObj);
+      }
+
       const submitBtn = document.getElementById('btnSaveClassSubmit');
       if (submitBtn) {
         submitBtn.disabled = true;
@@ -7978,12 +8174,13 @@ int main() {
         });
         const data = await res.json();
         if (data.success) {
-          // Refresh subjects list from server
-          const refreshRes = await fetch('/api/lab-subjects');
-          const refreshData = await refreshRes.json();
-          if (refreshData.success && (refreshData.lab_subjects || refreshData.subjects)) {
-            labSubjectsList = refreshData.lab_subjects || refreshData.subjects;
+          if (Array.isArray(data.classes)) {
+            academicClassesList = data.classes;
           }
+          if (Array.isArray(data.lab_subjects)) {
+            labSubjectsList = data.lab_subjects;
+          }
+          applyClassAndSubjectExclusions();
           closeModal('classModal');
           showToast(data.message || 'Academic Class saved successfully!', '✅');
           renderLabClasses();
@@ -8006,30 +8203,77 @@ int main() {
     async function deleteClass(classId) {
       const allClasses = getAllDistinctClasses();
       const cls = allClasses.find(c => c.id === classId || c.name === classId);
-      const name = cls ? cls.name : 'this class';
+      const name = cls ? cls.name : classId;
       if (!await nigraanConfirm(`Are you sure you want to remove ${name} and its configuration?`)) {
         return;
+      }
+
+      const targetId = cls?.id || classId;
+      const targetName = (cls?.name || classId).trim().toUpperCase();
+
+      // Immediately persist tombstone in localStorage
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        if (!Array.isArray(stored)) stored = [];
+        if (targetId && !stored.includes(targetId)) stored.push(targetId);
+        if (targetName && !stored.includes(targetName)) stored.push(targetName);
+        localStorage.setItem('nigraan_excluded_classes', JSON.stringify(stored));
+
+        // Remove from custom classes
+        let customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        if (Array.isArray(customClasses)) {
+          customClasses = customClasses.filter(c => 
+            String(c.id || '').toUpperCase() !== String(targetId).toUpperCase() &&
+            String(c.name || '').trim().toUpperCase() !== targetName
+          );
+          localStorage.setItem('nigraan_custom_classes', JSON.stringify(customClasses));
+        }
+      } catch (e) {}
+
+      // Immediately purge from in-memory state
+      if (Array.isArray(academicClassesList)) {
+        academicClassesList = academicClassesList.filter(c => 
+          c.id !== targetId && (c.name || '').trim().toUpperCase() !== targetName
+        );
+      }
+      if (Array.isArray(labSubjectsList)) {
+        labSubjectsList.forEach(subj => {
+          if (Array.isArray(subj.classes)) {
+            subj.classes = subj.classes.filter(c => 
+              c.id !== targetId && (c.name || '').trim().toUpperCase() !== targetName
+            );
+          }
+        });
+      }
+
+      if (currentLabClass && (currentLabClass.id === targetId || currentLabClass.name === targetName)) {
+        currentLabClass = null;
+      }
+      if (currentExamClass && (currentExamClass.id === targetId || currentExamClass.name === targetName)) {
+        currentExamClass = null;
+      }
+
+      // Render immediately so user sees instant response
+      renderLabClasses();
+      if (typeof renderExamClasses === 'function') {
+        renderExamClasses();
       }
 
       try {
         const res = await fetch('/api/lab-classes/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ class_id: classId, name: cls?.name, subject_id: currentLabSubject ? currentLabSubject.id : 'all' })
+          body: JSON.stringify({ class_id: targetId, name: targetName, subject_id: currentLabSubject ? currentLabSubject.id : 'all' })
         });
         const data = await res.json();
         if (data.success) {
-          const refreshRes = await fetch('/api/lab-subjects');
-          const refreshData = await refreshRes.json();
-          if (refreshData.success && (refreshData.lab_subjects || refreshData.subjects)) {
-            labSubjectsList = refreshData.lab_subjects || refreshData.subjects;
+          if (Array.isArray(data.lab_subjects)) {
+            labSubjectsList = data.lab_subjects;
           }
-          if (currentLabClass && (currentLabClass.id === classId || currentLabClass.name === classId)) {
-            currentLabClass = null;
+          if (Array.isArray(data.classes)) {
+            academicClassesList = data.classes;
           }
-          if (currentExamClass && (currentExamClass.id === classId || currentExamClass.name === classId)) {
-            currentExamClass = null;
-          }
+          applyClassAndSubjectExclusions();
           showToast(data.message || 'Class removed.', '✅');
           renderLabClasses();
           if (typeof renderExamClasses === 'function') {
