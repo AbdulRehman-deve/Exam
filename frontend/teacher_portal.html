@@ -2542,7 +2542,7 @@ int main() {
       <!-- STEP 2: Enter OTP & New Password -->
       <div id="teacherForgotStep2" style="display: none;">
         <div style="background: rgba(99, 102, 241, 0.08); border-left: 3px solid var(--primary-light); padding: 10px 12px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 1.25rem;">
-          Verification code dispatched! Please enter the 6-digit code received on <strong id="teacherForgotTargetEmailText">your email</strong>.
+          Please enter the 6-digit code received on <strong id="teacherForgotTargetEmailText">your email</strong>.
         </div>
 
         <div class="form-group" style="margin-bottom: 1rem;">
@@ -3040,9 +3040,12 @@ int main() {
           document.getElementById('teacherForgotStep2').style.display = 'block';
 
           if (alertBox) {
-            alertBox.style.display = 'block';
-            alertBox.className = 'auth-alert success';
-            alertBox.innerHTML = `✅ ${escapeHtml(data.message || 'Recovery code dispatched successfully!')}`;
+            alertBox.style.display = 'none';
+            alertBox.className = 'auth-alert';
+            alertBox.innerHTML = '';
+          }
+          if (isResend) {
+            showToast('Recovery code resent to your email.', '📨');
           }
           const otpInput = document.getElementById('teacherForgotOtpInput');
           if (otpInput) {
