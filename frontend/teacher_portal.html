@@ -7440,7 +7440,7 @@ int main() {
       } catch (e) {}
 
       const exClassSet = new Set(exClasses.map(c => String(c).trim().toUpperCase()));
-      const exSubjSet = new Set(exSubjects.map(s => String(s).trim().toLowerCase()));
+      const exSubjSet = new Set(exSubjects.map(s => String(s).trim().toUpperCase()));
 
       // 1. Filter out excluded classes from academicClassesList
       if (Array.isArray(academicClassesList)) {
@@ -7467,8 +7467,8 @@ int main() {
       // 2. Filter out excluded subjects from labSubjectsList and excluded classes inside each subject
       if (Array.isArray(labSubjectsList)) {
         labSubjectsList = labSubjectsList.filter(s => 
-          !exSubjSet.has(String(s.id || '').toLowerCase()) &&
-          !exSubjSet.has(String(s.code || '').trim().toLowerCase())
+          !exSubjSet.has(String(s.id || '').trim().toUpperCase()) &&
+          !exSubjSet.has(String(s.code || '').trim().toUpperCase())
         );
         labSubjectsList.forEach(s => {
           if (Array.isArray(s.classes)) {
@@ -7482,14 +7482,23 @@ int main() {
         labSubjectsList = [];
       }
 
-      // Merge customSubjects into labSubjectsList
+      // Merge customSubjects into labSubjectsList (ensuring classes are preserved)
       customSubjects.forEach(cs => {
-        const csCode = String(cs.code || '').trim().toLowerCase();
-        const csId = String(cs.id || '').toLowerCase();
+        const csCode = String(cs.code || '').trim().toUpperCase();
+        const csId = String(cs.id || '').trim().toUpperCase();
         if (exSubjSet.has(csCode) || exSubjSet.has(csId)) return;
-        const idx = labSubjectsList.findIndex(s => (s.code || '').trim().toLowerCase() === csCode || (s.id && s.id === cs.id));
+        const idx = labSubjectsList.findIndex(s => (s.code || '').trim().toUpperCase() === csCode || (s.id && s.id.toUpperCase() === csId));
         if (idx >= 0) {
-          labSubjectsList[idx] = { ...labSubjectsList[idx], ...cs };
+          const existingClasses = labSubjectsList[idx].classes || [];
+          const csClasses = cs.classes || [];
+          const mergedClasses = [...existingClasses];
+          csClasses.forEach(c => {
+            const cName = (c.name || '').trim().toUpperCase();
+            if (!mergedClasses.some(mc => (mc.name || '').trim().toUpperCase() === cName)) {
+              mergedClasses.push(c);
+            }
+          });
+          labSubjectsList[idx] = { ...labSubjectsList[idx], ...cs, classes: mergedClasses };
         } else {
           labSubjectsList.push(cs);
         }
@@ -7910,29 +7919,6 @@ int main() {
         return;
       }
 
-      // Un-exclude from localStorage tombstone and add to custom subjects
-      try {
-        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
-        if (Array.isArray(stored)) {
-          stored = stored.filter(x => 
-            String(x).toLowerCase() !== code.toLowerCase() && 
-            (!id || String(x).toLowerCase() !== id.toLowerCase())
-          );
-          localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
-        }
-
-        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
-        if (!Array.isArray(customSubjects)) customSubjects = [];
-        const subjObj = { id: id || `SUBJ-${code}`, code, icon, name, department, description };
-        const idx = customSubjects.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === id));
-        if (idx >= 0) {
-          customSubjects[idx] = { ...customSubjects[idx], ...subjObj };
-        } else {
-          customSubjects.push(subjObj);
-        }
-        localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
-      } catch (e) {}
-
       // If created while inside an Exam or Lab class view, ensure class is linked!
       let classes = existingSub?.classes ? [...existingSub.classes] : [];
       const activeClass = currentExamClass || currentLabClass;
@@ -7945,6 +7931,57 @@ int main() {
           degree: activeClass.degree || 'BS Computer Science',
           join_code: activeClass.join_code || `${code}-${activeClass.name}`
         });
+      }
+
+      const subjId = id || `SUBJ-${code}-${Date.now().toString().slice(-4)}`;
+      const fullSubjObj = {
+        id: subjId,
+        code,
+        icon,
+        name,
+        department,
+        description,
+        classes,
+        updated_at: new Date().toISOString()
+      };
+
+      // Un-exclude from localStorage tombstone and add to custom subjects WITH classes
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        if (Array.isArray(stored)) {
+          const codeUpper = code.toUpperCase();
+          const idUpper = subjId.toUpperCase();
+          stored = stored.filter(x => {
+            const u = String(x).trim().toUpperCase();
+            return u !== codeUpper && u !== idUpper;
+          });
+          localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+        }
+
+        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        if (!Array.isArray(customSubjects)) customSubjects = [];
+        const idx = customSubjects.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === subjId));
+        if (idx >= 0) {
+          customSubjects[idx] = { ...customSubjects[idx], ...fullSubjObj };
+        } else {
+          customSubjects.push(fullSubjObj);
+        }
+        localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+      } catch (e) {}
+
+      // Update in-memory labSubjectsList immediately
+      if (!labSubjectsList) labSubjectsList = [];
+      const inMemIdx = labSubjectsList.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === subjId));
+      if (inMemIdx >= 0) {
+        labSubjectsList[inMemIdx] = { ...labSubjectsList[inMemIdx], ...fullSubjObj };
+      } else {
+        labSubjectsList.push(fullSubjObj);
+      }
+
+      // Re-render immediately so teacher sees instant update
+      renderLabSubjects();
+      if (typeof renderExamSubjects === 'function') {
+        renderExamSubjects();
       }
 
       const payload = {
@@ -7967,13 +8004,23 @@ int main() {
         });
         const data = await res.json();
         if (data.success && data.subject) {
-          if (!labSubjectsList) labSubjectsList = [];
           const idx = labSubjectsList.findIndex(s => s.id === data.subject.id || s.code === data.subject.code);
           if (idx >= 0) {
             labSubjectsList[idx] = data.subject;
           } else {
             labSubjectsList.push(data.subject);
           }
+          // Update custom subjects in localStorage with server response
+          try {
+            let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+            if (Array.isArray(customSubjects)) {
+              const csIdx = customSubjects.findIndex(s => s.id === data.subject.id || s.code === data.subject.code);
+              if (csIdx >= 0) customSubjects[csIdx] = data.subject;
+              else customSubjects.push(data.subject);
+              localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+            }
+          } catch (e) {}
+
           applyClassAndSubjectExclusions();
           closeModal('subjectModal');
           showToast(data.message || 'Subject saved successfully!', '✅');
@@ -8001,8 +8048,8 @@ int main() {
         return;
       }
 
-      const targetId = subj?.id || subjId;
-      const targetCode = (subj?.code || '').toLowerCase();
+      const targetId = (subj?.id || subjId || '').trim();
+      const targetCode = (subj?.code || subjId || '').trim().toUpperCase();
 
       // Immediately persist tombstone in localStorage
       try {
@@ -8010,14 +8057,15 @@ int main() {
         if (!Array.isArray(stored)) stored = [];
         if (targetId && !stored.includes(targetId)) stored.push(targetId);
         if (targetCode && !stored.includes(targetCode)) stored.push(targetCode);
+        if (targetCode.toLowerCase() && !stored.includes(targetCode.toLowerCase())) stored.push(targetCode.toLowerCase());
         localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
 
         // Remove from custom subjects
         let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
         if (Array.isArray(customSubjects)) {
           customSubjects = customSubjects.filter(s => 
-            String(s.id || '').toLowerCase() !== String(targetId).toLowerCase() &&
-            String(s.code || '').trim().toLowerCase() !== targetCode
+            String(s.id || '').toUpperCase() !== targetId.toUpperCase() &&
+            String(s.code || '').trim().toUpperCase() !== targetCode
           );
           localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
         }
@@ -8025,14 +8073,21 @@ int main() {
 
       // Immediately purge from in-memory state
       labSubjectsList = (labSubjectsList || []).filter(s => 
-        s.id !== targetId && s.subject_id !== targetId && 
-        String(s.code || '').toLowerCase() !== targetCode
+        String(s.id || '').toUpperCase() !== targetId.toUpperCase() && 
+        String(s.subject_id || '').toUpperCase() !== targetId.toUpperCase() && 
+        String(s.code || '').trim().toUpperCase() !== targetCode
       );
 
-      if (currentLabSubject && (currentLabSubject.id === targetId || String(currentLabSubject.code || '').toLowerCase() === targetCode)) {
+      if (currentLabSubject && (
+        String(currentLabSubject.id || '').toUpperCase() === targetId.toUpperCase() || 
+        String(currentLabSubject.code || '').trim().toUpperCase() === targetCode
+      )) {
         currentLabSubject = null;
       }
-      if (currentExamSubject && (currentExamSubject.id === targetId || String(currentExamSubject.code || '').toLowerCase() === targetCode)) {
+      if (currentExamSubject && (
+        String(currentExamSubject.id || '').toUpperCase() === targetId.toUpperCase() || 
+        String(currentExamSubject.code || '').trim().toUpperCase() === targetCode
+      )) {
         currentExamSubject = null;
       }
 
@@ -8046,7 +8101,7 @@ int main() {
         const res = await fetch('/api/lab-subjects/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: targetId })
+          body: JSON.stringify({ id: targetId, code: targetCode })
         });
         const data = await res.json();
         if (data.success) {

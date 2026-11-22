@@ -69,6 +69,16 @@ async function run() {
     console.log('PASS: BSCS-3B is completely absent from /api/teacher/dashboard-data.');
   }
 
+  // 1b. Check that deleted demo subjects CS-301 and CS-401 are absent
+  const cs301InDash = (dashData.lab_subjects || []).some(s => s.code === 'CS-301' || s.id === 'SUBJ-CS301-0140');
+  const cs401InDash = (dashData.lab_subjects || []).some(s => s.code === 'CS-401' || s.id === 'SUBJ-CS401-3046');
+  if (cs301InDash || cs401InDash) {
+    console.error('FAIL: Deleted demo subjects (CS-301 / CS-401) found in dashboard data!', { cs301InDash, cs401InDash });
+    process.exit(1);
+  } else {
+    console.log('PASS: Deleted demo subjects CS-301 and CS-401 are completely absent from /api/teacher/dashboard-data.');
+  }
+
   // 2. Check /api/lab-subjects
   const subjData = await get('/api/lab-subjects');
   let bscsInSubjClasses = false;
@@ -124,6 +134,54 @@ async function run() {
     process.exit(1);
   }
   console.log('PASS: TEST-SECT-99 is permanently removed from /api/lab-subjects.');
+
+  // 7. Save a new test subject with a class
+  const saveSubjRes = await post('/api/lab-subjects/save', {
+    code: 'TEST-SUBJ-88',
+    name: 'Advanced Algorithms Persistence Test',
+    department: 'Computer Science',
+    class_name: 'TEST-SECT-PERM',
+    session: '2024-2028',
+    semester: 'Semester 4',
+    degree: 'BS Computer Science'
+  });
+  if (!saveSubjRes.success || !saveSubjRes.subject) {
+    console.error('FAIL: Could not save test subject', saveSubjRes);
+    process.exit(1);
+  }
+  console.log('PASS: Successfully saved test subject TEST-SUBJ-88 with enrolled class.');
+
+  // 8. Verify the test subject exists and has its class
+  const verifySubjRes = await get('/api/lab-subjects');
+  const foundSubj = (verifySubjRes.lab_subjects || []).find(s => s.code === 'TEST-SUBJ-88');
+  if (!foundSubj || !(foundSubj.classes || []).some(c => c.name === 'TEST-SECT-PERM')) {
+    console.error('FAIL: TEST-SUBJ-88 or its class TEST-SECT-PERM not found!', foundSubj);
+    process.exit(1);
+  }
+  console.log('PASS: TEST-SUBJ-88 and its class verified in /api/lab-subjects.');
+
+  // 9. Delete the test subject
+  const delSubjRes = await post('/api/lab-subjects/delete', {
+    id: foundSubj.id,
+    code: 'TEST-SUBJ-88'
+  });
+  if (!delSubjRes.success) {
+    console.error('FAIL: Could not delete test subject', delSubjRes);
+    process.exit(1);
+  }
+  console.log('PASS: Successfully deleted test subject TEST-SUBJ-88.');
+
+  // 10. Verify test subject is permanently gone
+  const afterDelSubj = await get('/api/lab-subjects');
+  const stillFoundSubj = (afterDelSubj.lab_subjects || []).some(s => s.code === 'TEST-SUBJ-88' || s.id === foundSubj.id);
+  if (stillFoundSubj) {
+    console.error('FAIL: TEST-SUBJ-88 still found in /api/lab-subjects after deletion!');
+    process.exit(1);
+  }
+  console.log('PASS: TEST-SUBJ-88 is permanently removed and tombstoned.');
+
+  // Clean up test class
+  await post('/api/lab-classes/delete', { name: 'TEST-SECT-PERM' });
 
   console.log('--- ALL CLASS & SUBJECT PERSISTENCE CHECKS PASSED ---');
 }

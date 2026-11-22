@@ -3755,6 +3755,40 @@ async function requestListener(req, res) {
         );
       }
 
+      // Un-exclude associated classes if previously tombstoned
+      if (Array.isArray(db.excluded_classes) && Array.isArray(updatedSubj.classes)) {
+        const activeClassIdentifiers = new Set();
+        updatedSubj.classes.forEach(c => {
+          if (c.id) activeClassIdentifiers.add(String(c.id).trim().toUpperCase());
+          if (c.name) activeClassIdentifiers.add(String(c.name).trim().toUpperCase());
+        });
+        db.excluded_classes = db.excluded_classes.filter(c => 
+          !activeClassIdentifiers.has(String(c).trim().toUpperCase())
+        );
+      }
+
+      // Ensure classes exist in global db.classes
+      if (!Array.isArray(db.classes)) db.classes = [];
+      if (Array.isArray(updatedSubj.classes)) {
+        updatedSubj.classes.forEach(c => {
+          if (!c || !c.name) return;
+          const existsInClasses = db.classes.some(dc => 
+            (dc.id && c.id && dc.id === c.id) || 
+            (dc.name && dc.name.toUpperCase() === c.name.toUpperCase())
+          );
+          if (!existsInClasses) {
+            db.classes.push({
+              id: c.id || `CLS-${c.name.replace(/[^a-zA-Z0-9]/g, '')}`,
+              name: c.name,
+              session: c.session || "2024-2028",
+              semester: c.semester || "Semester 4",
+              degree: c.degree || "BS Computer Science",
+              join_code: c.join_code
+            });
+          }
+        });
+      }
+
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
@@ -3772,26 +3806,38 @@ async function requestListener(req, res) {
     try {
       const data = await parseJSONBody(req);
       const db = readDB();
-      if (!data.id) return sendJSON(res, 400, { success: false, message: "Subject ID required." });
+      const targetId = (data.id || '').trim();
+      const targetCode = (data.code || data.id || '').trim().toUpperCase();
+      if (!targetId && !targetCode) return sendJSON(res, 400, { success: false, message: "Subject ID or Code required." });
 
-      const idx = (db.lab_subjects || []).findIndex(s => s.id === data.id || (s.code && s.code.toLowerCase() === data.id.toLowerCase()));
-      if (idx === -1) return sendJSON(res, 404, { success: false, message: "Subject not found." });
+      const idx = (db.lab_subjects || []).findIndex(s => 
+        (targetId && (s.id === targetId || String(s.id).toUpperCase() === targetId.toUpperCase())) || 
+        (s.code && s.code.toUpperCase() === targetCode)
+      );
 
-      const removed = db.lab_subjects.splice(idx, 1)[0];
+      let removed = null;
+      if (idx !== -1) {
+        removed = db.lab_subjects.splice(idx, 1)[0];
+      }
+
+      const removedId = removed ? removed.id : targetId;
+      const removedCode = removed ? removed.code : targetCode;
+
       if (Array.isArray(db.labs)) {
-        db.labs = db.labs.filter(l => l.subject_id !== removed.id && l.course_code !== removed.code);
+        db.labs = db.labs.filter(l => l.subject_id !== removedId && l.course_code !== removedCode);
       }
 
       // Record in tombstone list so cold starts never resurrect it
       if (!db.excluded_subjects) db.excluded_subjects = [];
-      if (removed.id && !db.excluded_subjects.includes(removed.id)) db.excluded_subjects.push(removed.id);
-      if (removed.code && !db.excluded_subjects.includes(removed.code)) db.excluded_subjects.push(removed.code);
+      [removedId, removedCode, targetId, targetCode].forEach(t => {
+        if (t && !db.excluded_subjects.includes(t)) db.excluded_subjects.push(t);
+      });
 
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
-        message: `Subject "${removed.name}" deleted successfully.`,
-        lab_subjects: db.lab_subjects
+        message: `Subject "${removed ? removed.name : targetCode}" deleted successfully.`,
+        lab_subjects: db.lab_subjects || []
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });

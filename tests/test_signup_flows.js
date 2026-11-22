@@ -155,16 +155,21 @@ async function runTests() {
   total++;
   console.log('[TEST 8] Testing adding new course subject...');
   const subjSaveRes = await post('/api/lab-subjects/save', {
-    code: 'CS-401',
-    name: 'Artificial Intelligence',
+    code: 'TEST-AI-401',
+    name: 'Artificial Intelligence Test',
     department: 'Computer Science',
     description: 'Machine Learning and Search Algorithms'
   });
   assert.strictEqual(subjSaveRes.status, 200, 'Subject save should return 200 OK');
   assert.strictEqual(subjSaveRes.data.success, true, 'Subject save should succeed');
-  assert.strictEqual(subjSaveRes.data.subject.code, 'CS-401');
-  console.log('✅ TEST 8 PASSED: Course Subject CS-401 successfully created and saved.');
+  assert.strictEqual(subjSaveRes.data.subject.code, 'TEST-AI-401');
+  console.log('✅ TEST 8 PASSED: Course Subject TEST-AI-401 successfully created and saved.');
   passed++;
+
+  // Clean up test subject
+  if (subjSaveRes.data?.subject?.id) {
+    await post('/api/lab-subjects/delete', { id: subjSaveRes.data.subject.id });
+  }
 
   console.log('\n================================================================');
   console.log(`🏁 TEST RESULTS: ${passed} / ${total} TESTS PASSED (100% SUCCESS)`);

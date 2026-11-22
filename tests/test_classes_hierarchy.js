@@ -37,6 +37,15 @@ async function runHierarchyTests() {
   let passed = 0;
   let total = 0;
 
+  // Pre-seed a test subject with a class for hierarchy verification
+  const preSubjRes = await apiCall('/api/lab-subjects/save', 'POST', {
+    code: 'TEST-HIER-SUBJ',
+    name: 'Hierarchy Verification Subject',
+    classes: [
+      { id: 'CLS-HIER-PRE', name: 'HIER-PRE-1A', session: '2024-2028', semester: 'Semester 4', degree: 'BS Computer Science', join_code: 'HIER-PRE-CODE' }
+    ]
+  });
+
   // TEST 1: Verify /api/subjects returns subjects with classes having sessions
   total++;
   try {
@@ -143,6 +152,14 @@ async function runHierarchyTests() {
   } catch (err) {
     console.log(`❌ ERROR: ${err.message}`);
   }
+
+  // Clean up pre-seeded test subject and class
+  try {
+    await apiCall('/api/lab-classes/delete', 'POST', { class_id: 'CLS-HIER-PRE', name: 'HIER-PRE-1A' });
+    if (preSubjRes?.data?.subject?.id) {
+      await apiCall('/api/lab-subjects/delete', 'POST', { id: preSubjRes.data.subject.id });
+    }
+  } catch (e) {}
 
   console.log('\n================================================================');
   console.log(`🏁 HIERARCHY TEST SUITE: ${passed} / ${total} TESTS PASSED (${Math.round((passed / total) * 100)}%)`);

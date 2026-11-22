@@ -585,24 +585,24 @@ async function runTests() {
   // TEST 22: MS Teams / Google Classroom Style Code Enrollment System
   total++;
   console.log(`\n[TEST 22] Testing Classroom Code Enrollment System (/api/students/join-class)...`);
-  await post('/api/lab-subjects/save', {
-    code: 'CS-301',
-    name: 'Data Structures & Algorithms',
+  const testSubjRes = await post('/api/lab-subjects/save', {
+    code: 'CS-TESTJOIN',
+    name: 'Classroom Enrollment Test Subject',
     classes: [
-      { id: 'CLS-TEST-JOIN', name: 'TEST-JOIN-SEC', session: 'Fall', semester: 'Semester 3', degree: 'BS Computer Science', join_code: 'CS301-TESTJOIN' }
+      { id: 'CLS-TEST-JOIN', name: 'TEST-JOIN-SEC', session: 'Fall', semester: 'Semester 3', degree: 'BS Computer Science', join_code: 'CSTESTJOIN-TESTJOINSEC' }
     ]
   });
   const joinSuccessRes = await post('/api/students/join-class', {
     student_id: student1_id,
     student_name: 'Abdul Rehman',
-    join_code: 'CS301-TESTJOIN'
+    join_code: 'CSTESTJOIN-TESTJOINSEC'
   });
   const enrolledClassesRes = await get(`/api/students/enrolled-classes?student_id=${student1_id}`);
-  const hasCS301 = (enrolledClassesRes.data?.subjects || []).some(s => s.code === 'CS-301');
+  const hasCS301 = (enrolledClassesRes.data?.subjects || []).some(s => s.code === 'CS-TESTJOIN');
   const duplicateJoinRes = await post('/api/students/join-class', {
     student_id: student1_id,
     student_name: 'Abdul Rehman',
-    join_code: 'cs301-testjoin'
+    join_code: 'cstestjoin-testjoinsec'
   });
   const invalidJoinRes = await post('/api/students/join-class', {
     student_id: student1_id,
@@ -619,7 +619,7 @@ async function runTests() {
       invalidJoinRes.data.success === false) {
     console.log(`✅ TEST 22 PASSED: MS Teams / Classroom code enrollment verified.`);
     console.log(`   1. Class TEST-JOIN-SEC joined successfully.`);
-    console.log(`   2. Enrolled classes list reflects CS-301.`);
+    console.log(`   2. Enrolled classes list reflects CS-TESTJOIN.`);
     console.log(`   3. Duplicate join handled gracefully (already_enrolled = true).`);
     console.log(`   4. Invalid join code strictly rejected (404 Not Found).`);
     passed++;
@@ -627,8 +627,11 @@ async function runTests() {
     console.error(`❌ TEST 22 FAILED:`, { joinSuccessRes, enrolledClassesRes, duplicateJoinRes, invalidJoinRes });
   }
 
-  // Clean up test class so it never pollutes the database
+  // Clean up test class and test subject so it never pollutes the database
   await post('/api/lab-classes/delete', { class_id: 'CLS-TEST-JOIN', name: 'TEST-JOIN-SEC' });
+  if (testSubjRes.data?.subject?.id) {
+    await post('/api/lab-subjects/delete', { id: testSubjRes.data.subject.id });
+  }
 
   // Reset mock SMTP and clean up test data after tests complete
   try {
