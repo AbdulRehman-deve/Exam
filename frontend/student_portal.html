@@ -3853,6 +3853,7 @@ Press any key to continue . . .</div>
 
           // Initialize Candidate Dashboard with Hero Profile & History
           await initCandidateDashboard();
+          startStudentPortalHeartbeat();
 
           showScreen('screenBriefing');
         } else {
@@ -4504,6 +4505,17 @@ int main() {
           data = { success: false, message: 'Server responded with status ' + res.status };
         }
         if (res.ok && data.success) {
+          if (data.class && data.class.name && studentSession) {
+            studentSession.section = data.class.name;
+            studentSession.class_id = data.class.id;
+            try {
+              localStorage.setItem('nigraan_student_session', JSON.stringify(studentSession));
+            } catch(e){}
+            const heroSec = document.getElementById('heroStudentSection');
+            if (heroSec) heroSec.innerText = `Section: ${studentSession.section}`;
+            const profSec = document.getElementById('profileSection');
+            if (profSec) profSec.value = studentSession.section;
+          }
           if (succBox) {
             succBox.innerHTML = `<strong>🎉 Success!</strong> You have joined <strong>${escapeHtml(data.subject?.name || 'Course')}</strong> (${escapeHtml(data.class?.name || 'Class')})!`;
             succBox.style.display = 'block';
@@ -5688,13 +5700,18 @@ int main() {
 
       // Server synchronization for question timestamp & code
       const currentLabId = activeLabForIde.lab_id || studentCurrentLab?.id || activeLabForIde.id;
-      const studentRoll = (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
+      const studentRoll = (studentSession && studentSession.student_id) ||
+        (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
         (typeof currentCandidate !== 'undefined' && (currentCandidate.rollNumber || currentCandidate.roll_no)) ||
         'FA22-BCS-005';
-      const studentName = (typeof candidateState !== 'undefined' && candidateState.fullName) ||
+      const studentName = (studentSession && (studentSession.student_name || studentSession.name)) ||
+        (typeof candidateState !== 'undefined' && candidateState.fullName) ||
         (typeof currentCandidate !== 'undefined' && (currentCandidate.fullName || currentCandidate.name)) ||
         'Abdul Rehman';
-      const studentSection = studentCurrentClass?.name || 'BSCS-3B';
+      const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
+      const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
+        (studentSession && studentSession.section) ||
+        'BSCS-4A';
 
       fetch('/api/labs/submissions/save-question', {
         method: 'POST',
@@ -5704,6 +5721,7 @@ int main() {
           question_id: activeLabForIde.id,
           student_id: studentRoll,
           student_name: studentName,
+          student_email: studentEmail,
           student_roll: studentRoll,
           class_section: studentSection,
           code: code
@@ -5732,13 +5750,18 @@ int main() {
         return;
       }
 
-      const studentRoll = (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
+      const studentRoll = (studentSession && studentSession.student_id) ||
+        (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
         (typeof currentCandidate !== 'undefined' && (currentCandidate.rollNumber || currentCandidate.roll_no)) ||
         'FA22-BCS-005';
-      const studentName = (typeof candidateState !== 'undefined' && candidateState.fullName) ||
+      const studentName = (studentSession && (studentSession.student_name || studentSession.name)) ||
+        (typeof candidateState !== 'undefined' && candidateState.fullName) ||
         (typeof currentCandidate !== 'undefined' && (currentCandidate.fullName || currentCandidate.name)) ||
         'Abdul Rehman';
-      const studentSection = studentCurrentClass?.name || 'BSCS-3B';
+      const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
+      const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
+        (studentSession && studentSession.section) ||
+        'BSCS-4A';
 
       try {
         const res = await fetch('/api/labs/submissions/submit-lab', {
@@ -5748,6 +5771,7 @@ int main() {
             lab_id: lab.id,
             student_id: studentRoll,
             student_name: studentName,
+            student_email: studentEmail,
             student_roll: studentRoll,
             class_section: studentSection
           })
@@ -5763,6 +5787,7 @@ int main() {
           showFloatingExamToast(`✅ "${lab.title}" successfully submitted to instructor!`, 'success');
           const statusEl = document.getElementById('labIdeStatusMsg');
           if (statusEl) statusEl.innerText = `✅ Submitted at ${new Date().toLocaleTimeString()}`;
+          await loadStudentExamHistory();
         } else {
           alert(data.message || 'Error submitting lab');
         }
@@ -5976,11 +6001,42 @@ int main() {
       showFloatingExamToast('🧹 Terminal cleared.', 'info');
     }
 
+    let studentPortalHeartbeatInterval = null;
+    function startStudentPortalHeartbeat() {
+      if (studentPortalHeartbeatInterval) clearInterval(studentPortalHeartbeatInterval);
+      const ping = () => {
+        if (!studentSession || !studentSession.student_id) return;
+        const examScreen = document.getElementById('screenExam');
+        const isInExam = examScreen && examScreen.classList.contains('active');
+        if (isInExam) return; // In-exam 5s interval handles it
+
+        fetch('/api/session/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            student_id: studentSession.student_id,
+            session_token: studentSession.session_token,
+            student_name: studentSession.student_name,
+            email: studentSession.email,
+            section: studentSession.section || 'BSCS-4A',
+            class_section: studentSession.section || 'BSCS-4A',
+            quiz_id: currentQuiz?.id || null,
+            quiz_title: currentQuiz?.title || null,
+            course_code: currentQuiz?.course_code || null,
+            exam_status: currentQuiz ? 'IN_PROGRESS' : 'ONLINE'
+          })
+        }).catch(() => {});
+      };
+      ping();
+      studentPortalHeartbeatInterval = setInterval(ping, 15000);
+    }
+
     // Sign out of current student workstation session
     async function logoutStudent() {
       try {
         const confirmed = await nigraanConfirm('Are you sure you want to end your candidate session on this workstation?');
         if (confirmed) {
+          if (studentPortalHeartbeatInterval) clearInterval(studentPortalHeartbeatInterval);
           try {
             localStorage.removeItem('nigraan_student_session');
             sessionStorage.removeItem('nigraan_student_session');
@@ -10927,6 +10983,13 @@ ${doc.innerHTML}
         const payload = {
           student_id: studentSession.student_id,
           session_token: studentSession.session_token,
+          student_name: studentSession.student_name,
+          email: studentSession.email,
+          section: studentSession.section || 'BSCS-4A',
+          class_section: studentSession.section || 'BSCS-4A',
+          quiz_id: currentQuiz?.id || null,
+          quiz_title: currentQuiz?.title || null,
+          course_code: currentQuiz?.course_code || null,
           elapsed_seconds: elapsedSeconds,
           violations_count: studentViolationLogs.length,
           answers: studentAnswers,
@@ -10935,6 +10998,7 @@ ${doc.innerHTML}
           draft_dev_cpp: devCppVal,
           is_frozen: isTimerFrozen,
           freeze_reason: freezeReason,
+          exam_status: 'IN_PROGRESS'
         };
 
         if (isTimerFrozen && freezeReason === 'inactivity') {
@@ -11513,7 +11577,12 @@ ${doc.innerHTML}
       const payload = {
         student_id: studentSession.student_id,
         session_token: studentSession.session_token,
+        student_name: studentSession.student_name,
+        student_email: studentSession.email,
+        class_section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
         quiz_id: currentQuiz?.id || 'QUIZ-CS201',
+        quiz_title: currentQuiz?.title || 'Midterm Examination',
+        course_code: currentQuiz?.course_code || 'CS-201',
         answers: studentAnswers,
         dev_cpp_code: document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "",
         elapsed_seconds: elapsedSeconds,
@@ -11542,7 +11611,7 @@ ${doc.innerHTML}
             ...data.submission,
             student_name: studentSession.student_name,
             student_email: studentSession.email,
-            class_section: studentSession.section || 'BSCS-4A',
+            class_section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
             department: studentSession.department || 'Computer Science',
             course_code: currentQuiz?.course_code || 'CS-201',
             quiz_title: currentQuiz?.title || 'Midterm Examination',
@@ -11574,7 +11643,11 @@ ${doc.innerHTML}
           viewAndDownloadSubmittedDossier(currentViewedSubmission.id);
         }
 
-        alert(isAuto ? '⏰ Exam time has concluded! Paper auto-submitted. Returned to your student dashboard.' : '✅ Examination paper submitted successfully! Returned to your student dashboard.');
+        if (res.ok && data.success) {
+          alert(isAuto ? '⏰ Exam time has concluded! Paper auto-submitted. Returned to your student dashboard.' : '✅ Examination paper submitted successfully! Returned to your student dashboard.');
+        } else {
+          alert(data.message || 'Submission warning: Please verify your record in exam history.');
+        }
       } catch (err) {
         // Exit Fullscreen Mode on fallback
         try {
@@ -11612,6 +11685,7 @@ ${doc.innerHTML}
               studentSession = parsed;
               await initCandidateDashboard();
               showScreen('screenBriefing');
+              startStudentPortalHeartbeat();
             }
           } catch (e) {
             console.warn('Session parse error:', e);

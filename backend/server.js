@@ -346,8 +346,8 @@ function pruneStaleActiveSessions(db) {
   if (!db || !db.active_sessions) return false;
   let modified = false;
   const now = Date.now();
-  // 120 seconds (2 mins) without heartbeat means candidate has disconnected
-  const MAX_INACTIVE_MS = 120 * 1000;
+  // 300 seconds (5 mins) without heartbeat means candidate has disconnected
+  const MAX_INACTIVE_MS = 300 * 1000;
   for (const studentId of Object.keys(db.active_sessions)) {
     const s = db.active_sessions[studentId];
     if (!s) continue;
@@ -982,7 +982,12 @@ async function requestListener(req, res) {
           const normStudentId = String(student_id).trim().toUpperCase();
           if (db.active_sessions && db.active_sessions[normStudentId]) {
             db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
+            db.active_sessions[normStudentId].quiz_title = matchedQuiz.title;
+            db.active_sessions[normStudentId].course_code = matchedQuiz.course_code;
+            if (matchedQuiz.class_section) db.active_sessions[normStudentId].section = matchedQuiz.class_section;
             db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+            db.active_sessions[normStudentId].exam_status = 'IN_PROGRESS';
+            db.active_sessions[normStudentId].last_heartbeat = new Date().toISOString();
             savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
             savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
             writeDB(db);
@@ -1020,7 +1025,12 @@ async function requestListener(req, res) {
         const normStudentId = String(student_id).trim().toUpperCase();
         if (db.active_sessions && db.active_sessions[normStudentId]) {
           db.active_sessions[normStudentId].quiz_id = matchedQuiz.id;
+          db.active_sessions[normStudentId].quiz_title = matchedQuiz.title;
+          db.active_sessions[normStudentId].course_code = matchedQuiz.course_code;
+          if (matchedQuiz.class_section) db.active_sessions[normStudentId].section = matchedQuiz.class_section;
           db.active_sessions[normStudentId].teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+          db.active_sessions[normStudentId].exam_status = 'IN_PROGRESS';
+          db.active_sessions[normStudentId].last_heartbeat = new Date().toISOString();
           savedDraftAnswers = db.active_sessions[normStudentId].draft_answers || null;
           savedDraftDevCpp = db.active_sessions[normStudentId].draft_dev_cpp || null;
           writeDB(db);
@@ -2595,20 +2605,51 @@ async function requestListener(req, res) {
         (normEmail && s.email && s.email.toLowerCase() === normEmail)
       ) || {};
 
+      // If student was not found in registered students, attempt lookup from active sessions or submissions
+      if (!studentObj.student_id && !studentObj.email) {
+        const sessionKey = Object.keys(db.active_sessions || {}).find(k => {
+          const s = db.active_sessions[k];
+          return (normId && k.toUpperCase() === normId) ||
+                 (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+                 (normEmail && s.email && s.email.toLowerCase() === normEmail);
+        });
+        if (sessionKey) {
+          const sess = db.active_sessions[sessionKey];
+          studentObj.student_id = sess.student_id || sessionKey;
+          studentObj.email = sess.email || sess.student_email;
+          studentObj.full_name = sess.student_name;
+          studentObj.section = sess.class_section || sess.section;
+          studentObj.department = sess.department;
+        }
+      }
+
+      if (!studentObj.student_id && !studentObj.email) {
+        const subMatch = (db.submissions || []).find(s =>
+          (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+          (normEmail && (s.student_email || s.email) && (s.student_email || s.email).toLowerCase() === normEmail)
+        );
+        if (subMatch) {
+          studentObj.student_id = subMatch.student_id;
+          studentObj.email = subMatch.student_email || subMatch.email;
+          studentObj.full_name = subMatch.student_name;
+          studentObj.section = subMatch.class_section || subMatch.section;
+        }
+      }
+
       const effectiveId = normId || (studentObj.student_id ? studentObj.student_id.toUpperCase() : "");
       const effectiveEmail = normEmail || (studentObj.email ? studentObj.email.toLowerCase() : "");
-      const effectiveSection = (studentObj.section || "BSCS-4A").trim();
+      const effectiveSection = (studentObj.section || "BSCS-3A").trim();
 
       // Helper to match student
       const isStudentMatch = (sId, sEmail) => {
-        const matchId = effectiveId && sId && sId.toUpperCase() === effectiveId;
-        const matchEmail = effectiveEmail && sEmail && sEmail.toLowerCase() === effectiveEmail;
-        return matchId || matchEmail;
+        const idMatch = Boolean(effectiveId && sId && sId.toString().trim().toUpperCase() === effectiveId);
+        const emailMatch = Boolean(effectiveEmail && sEmail && sEmail.toString().trim().toLowerCase() === effectiveEmail);
+        return idMatch || emailMatch;
       };
 
       // 1. Collect Quiz Submissions
       const quizRecords = (db.submissions || []).filter(sub => {
-        return isStudentMatch(sub.student_id, sub.student_email);
+        return isStudentMatch(sub.student_id, sub.student_email || sub.email);
       }).map(sub => {
         const quiz = (db.quizzes || []).find(q => q.id === sub.quiz_id) || {};
         const totalExamMarks = (quiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0) || (sub.total_marks || 50);
@@ -2643,7 +2684,7 @@ async function requestListener(req, res) {
 
       // 2. Collect Lab Evaluations Submissions
       const labRecords = (db.lab_submissions || []).filter(lsub => {
-        return isStudentMatch(lsub.student_id, lsub.student_email);
+        return isStudentMatch(lsub.student_id, lsub.student_email || lsub.email);
       }).map(lsub => {
         const lab = (db.labs || []).find(l => l.id === lsub.lab_id) || {};
         const courseCode = (lab.course_code || lsub.course_code || "CS-201").split(' ')[0].trim();
@@ -3234,12 +3275,48 @@ async function requestListener(req, res) {
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
 
-      const session = db.active_sessions[normStudentId];
-      if (!session || session.session_token !== session_token) {
-        return sendJSON(res, 401, { success: false, message: "Invalid or expired session. Terminating exam access." });
+      if (!db.active_sessions) db.active_sessions = {};
+      let session = db.active_sessions[normStudentId];
+
+      if (!session) {
+        // Re-hydrate session from student roster so heartbeat keeps them online
+        const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (studentObj || session_token) {
+          session = {
+            session_token: session_token || `session-${Date.now()}`,
+            student_id: normStudentId,
+            student_name: (studentObj && (studentObj.full_name || studentObj.name)) || body.student_name || "Student",
+            email: (studentObj && studentObj.email) || body.email || `${normStudentId.toLowerCase()}@university.edu.pk`,
+            section: body.section || body.class_section || (studentObj && studentObj.section) || "BSCS-4A",
+            department: (studentObj && studentObj.department) || "Computer Science",
+            quiz_id: body.quiz_id || (db.quizzes && db.quizzes[0] && db.quizzes[0].id) || "",
+            quiz_title: body.quiz_title || "",
+            course_code: body.course_code || "",
+            started_at: new Date().toISOString(),
+            last_heartbeat: new Date().toISOString(),
+            violations_count: 0,
+            violation_logs: [],
+            exam_status: body.exam_status || (body.quiz_id ? 'IN_PROGRESS' : 'ONLINE'),
+            status: 'ACTIVE'
+          };
+          db.active_sessions[normStudentId] = session;
+        } else {
+          return sendJSON(res, 401, { success: false, message: "Invalid or expired session. Terminating exam access." });
+        }
       }
 
       session.last_heartbeat = new Date().toISOString();
+      if (body.section || body.class_section) session.section = (body.section || body.class_section).trim();
+      if (body.quiz_id) session.quiz_id = body.quiz_id;
+      if (body.quiz_title) session.quiz_title = body.quiz_title;
+      if (body.course_code) session.course_code = body.course_code;
+      if (body.teacher_name) session.teacher_name = body.teacher_name;
+      if (body.elapsed_seconds !== undefined) session.elapsed_seconds = body.elapsed_seconds;
+      if (body.exam_status) {
+        session.exam_status = body.exam_status;
+      } else if (body.quiz_id || draft_answers || draft_dev_cpp) {
+        session.exam_status = 'IN_PROGRESS';
+      }
 
       // Continuous auto-save of draft answers and Dev-C++ code
       if (draft_answers) session.draft_answers = draft_answers;
@@ -3290,9 +3367,26 @@ async function requestListener(req, res) {
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
 
-      const session = db.active_sessions[normStudentId];
-      if (!session || session.session_token !== session_token) {
-        return sendJSON(res, 401, { success: false, message: "Unauthorized submission or invalid session." });
+      if (!db.active_sessions) db.active_sessions = {};
+      let session = db.active_sessions[normStudentId];
+      const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+
+      // If session was pruned or missing, re-hydrate so exam submission is NEVER lost!
+      if (!session && (studentObj || normStudentId)) {
+        session = {
+          session_token: session_token || `rehydrated-${Date.now()}`,
+          student_id: normStudentId,
+          student_name: payload.student_name || (studentObj && (studentObj.full_name || studentObj.name)) || "Student",
+          email: payload.student_email || (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`,
+          section: payload.class_section || (studentObj && studentObj.section) || "BSCS-4A",
+          department: (studentObj && studentObj.department) || "Computer Science",
+          quiz_id: quiz_id,
+          started_at: new Date(Date.now() - (elapsed_seconds || 60) * 1000).toISOString(),
+          last_heartbeat: new Date().toISOString(),
+          violations_count: Array.isArray(violation_logs) ? violation_logs.length : 0,
+          status: 'ACTIVE'
+        };
+        db.active_sessions[normStudentId] = session;
       }
 
       const submittedAt = new Date().toISOString();
@@ -3331,27 +3425,30 @@ async function requestListener(req, res) {
       });
 
       const quiz = (db.quizzes || []).find(q => q.id === quiz_id) || {};
-      const assignedTeacherName = quiz.teacher_name || session.teacher_name || "Course Instructor";
+      const assignedTeacherName = quiz.teacher_name || (session && session.teacher_name) || "Course Instructor";
+      const resolvedSection = (payload.class_section || (session && session.section) || (studentObj && studentObj.section) || quiz.class_section || "BSCS-4A").trim();
+      const resolvedName = (payload.student_name || (session && session.student_name) || (studentObj && (studentObj.full_name || studentObj.name)) || "Student").trim();
+      const resolvedEmail = (payload.student_email || (session && session.email) || (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
 
       const submissionRecord = {
-        id: `SUB-${Date.now()}`,
+        id: `SUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
         quiz_id: quiz_id,
-        access_code: quiz.access_code || session.access_code || "",
-        quiz_title: quiz.title || quiz_id,
-        course_code: quiz.course_code || "CS-201",
+        access_code: quiz.access_code || (session ? session.access_code : "") || "",
+        quiz_title: quiz.title || payload.quiz_title || quiz_id,
+        course_code: quiz.course_code || payload.course_code || "CS-201",
         quiz_type: quiz.quiz_type || "Midterm Exam",
-        class_section: quiz.class_section || "BSCS-4A",
+        class_section: resolvedSection,
         teacher_name: assignedTeacherName,
         student_id: normStudentId,
-        student_name: session.student_name,
-        student_email: session.email,
-        answers: answers || session.draft_answers || {},
-        dev_cpp_code: dev_cpp_code || session.draft_dev_cpp || "",
+        student_name: resolvedName,
+        student_email: resolvedEmail,
+        answers: answers || (session ? session.draft_answers : {}) || {},
+        dev_cpp_code: dev_cpp_code || (session ? session.draft_dev_cpp : "") || "",
         submitted_at: submittedAt,
-        elapsed_seconds: elapsed_seconds,
-        duration_seconds: duration_seconds,
+        elapsed_seconds: elapsed_seconds || 0,
+        duration_seconds: duration_seconds || (quiz.duration_minutes ? quiz.duration_minutes * 60 : 3600),
         submission_status: submissionStatus, // 'ON_TIME' or 'AUTO_SUBMITTED'
-        late_seconds: Math.max(0, elapsed_seconds - duration_seconds),
+        late_seconds: Math.max(0, (elapsed_seconds || 0) - (duration_seconds || 3600)),
         late_label: lateLabel,
         violations_count: combinedViolationLogs.length,
         violation_logs: combinedViolationLogs,
@@ -3359,6 +3456,7 @@ async function requestListener(req, res) {
         teacher_feedback: ""
       };
 
+      if (!Array.isArray(db.submissions)) db.submissions = [];
       db.submissions.unshift(submissionRecord);
 
       // Release active session lock
@@ -5052,18 +5150,25 @@ async function requestListener(req, res) {
       const db = readDB();
       if (!db.lab_submissions) db.lab_submissions = [];
 
+      const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+      const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === studentId) || {};
+      const resolvedName = (data.student_name || studentObj.full_name || studentObj.name || 'Student').trim();
+      const resolvedEmail = (data.student_email || studentObj.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
+      const resolvedSection = (data.class_section || studentObj.section || targetLab.class_section || 'BSCS-4A').trim();
+      const resolvedCode = targetLab.course_code || data.course_code || 'CS-201';
+
       let sub = db.lab_submissions.find(s => String(s.lab_id) === String(labId) && s.student_id.toUpperCase() === studentId);
       if (!sub) {
-        const targetLab = (db.labs || []).find(l => l.id === labId) || {};
         sub = {
           id: `LSUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
           lab_id: labId,
           lab_number: targetLab.lab_number || 'Lab',
           lab_title: targetLab.title || 'Practical Lab',
-          course_code: targetLab.course_code || 'CS-201',
-          class_section: targetLab.class_section || 'BSCS-3B',
+          course_code: resolvedCode,
+          class_section: resolvedSection,
           student_id: studentId,
-          student_name: studentName,
+          student_name: resolvedName,
+          student_email: resolvedEmail,
           status: 'IN_PROGRESS',
           questions_progress: {},
           submitted_at: null,
@@ -5071,6 +5176,11 @@ async function requestListener(req, res) {
           updated_at: new Date().toISOString()
         };
         db.lab_submissions.push(sub);
+      } else {
+        sub.class_section = resolvedSection;
+        sub.student_name = resolvedName;
+        sub.student_email = resolvedEmail;
+        sub.course_code = resolvedCode;
       }
 
       if (!sub.questions_progress) sub.questions_progress = {};
@@ -5116,22 +5226,34 @@ async function requestListener(req, res) {
       const db = readDB();
       if (!db.lab_submissions) db.lab_submissions = [];
 
+      const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+      const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === studentId) || {};
+      const resolvedName = (data.student_name || studentObj.full_name || studentObj.name || 'Student').trim();
+      const resolvedEmail = (data.student_email || studentObj.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
+      const resolvedSection = (data.class_section || studentObj.section || targetLab.class_section || 'BSCS-4A').trim();
+      const resolvedCode = targetLab.course_code || data.course_code || 'CS-201';
+
       let sub = db.lab_submissions.find(s => String(s.lab_id) === String(labId) && s.student_id.toUpperCase() === studentId);
       if (!sub) {
-        const targetLab = (db.labs || []).find(l => l.id === labId) || {};
         sub = {
           id: `LSUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
           lab_id: labId,
           lab_number: targetLab.lab_number || 'Lab',
           lab_title: targetLab.title || 'Practical Lab',
-          course_code: targetLab.course_code || 'CS-201',
-          class_section: targetLab.class_section || 'BSCS-3B',
+          course_code: resolvedCode,
+          class_section: resolvedSection,
           student_id: studentId,
-          student_name: studentName,
+          student_name: resolvedName,
+          student_email: resolvedEmail,
           questions_progress: {},
           created_at: new Date().toISOString()
         };
         db.lab_submissions.push(sub);
+      } else {
+        sub.class_section = resolvedSection;
+        sub.student_name = resolvedName;
+        sub.student_email = resolvedEmail;
+        sub.course_code = resolvedCode;
       }
 
       if (data.questions_progress && typeof data.questions_progress === 'object') {

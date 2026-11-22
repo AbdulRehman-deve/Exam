@@ -522,66 +522,66 @@
 
         <!-- KPI Metric Cards (Interactive / Clickable for Detailed Breakdown) -->
         <div class="metrics-grid">
-          <div class="metric-card interactive" onclick="openMetricDetails('active')"
-            title="Click to view live candidate workstation breakdown">
+          <div class="metric-card interactive" onclick="filterSurveillance('inprogress')"
+            title="Click to view live candidates taking paper">
             <div class="metric-content">
               <div class="metric-label">
-                <span>LIVE ACTIVE CANDIDATES</span>
+                <span>TAKING PAPER (IN-PROGRESS)</span>
                 <span class="live-pulse-dot"></span>
               </div>
               <div class="metric-value-wrap">
                 <h3 id="statActiveStudents">0</h3>
-                <span class="metric-trend positive">● Locked & Monitored</span>
+                <span class="metric-trend positive">● Live Monitored</span>
               </div>
-              <span class="metric-click-pill">Inspect Terminals ↗</span>
+              <span class="metric-click-pill">Filter In-Progress ↗</span>
             </div>
             <div class="metric-icon-box emerald">
               <span>🖥️</span>
             </div>
           </div>
 
-          <div class="metric-card interactive" onclick="openMetricDetails('questions')"
-            title="Click to inspect questions & challenge types">
-            <div class="metric-content">
-              <div class="metric-label">ASSIGNED QUESTIONS</div>
-              <div class="metric-value-wrap">
-                <h3 id="statTotalQuestions">3</h3>
-                <span class="metric-trend neutral">Theory & Dev-C++ Coding</span>
-              </div>
-              <span class="metric-click-pill">Review Questions ↗</span>
-            </div>
-            <div class="metric-icon-box indigo">
-              <span>📝</span>
-            </div>
-          </div>
-
-          <div class="metric-card interactive" onclick="openMetricDetails('marks')"
-            title="Click to view marks distribution & weighting scheme">
-            <div class="metric-content">
-              <div class="metric-label">TOTAL EXAM MARKS</div>
-              <div class="metric-value-wrap">
-                <h3 id="statTotalMarks">50 pts</h3>
-                <span class="metric-trend neutral">Curated Weighting</span>
-              </div>
-              <span class="metric-click-pill">Marks Scheme ↗</span>
-            </div>
-            <div class="metric-icon-box amber">
-              <span>🎯</span>
-            </div>
-          </div>
-
-          <div class="metric-card interactive" onclick="switchTab('submissions')"
+          <div class="metric-card interactive" onclick="filterSurveillance('submitted')"
             title="Click to view all completed student submissions & records">
             <div class="metric-content">
               <div class="metric-label">COMPLETED SUBMISSIONS</div>
               <div class="metric-value-wrap">
                 <h3 id="statCompletedSubmissions">0</h3>
-                <span class="metric-trend info">Archived Records</span>
+                <span class="metric-trend info">✅ Exam Papers Submitted</span>
               </div>
-              <span class="metric-click-pill">Open Submissions Page ↗</span>
+              <span class="metric-click-pill">Filter Submitted ↗</span>
             </div>
             <div class="metric-icon-box rose">
               <span>📋</span>
+            </div>
+          </div>
+
+          <div class="metric-card interactive" onclick="filterSurveillance('violations')"
+            title="Click to view flagged security incidents">
+            <div class="metric-content">
+              <div class="metric-label">FLAGGED WORKSTATIONS</div>
+              <div class="metric-value-wrap">
+                <h3 id="statFlaggedStations">0</h3>
+                <span class="metric-trend danger">🚨 Security Incidents</span>
+              </div>
+              <span class="metric-click-pill">Filter Flagged ↗</span>
+            </div>
+            <div class="metric-icon-box amber">
+              <span>⚠️</span>
+            </div>
+          </div>
+
+          <div class="metric-card interactive" onclick="filterSurveillance('all')"
+            title="Total candidate turnout: active + submitted">
+            <div class="metric-content">
+              <div class="metric-label">TOTAL CANDIDATE TURNOUT</div>
+              <div class="metric-value-wrap">
+                <h3 id="statTotalTurnout">0</h3>
+                <span class="metric-trend neutral">Active + Submitted</span>
+              </div>
+              <span class="metric-click-pill">Show All Turnout ↗</span>
+            </div>
+            <div class="metric-icon-box indigo">
+              <span>👥</span>
             </div>
           </div>
         </div>
@@ -590,7 +590,7 @@
           <div class="card-header">
             <div>
               <h2>📊 Real-Time Workstations Surveillance</h2>
-              <p>Live monitoring of active students taking the exam. All security violations are recorded in real time.
+              <p>Live monitoring of active students taking the exam and completed paper submissions. All proctoring telemetry is updated in real time.
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; align-items: center;">
@@ -601,16 +601,29 @@
           </div>
 
           <!-- Surveillance Controls & Search Toolbar -->
-          <div class="surveillance-toolbar">
-            <div class="surveillance-search">
-              <span class="surveillance-search-icon">🔍</span>
-              <input type="text" id="surveillanceSearchInput" placeholder="Filter by Student ID, Name, or Email..."
-                oninput="searchSurveillance(this.value)">
+          <div class="surveillance-toolbar" style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; flex: 1;">
+              <div class="surveillance-search" style="min-width: 250px; flex: 1;">
+                <span class="surveillance-search-icon">🔍</span>
+                <input type="text" id="surveillanceSearchInput" placeholder="Filter by Student ID, Name, or Email..."
+                  oninput="searchSurveillance(this.value)">
+              </div>
+              <div style="min-width: 175px;">
+                <select id="surveillanceClassFilter" class="form-select" onchange="onSurveillanceClassChange(this.value)" style="padding: 0.55rem 0.85rem; font-size: 0.85rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-main); font-weight: 600;">
+                  <option value="all">🏫 All Academic Classes</option>
+                </select>
+              </div>
             </div>
 
-            <div class="surveillance-filters">
+            <div class="surveillance-filters" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
               <button id="filterChip_all" class="filter-chip active" onclick="filterSurveillance('all')">
-                All Stations <span class="chip-count" id="countFilterAll">0</span>
+                All Candidates <span class="chip-count" id="countFilterAll">0</span>
+              </button>
+              <button id="filterChip_inprogress" class="filter-chip" onclick="filterSurveillance('inprogress')">
+                ✍️ Taking Exam <span class="chip-count" id="countFilterInProgress">0</span>
+              </button>
+              <button id="filterChip_submitted" class="filter-chip" onclick="filterSurveillance('submitted')">
+                ✅ Submitted <span class="chip-count" id="countFilterSubmitted">0</span>
               </button>
               <button id="filterChip_clean" class="filter-chip" onclick="filterSurveillance('clean')">
                 🟢 Clean <span class="chip-count" id="countFilterClean">0</span>
@@ -627,10 +640,9 @@
 
           <div id="noWorkstationsPlaceholder" style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
             <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🖥️</div>
-            <h3 style="font-size: 1.1rem; color: var(--text-main);">No Active Exam Sessions</h3>
-            <p style="font-size: 0.85rem; max-width: 400px; margin: 0.5rem auto 0; line-height: 1.5;">
-              When students log in and verify their OTP on the Student Portal, their workstation will automatically
-              display here with live proctoring telemetry.
+            <h3 style="font-size: 1.1rem; color: var(--text-main);">No Exam Candidates Found</h3>
+            <p style="font-size: 0.85rem; max-width: 450px; margin: 0.5rem auto 0; line-height: 1.5;">
+              When students verify their access key and begin taking an exam, their live workstation appears here immediately. When they submit, their completed paper record is also tracked here with instant grading access.
             </p>
           </div>
         </div>
@@ -2746,13 +2758,27 @@ int main() {
       const r = (teacher.role || '').toLowerCase();
       if (u === 'admin' || r.includes('admin')) return true;
 
+      // Direct teacher properties on submission
+      if (sub.teacher_username && sub.teacher_username.toLowerCase() === u) return true;
+      if (sub.teacher_email && (teacher.email || '').toLowerCase() === sub.teacher_email.toLowerCase()) return true;
+      if (sub.teacher_name) {
+        const tName = typeof cleanFacultyName === 'function' ? cleanFacultyName(teacher.name || teacher.full_name || '') : (teacher.name || teacher.full_name || '').toLowerCase();
+        const sName = typeof cleanFacultyName === 'function' ? cleanFacultyName(sub.teacher_name) : sub.teacher_name.toLowerCase();
+        if (tName && sName && tName === sName) return true;
+      }
+
       if (sub.quiz_id) {
+        if (currentQuiz && currentQuiz.id === sub.quiz_id) return true;
         const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id);
         if (matchedQuiz) return isQuizOwnedByTeacher(matchedQuiz, teacher);
       }
       if (sub.lab_id) {
         const matchedLab = (labsList || []).find(l => l.id === sub.lab_id);
         if (matchedLab) return isLabOwnedByTeacher(matchedLab, teacher);
+      }
+      if (sub.class_section) {
+        const myClasses = typeof getTeacherClasses === 'function' ? getTeacherClasses() : [];
+        if (myClasses.some(c => (c.name || '').toLowerCase() === sub.class_section.toLowerCase())) return true;
       }
       return false;
     }
@@ -4031,19 +4057,51 @@ int main() {
 
     // Render Metrics
     function renderMetrics() {
-      const activeCount = Object.keys(activeSessions).length;
-      document.getElementById('statActiveStudents').innerText = activeCount;
-      document.getElementById('activeSessionsCountBadge').innerText = `${activeCount} Active`;
+      const activeCount = Object.keys(activeSessions || {}).length;
+      const teacherSubs = getTeacherSubmissions();
+      const subsCount = teacherSubs.length;
+      const turnout = activeCount + subsCount;
+
+      let flaggedCount = 0;
+      Object.keys(activeSessions || {}).forEach(k => {
+        if ((activeSessions[k].violations_count || 0) > 0) flaggedCount++;
+      });
+      teacherSubs.forEach(s => {
+        const v = s.violations_count || (s.violation_logs ? s.violation_logs.length : 0);
+        if (v > 0) flaggedCount++;
+      });
+
+      const statActive = document.getElementById('statActiveStudents');
+      if (statActive) statActive.innerText = activeCount;
+
+      const statSubs = document.getElementById('statCompletedSubmissions');
+      if (statSubs) statSubs.innerText = subsCount;
+
+      const statFlagged = document.getElementById('statFlaggedStations');
+      if (statFlagged) statFlagged.innerText = flaggedCount;
+
+      const statTurnout = document.getElementById('statTotalTurnout');
+      if (statTurnout) statTurnout.innerText = turnout;
+
+      const activeBadge = document.getElementById('activeSessionsCountBadge');
+      if (activeBadge) {
+        if (activeCount === 0 && subsCount === 0) {
+          activeBadge.innerText = '0 Active';
+        } else {
+          activeBadge.innerText = `${activeCount} Taking • ${subsCount} Submitted`;
+        }
+      }
 
       const qCount = currentQuiz?.questions?.length || 0;
-      document.getElementById('statTotalQuestions').innerText = qCount;
+      const statQ = document.getElementById('statTotalQuestions');
+      if (statQ) statQ.innerText = qCount;
 
       const totalMarks = (currentQuiz?.questions || []).reduce((acc, q) => acc + (parseInt(q.marks, 10) || 0), 0);
-      document.getElementById('statTotalMarks').innerText = `${totalMarks} pts`;
+      const statMarks = document.getElementById('statTotalMarks');
+      if (statMarks) statMarks.innerText = `${totalMarks} pts`;
 
-      const teacherSubs = getTeacherSubmissions();
-      document.getElementById('statCompletedSubmissions').innerText = teacherSubs.length;
-      document.getElementById('submissionsCountBadge').innerText = teacherSubs.length;
+      const subBadge = document.getElementById('submissionsCountBadge');
+      if (subBadge) subBadge.innerText = subsCount;
 
       const labsBadge = document.getElementById('labsCountBadge');
       const teacherLabs = getTeacherLabs();
@@ -4400,10 +4458,16 @@ int main() {
     // Surveillance State
     let surveillanceFilter = 'all';
     let surveillanceSearch = '';
+    let surveillanceClassFilter = 'all';
+
+    function onSurveillanceClassChange(val) {
+      surveillanceClassFilter = val || 'all';
+      renderWorkstations();
+    }
 
     function filterSurveillance(filterType) {
       surveillanceFilter = filterType;
-      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+      document.querySelectorAll('.surveillance-filters .filter-chip').forEach(c => c.classList.remove('active'));
       const activeChip = document.getElementById(`filterChip_${filterType}`);
       if (activeChip) activeChip.classList.add('active');
       renderWorkstations();
@@ -4414,157 +4478,341 @@ int main() {
       renderWorkstations();
     }
 
-    // Render Live Workstations
+    function updateSurveillanceClassFilterOptions() {
+      const select = document.getElementById('surveillanceClassFilter');
+      if (!select) return;
+      const classesSet = new Set();
+      (academicClassesList || []).forEach(c => { if (c.name) classesSet.add(c.name.trim()); });
+      Object.keys(activeSessions || {}).forEach(k => {
+        const s = activeSessions[k];
+        const sec = s.class_section || s.section;
+        if (sec) classesSet.add(sec.trim());
+      });
+      (getTeacherSubmissions() || []).forEach(s => {
+        const sec = s.class_section || s.section;
+        if (sec) classesSet.add(sec.trim());
+      });
+
+      const currentVal = surveillanceClassFilter;
+      const sortedClasses = Array.from(classesSet).sort();
+      let html = `<option value="all">🏫 All Academic Classes</option>`;
+      sortedClasses.forEach(cls => {
+        html += `<option value="${escapeHtml(cls)}"${cls.toLowerCase() === currentVal.toLowerCase() ? ' selected' : ''}>🏫 ${escapeHtml(cls)}</option>`;
+      });
+      select.innerHTML = html;
+    }
+
+    // Render Live Workstations & Submissions
     function renderWorkstations() {
+      updateSurveillanceClassFilterOptions();
       const container = document.getElementById('workstationsContainer');
       const placeholder = document.getElementById('noWorkstationsPlaceholder');
-      const keys = Object.keys(activeSessions);
+      if (!container) return;
 
-      // Compute counts for filter chips
-      const totalCount = keys.length;
+      // 1. Gather live in-progress sessions
+      const activeKeys = Object.keys(activeSessions || {});
+      const candidates = [];
+
+      activeKeys.forEach(k => {
+        const s = activeSessions[k];
+        candidates.push({
+          type: 'inprogress',
+          id: s.student_id || k,
+          student_id: s.student_id || k,
+          student_name: s.student_name || 'Enrolled Candidate',
+          email: s.email || s.student_email || '',
+          class_section: s.class_section || s.section || 'BSCS-3A',
+          course_code: s.course_code || 'CS-201',
+          quiz_title: s.quiz_title || currentQuiz?.title || 'Examination',
+          started_at: s.started_at,
+          last_heartbeat: s.last_heartbeat,
+          violations_count: s.violations_count || 0,
+          violation_logs: s.violation_logs || [],
+          is_frozen: !!(s.is_frozen || s.status === 'FROZEN'),
+          freeze_reason: s.freeze_reason || 'teacher_manual',
+          exam_status: 'IN_PROGRESS',
+          rawSession: s
+        });
+      });
+
+      // 2. Gather completed submissions
+      const teacherSubs = getTeacherSubmissions();
+      teacherSubs.forEach(sub => {
+        const isActiveNow = activeKeys.some(k => k.toLowerCase() === (sub.student_id || '').toLowerCase());
+        const studentInfo = (studentsList || []).find(st => st.student_id === sub.student_id) || {};
+        candidates.push({
+          type: 'submitted',
+          id: sub.id,
+          student_id: sub.student_id,
+          student_name: sub.student_name || studentInfo.full_name || 'Enrolled Candidate',
+          email: sub.student_email || sub.email || studentInfo.email || '',
+          class_section: sub.class_section || sub.section || studentInfo.section || 'BSCS-3A',
+          course_code: sub.course_code || 'CS-201',
+          quiz_title: sub.quiz_title || sub.title || 'Examination',
+          submitted_at: sub.submitted_at || sub.created_at,
+          score: sub.score,
+          total_marks: sub.total_marks || (sub.questions ? sub.questions.reduce((a, q) => a + (parseInt(q.marks, 10) || 0), 0) : 50),
+          submission_status: sub.submission_status || sub.status || 'SUBMITTED',
+          violations_count: sub.violations_count || (sub.violation_logs ? sub.violation_logs.length : 0),
+          violation_logs: sub.violation_logs || [],
+          exam_status: 'SUBMITTED',
+          isActiveNow: isActiveNow,
+          rawSubmission: sub
+        });
+      });
+
+      // 3. Compute counters for filter chips
+      let inprogressCount = 0;
+      let submittedCount = 0;
       let cleanCount = 0;
       let violationCount = 0;
 
-      keys.forEach(k => {
-        const s = activeSessions[k];
-        if ((s.violations_count || 0) > 0) violationCount++;
+      candidates.forEach(c => {
+        if (c.type === 'inprogress') inprogressCount++;
+        else if (c.type === 'submitted') submittedCount++;
+
+        if (c.violations_count > 0) violationCount++;
         else cleanCount++;
       });
 
+      const totalCount = candidates.length;
+
       const countAllEl = document.getElementById('countFilterAll');
+      const countInProgEl = document.getElementById('countFilterInProgress');
+      const countSubEl = document.getElementById('countFilterSubmitted');
       const countCleanEl = document.getElementById('countFilterClean');
       const countViolEl = document.getElementById('countFilterViolations');
+
       if (countAllEl) countAllEl.innerText = totalCount;
+      if (countInProgEl) countInProgEl.innerText = inprogressCount;
+      if (countSubEl) countSubEl.innerText = submittedCount;
       if (countCleanEl) countCleanEl.innerText = cleanCount;
       if (countViolEl) countViolEl.innerText = violationCount;
 
-      if (keys.length === 0) {
+      if (totalCount === 0) {
         container.innerHTML = '';
-        placeholder.style.display = 'block';
+        if (placeholder) placeholder.style.display = 'block';
         return;
       }
 
-      placeholder.style.display = 'none';
+      if (placeholder) placeholder.style.display = 'none';
 
-      // Filter keys based on current filter & search
-      const filteredKeys = keys.filter(key => {
-        const s = activeSessions[key];
-        const vCount = s.violations_count || 0;
+      // 4. Apply Filters
+      const filtered = candidates.filter(c => {
+        if (surveillanceClassFilter !== 'all') {
+          if ((c.class_section || '').toLowerCase() !== surveillanceClassFilter.toLowerCase()) {
+            return false;
+          }
+        }
 
-        if (surveillanceFilter === 'clean' && vCount > 0) return false;
-        if (surveillanceFilter === 'violations' && vCount === 0) return false;
+        if (surveillanceFilter === 'inprogress' && c.type !== 'inprogress') return false;
+        if (surveillanceFilter === 'submitted' && c.type !== 'submitted') return false;
+        if (surveillanceFilter === 'clean' && c.violations_count > 0) return false;
+        if (surveillanceFilter === 'violations' && c.violations_count === 0) return false;
 
         if (surveillanceSearch) {
-          const id = (s.student_id || '').toLowerCase();
-          const name = (s.student_name || '').toLowerCase();
-          const email = (s.email || '').toLowerCase();
-          if (!id.includes(surveillanceSearch) && !name.includes(surveillanceSearch) && !email.includes(surveillanceSearch)) {
+          const id = (c.student_id || '').toLowerCase();
+          const name = (c.student_name || '').toLowerCase();
+          const email = (c.email || '').toLowerCase();
+          const quiz = (c.quiz_title || '').toLowerCase();
+          const cls = (c.class_section || '').toLowerCase();
+          if (!id.includes(surveillanceSearch) && !name.includes(surveillanceSearch) && !email.includes(surveillanceSearch) && !quiz.includes(surveillanceSearch) && !cls.includes(surveillanceSearch)) {
             return false;
           }
         }
         return true;
       });
 
-      if (filteredKeys.length === 0) {
+      if (filtered.length === 0) {
         container.innerHTML = `
           <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--text-muted); background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px dashed var(--border-subtle);">
             <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🔍</div>
             <h4 style="color: var(--text-main); font-size: 1rem;">No matching candidate workstations found</h4>
-            <p style="font-size: 0.85rem; margin-top: 0.25rem;">Try adjusting your search query or switching filters.</p>
+            <p style="font-size: 0.85rem; margin-top: 0.25rem;">Try adjusting your search query or reset filters.</p>
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterSurveillance('all'); document.getElementById('surveillanceSearchInput').value=''; searchSurveillance('');" style="margin-top: 0.75rem;">
+              🔄 Show All Candidates
+            </button>
           </div>
         `;
         return;
       }
 
-      container.innerHTML = filteredKeys.map(key => {
-        const s = activeSessions[key];
-        const vCount = s.violations_count || 0;
-        const isAlert = vCount > 0;
-        const startedDate = new Date(s.started_at);
-        const startedTime = isNaN(startedDate.getTime()) ? 'Active' : startedDate.toLocaleTimeString();
-        const elapsedMins = isNaN(startedDate.getTime()) ? 0 : Math.max(0, Math.round((Date.now() - startedDate.getTime()) / 60000));
-
-        const studentName = s.student_name || 'Enrolled Candidate';
+      container.innerHTML = filtered.map(c => {
+        const studentName = c.student_name || 'Enrolled Candidate';
         const initials = studentName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'ST';
-        const isFrozen = !!(s.is_frozen || s.status === 'FROZEN');
-        const freezeReason = s.freeze_reason || 'teacher_manual';
+        const vCount = c.violations_count || 0;
+        const isAlert = vCount > 0;
 
-        let badgeHtml = '';
-        if (isFrozen) {
-          if (freezeReason === 'inactivity') {
-            badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🧊 Auto-Frozen (15m Inactivity)</span>`;
-          } else if (freezeReason === 'violation_limit') {
-            badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🚫 Auto-Frozen (5+ Violations)</span>`;
+        if (c.type === 'inprogress') {
+          const s = c.rawSession;
+          const startedDate = new Date(s.started_at);
+          const startedTime = isNaN(startedDate.getTime()) ? 'Active' : startedDate.toLocaleTimeString();
+          const elapsedMins = isNaN(startedDate.getTime()) ? 0 : Math.max(0, Math.round((Date.now() - startedDate.getTime()) / 60000));
+          const isFrozen = c.is_frozen;
+          const freezeReason = c.freeze_reason;
+
+          let badgeHtml = '';
+          if (isFrozen) {
+            if (freezeReason === 'inactivity') {
+              badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🧊 Auto-Frozen (15m Inactivity)</span>`;
+            } else if (freezeReason === 'violation_limit') {
+              badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🚫 Auto-Frozen (5+ Violations)</span>`;
+            } else {
+              badgeHtml = `<span class="ws-badge" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4); font-weight: 700;">⏸️ Paused by Teacher</span>`;
+            }
+          } else if (isAlert) {
+            badgeHtml = `<span class="ws-badge violation">🚨 ${vCount} Security Breach${vCount > 1 ? 'es' : ''}</span>`;
           } else {
-            badgeHtml = `<span class="ws-badge" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4); font-weight: 700;">⏸️ Paused by Teacher</span>`;
+            badgeHtml = `<span class="ws-badge online" style="font-weight: 700;">🟢 Active & Clean</span>`;
           }
-        } else if (isAlert) {
-          badgeHtml = `<span class="ws-badge violation">🚨 ${vCount} Security Breach${vCount > 1 ? 'es' : ''}</span>`;
+
+          return `
+            <div class="workstation-card ${isFrozen ? 'frozen' : (isAlert ? 'alert' : 'inprogress')}" style="border-left: 4px solid var(--primary);">
+              <div class="ws-header">
+                <div class="ws-id-wrapper" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                  <span class="ws-id">${escapeHtml(c.student_id)}</span>
+                  <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; font-weight: 700;">
+                    🏫 ${escapeHtml(c.class_section)}
+                  </span>
+                </div>
+                ${badgeHtml}
+              </div>
+
+              <div class="ws-student-profile">
+                <div class="ws-avatar" style="background: linear-gradient(135deg, var(--primary), var(--accent-purple));">${initials}</div>
+                <div class="ws-student-info">
+                  <div class="ws-name" title="${escapeHtml(studentName)}">${escapeHtml(studentName)}</div>
+                  <div class="ws-email" title="${escapeHtml(c.email)}">✉️ ${escapeHtml(c.email)}</div>
+                </div>
+              </div>
+
+              <div class="ws-telemetry-box">
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">📝 Assessment:</span>
+                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)})</span>
+                </div>
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">⏱️ Session Started:</span>
+                  <span class="ws-telemetry-val">${startedTime} (${elapsedMins}m ago)</span>
+                </div>
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">📡 Live Status:</span>
+                  <span class="ws-telemetry-val" style="color: #10b981; font-weight: 700;">
+                    <span class="live-pulse-dot" style="display: inline-block; vertical-align: middle; margin-right: 4px;"></span>
+                    ✍️ Taking Paper (In-Progress)
+                  </span>
+                </div>
+                ${isFrozen ? `
+                <div class="ws-telemetry-row" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 600;">
+                  <span class="ws-telemetry-label" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'};">🧊 Timer State:</span>
+                  <span class="ws-telemetry-val" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 700;">
+                    ${freezeReason === 'inactivity' ? 'Frozen: Inactivity (Time Deducted)' : (freezeReason === 'violation_limit' ? 'Frozen: 5 Violations' : 'Paused by Teacher (Time Preserved)')}
+                  </span>
+                </div>
+                ` : ''}
+                ${isAlert ? `
+                <div class="ws-telemetry-row" style="color: var(--danger); font-weight: 600;">
+                  <span class="ws-telemetry-label" style="color: var(--danger);">⚠️ Proctor Alert:</span>
+                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">Flagged Activity (${vCount} violations)</span>
+                </div>
+                ` : ''}
+              </div>
+
+              <div class="ws-actions" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                ${(c.violation_logs && c.violation_logs.length > 0) ? `
+                  <button class="btn btn-outline btn-sm" style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" onclick="openEvidenceGallery('${escapeHtml(c.student_id)}', 'active')">
+                    📷 Evidence (${c.violation_logs.length})
+                  </button>
+                ` : ''}
+
+                ${isFrozen ? `
+                  <button class="btn btn-sm btn-primary" onclick="toggleStudentFreeze('${escapeHtml(c.student_id)}', 'unfreeze')" title="Unfreeze candidate exam timer" style="background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 700;">
+                    ▶️ Resume Timer
+                  </button>
+                ` : `
+                  <button class="btn btn-sm btn-outline" onclick="toggleStudentFreeze('${escapeHtml(c.student_id)}', 'freeze')" title="Pause candidate timer (no time lost)" style="color: var(--warning); border-color: rgba(245, 158, 11, 0.5);">
+                    ⏸️ Freeze Timer
+                  </button>
+                `}
+
+                <button class="btn btn-danger btn-sm" onclick="terminateSession('${escapeHtml(c.student_id)}')">
+                  🔓 Release Lock
+                </button>
+              </div>
+            </div>
+          `;
         } else {
-          badgeHtml = `<span class="ws-badge online">🟢 Active & Clean</span>`;
-        }
+          // Submitted candidate
+          const sub = c.rawSubmission;
+          const submittedDate = new Date(c.submitted_at);
+          const submittedTimeStr = isNaN(submittedDate.getTime()) ? 'Recently Submitted' : submittedDate.toLocaleString();
+          let scoreDisplay = `<span style="color: var(--text-muted); font-style: italic;">Pending Evaluation</span>`;
+          if (c.score !== undefined && c.score !== null) {
+            scoreDisplay = `<span style="color: var(--success); font-weight: 700; font-family: var(--font-code);">${c.score} / ${c.total_marks} Marks</span>`;
+          }
 
-        return `
-          <div class="workstation-card ${isFrozen ? 'frozen' : (isAlert ? 'alert' : '')}">
-            <div class="ws-header">
-              <div class="ws-id-wrapper">
-                <span class="ws-id">${s.student_id}</span>
-              </div>
-              ${badgeHtml}
-            </div>
-
-            <div class="ws-student-profile">
-              <div class="ws-avatar">${initials}</div>
-              <div class="ws-student-info">
-                <div class="ws-name" title="${studentName}">${studentName}</div>
-                <div class="ws-email" title="${s.email}">✉️ ${s.email}</div>
-              </div>
-            </div>
-
-            <div class="ws-telemetry-box">
-              <div class="ws-telemetry-row">
-                <span class="ws-telemetry-label">⏱️ Session Started:</span>
-                <span class="ws-telemetry-val">${startedTime} (${elapsedMins}m ago)</span>
-              </div>
-              ${isFrozen ? `
-              <div class="ws-telemetry-row" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 600;">
-                <span class="ws-telemetry-label" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'};">🧊 Timer State:</span>
-                <span class="ws-telemetry-val" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 700;">
-                  ${freezeReason === 'inactivity' ? 'Frozen: Inactivity (Lost Time Counted)' : (freezeReason === 'violation_limit' ? 'Frozen: 5 Violations (Penalty: Time Deducted)' : 'Paused by Teacher (Time Preserved - Zero Loss)')}
+          return `
+            <div class="workstation-card submitted" style="border-left: 4px solid #10b981; border-color: rgba(16, 185, 129, 0.35); background: linear-gradient(180deg, rgba(16, 185, 129, 0.04), var(--bg-surface));">
+              <div class="ws-header">
+                <div class="ws-id-wrapper" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                  <span class="ws-id">${escapeHtml(c.student_id)}</span>
+                  <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; font-weight: 700;">
+                    🏫 ${escapeHtml(c.class_section)}
+                  </span>
+                </div>
+                <span class="ws-badge" style="background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); font-weight: 700;">
+                  ✅ Paper Submitted
                 </span>
               </div>
-              ` : ''}
-              ${isAlert ? `
-              <div class="ws-telemetry-row" style="color: var(--danger); font-weight: 600;">
-                <span class="ws-telemetry-label" style="color: var(--danger);">⚠️ Proctor Alert:</span>
-                <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">Flagged Activity (${vCount} violations)</span>
+
+              <div class="ws-student-profile">
+                <div class="ws-avatar" style="background: linear-gradient(135deg, #10b981, #059669);">${initials}</div>
+                <div class="ws-student-info">
+                  <div class="ws-name" title="${escapeHtml(studentName)}">${escapeHtml(studentName)}</div>
+                  <div class="ws-email" title="${escapeHtml(c.email)}">✉️ ${escapeHtml(c.email)}</div>
+                </div>
               </div>
-              ` : ''}
+
+              <div class="ws-telemetry-box">
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">📝 Assessment:</span>
+                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)})</span>
+                </div>
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">⏱️ Submitted At:</span>
+                  <span class="ws-telemetry-val">${submittedTimeStr}</span>
+                </div>
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">📊 Evaluation Score:</span>
+                  <span class="ws-telemetry-val">${scoreDisplay}</span>
+                </div>
+                ${isAlert ? `
+                <div class="ws-telemetry-row" style="color: var(--danger); font-weight: 600;">
+                  <span class="ws-telemetry-label" style="color: var(--danger);">⚠️ Proctor Alerts:</span>
+                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">${vCount} Violations Recorded</span>
+                </div>
+                ` : `
+                <div class="ws-telemetry-row" style="color: #10b981;">
+                  <span class="ws-telemetry-label">🛡️ Exam Integrity:</span>
+                  <span class="ws-telemetry-val" style="font-weight: 600; color: #10b981;">100% Clean Proctoring</span>
+                </div>
+                `}
+              </div>
+
+              <div class="ws-actions" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                ${(c.violation_logs && c.violation_logs.length > 0) ? `
+                  <button class="btn btn-outline btn-sm" style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" onclick="openEvidenceGallery('${escapeHtml(c.id || c.student_id)}', 'submission')">
+                    📷 Evidence (${c.violation_logs.length})
+                  </button>
+                ` : ''}
+
+                <button class="btn btn-sm btn-primary" onclick="openReviewModal('${escapeHtml(c.id)}')" style="background: linear-gradient(135deg, var(--primary), var(--accent-purple)); border: none; font-weight: 600;">
+                  📄 Review & Grade
+                </button>
+              </div>
             </div>
-
-            <div class="ws-actions" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-              ${(s.violation_logs && s.violation_logs.length > 0) ? `
-                <button class="btn btn-outline btn-sm" style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" onclick="openEvidenceGallery('${s.student_id}', 'active')">
-                  📷 Evidence (${s.violation_logs.length})
-                </button>
-              ` : ''}
-
-              ${isFrozen ? `
-                <button class="btn btn-sm btn-primary" onclick="toggleStudentFreeze('${s.student_id}', 'unfreeze')" title="Unfreeze candidate exam timer" style="background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 700;">
-                  ▶️ ${(freezeReason === 'inactivity' || freezeReason === 'violation_limit') ? 'Unfreeze (Deduct Penalty Time)' : 'Resume Timer (Zero Loss)'}
-                </button>
-              ` : `
-                <button class="btn btn-sm btn-outline" onclick="toggleStudentFreeze('${s.student_id}', 'freeze')" title="Pause candidate timer (no time lost)" style="color: var(--warning); border-color: rgba(245, 158, 11, 0.5);">
-                  ⏸️ Freeze Timer
-                </button>
-              `}
-
-              <button class="btn btn-danger btn-sm" onclick="terminateSession('${s.student_id}')">
-                🔓 Release Lock
-              </button>
-            </div>
-          </div>
-        `;
+          `;
+        }
       }).join('');
     }
 
@@ -4673,9 +4921,9 @@ int main() {
         title = `Security Surveillance Evidence: ${record?.student_name || targetId} (${targetId})`;
         subtitle = `Live In-Progress Security Incident Log`;
       } else {
-        record = submissionsList.find(s => s.id === targetId);
+        record = (submissionsList || []).find(s => s.id === targetId || s.student_id === targetId);
         title = `Submission Proctoring Evidence: ${record?.student_name || ''} (${record?.student_id || ''})`;
-        subtitle = `Exam Submission ID: ${targetId}`;
+        subtitle = `Exam Submission: ${record?.quiz_title || targetId}`;
       }
 
       document.getElementById('evidenceModalTitle').innerText = title;
