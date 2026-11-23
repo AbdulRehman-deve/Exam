@@ -814,19 +814,22 @@
                 <div class="form-group">
                   <label for="examTitle">Exam Title / Assessment Name *</label>
                   <input type="text" id="examTitle" class="form-control"
-                    value="CS201: C++ Programming & Data Structures Midterm" required>
+                    value="CS201: C++ Programming & Data Structures Midterm"
+                    oninput="if(currentQuiz)currentQuiz.title=this.value" required>
                 </div>
 
                 <div class="form-group">
                   <label for="courseCode">Course Code & Section *</label>
-                  <input type="text" id="courseCode" class="form-control" value="CS-201 (BSCS-4A)" required>
+                  <input type="text" id="courseCode" class="form-control" value="CS-201 (BSCS-4A)"
+                    oninput="if(currentQuiz)currentQuiz.course_code=this.value" required>
                 </div>
               </div>
 
               <div class="grid-2">
                 <div class="form-group">
                   <label for="examDuration">Allocated Duration (Minutes) *</label>
-                  <input type="number" id="examDuration" class="form-control" value="30" min="20" max="120" required>
+                  <input type="number" id="examDuration" class="form-control" value="30" min="20" max="120"
+                    oninput="if(currentQuiz)currentQuiz.duration_minutes=parseInt(this.value,10)||30" required>
                   <small style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">
                     Permitted range: 20 to 120 minutes. At 00:00, paper auto-submits immediately.
                   </small>
@@ -841,6 +844,7 @@
                   <div style="display: flex; gap: 0.6rem; align-items: stretch; width: 100%;">
                     <input type="text" id="accessCode" class="form-control" value="849201" maxlength="6"
                       pattern="[0-9]{6}" placeholder="e.g. 583921"
+                      oninput="if(currentQuiz)currentQuiz.access_code=this.value"
                       style="flex: 1 1 auto; min-width: 0; font-family: var(--font-code); font-weight: 700; font-size: 1.1rem; letter-spacing: 3px; text-align: center;">
                     <button type="button" class="btn btn-primary btn-sm" id="btnAutoGenerateAccessCode"
                       onclick="generateRandomAccessCode()" title="Click to auto-generate fresh random 6-digit PIN"
@@ -868,7 +872,7 @@
                 <div class="schedule-inputs-grid" style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 1rem; align-items: start;">
                   <div class="form-group" style="margin: 0;">
                     <label for="examDate" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Exam Date</label>
-                    <input type="date" id="examDate" class="form-control" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="date" id="examDate" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Date on which paper is accessible.
                     </small>
@@ -876,7 +880,7 @@
 
                   <div class="form-group" style="margin: 0;">
                     <label for="examStartTime" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Start Time (Window Opens)</label>
-                    <input type="time" id="examStartTime" class="form-control" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="time" id="examStartTime" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Students cannot unlock before this time.
                     </small>
@@ -884,7 +888,7 @@
 
                   <div class="form-group" style="margin: 0;">
                     <label for="examEndTime" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">End Time (Window Closes)</label>
-                    <input type="time" id="examEndTime" class="form-control" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="time" id="examEndTime" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Locked after this time; paper auto-submits.
                     </small>
@@ -907,7 +911,7 @@
 
               <div class="form-group">
                 <label for="examInstructions">Exam Instructions & Candidate Guidelines</label>
-                <textarea id="examInstructions"
+                <textarea id="examInstructions" oninput="if(currentQuiz)currentQuiz.instructions=this.value"
                   class="form-control">Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced. Integrated Dev-C++ available on sidebar.</textarea>
               </div>
             </form>
@@ -3992,20 +3996,15 @@ int main() {
             })
             .catch(() => {});
 
-          if (data.quizzes && data.quizzes.length > 0) {
-            let myQuiz = data.quizzes.find(q => isQuizOwnedByTeacher(q, currentTeacher));
-            if (!myQuiz && currentQuiz && currentQuiz.id && isQuizOwnedByTeacher(currentQuiz, currentTeacher)) {
-              myQuiz = data.quizzes.find(q => q.id === currentQuiz.id);
-            }
-
-            if (myQuiz) {
-              if (!currentQuiz || currentQuiz.id !== myQuiz.id) {
+          if (!currentQuiz) {
+            if (data.quizzes && data.quizzes.length > 0) {
+              let myQuiz = data.quizzes.find(q => isQuizOwnedByTeacher(q, currentTeacher));
+              if (myQuiz) {
                 currentQuiz = myQuiz;
-                renderExamForm();
-              } else {
-                currentQuiz.questions = myQuiz.questions || currentQuiz.questions;
+                renderExamForm(true);
               }
-            } else if (!currentQuiz || !isQuizOwnedByTeacher(currentQuiz, currentTeacher)) {
+            }
+            if (!currentQuiz) {
               const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
               const defClass = allClasses.length > 0 ? allClasses[0].name : 'BSCS-4A';
               currentQuiz = {
@@ -4020,9 +4019,12 @@ int main() {
                 duration_minutes: 60,
                 access_code: Math.floor(100000 + Math.random() * 900000).toString(),
                 instructions: 'Strict exam lock active. Late submissions will be flagged.',
+                exam_date: '',
+                start_time: '',
+                end_time: '',
                 questions: []
               };
-              renderExamForm();
+              renderExamForm(true);
             }
           }
 
@@ -4035,13 +4037,14 @@ int main() {
     }
 
     let examFormInitialized = false;
+    let examViewsInitialized = false;
 
     // Render All Views
     function renderAll(forceFormReset = false) {
       renderMetrics();
       renderWorkstations();
       if (!examFormInitialized || forceFormReset) {
-        renderExamForm();
+        renderExamForm(true);
         examFormInitialized = true;
       }
       renderQuestions();
@@ -4050,8 +4053,15 @@ int main() {
       }
       renderSubmissions();
       renderLabsSection();
-      if (typeof showExamView === 'function') {
-        showExamView(currentExamView || 'classes');
+      if (!examViewsInitialized) {
+        if (typeof showExamView === 'function') {
+          showExamView(currentExamView || 'classes');
+        }
+        examViewsInitialized = true;
+      } else if (currentExamView === 'workspace') {
+        if (typeof renderClassExamsRoster === 'function') {
+          renderClassExamsRoster();
+        }
       }
     }
 
@@ -4996,6 +5006,12 @@ int main() {
       const sVal = (document.getElementById('examStartTime')?.value || '').trim();
       const eVal = (document.getElementById('examEndTime')?.value || '').trim();
 
+      if (currentQuiz) {
+        currentQuiz.exam_date = dVal;
+        currentQuiz.start_time = sVal;
+        currentQuiz.end_time = eVal;
+      }
+
       const summaryBanner = document.getElementById('examScheduleSummaryBanner');
       const summaryText = document.getElementById('examScheduleText');
       const summaryIcon = document.getElementById('examScheduleIcon');
@@ -5043,6 +5059,7 @@ int main() {
           if (durInput) {
             if (diff >= 20 && diff <= 120) {
               durInput.value = diff;
+              if (currentQuiz) currentQuiz.duration_minutes = diff;
               if (syncBtn) syncBtn.style.display = 'none';
             } else if (syncBtn) {
               syncBtn.style.display = 'inline-block';
@@ -5071,26 +5088,42 @@ int main() {
       const durInput = document.getElementById('examDuration');
       if (durInput && diff > 0) {
         durInput.value = Math.max(20, Math.min(120, diff));
+        if (currentQuiz) currentQuiz.duration_minutes = durInput.value;
         showToast(`Allocated Duration updated to ${durInput.value} minutes.`);
       }
     }
 
     // Render Exam Form
-    function renderExamForm() {
+    function renderExamForm(force = false) {
       if (!currentQuiz) return;
-      document.getElementById('examTitle').value = currentQuiz.title || '';
-      document.getElementById('courseCode').value = currentQuiz.course_code || 'CS-201';
-      document.getElementById('examDuration').value = currentQuiz.duration_minutes || 30;
-      document.getElementById('accessCode').value = currentQuiz.access_code || Math.floor(100000 + Math.random() * 900000).toString();
-      document.getElementById('examInstructions').value = currentQuiz.instructions || '';
-      if (document.getElementById('examDate')) {
-        document.getElementById('examDate').value = currentQuiz.exam_date || '';
+      const form = document.getElementById('examConfigForm');
+      const activeEl = document.activeElement;
+      if (!force && form && activeEl && form.contains(activeEl)) {
+        return;
       }
-      if (document.getElementById('examStartTime')) {
-        document.getElementById('examStartTime').value = currentQuiz.start_time || '';
+
+      const titleEl = document.getElementById('examTitle');
+      const codeEl = document.getElementById('courseCode');
+      const durEl = document.getElementById('examDuration');
+      const accessEl = document.getElementById('accessCode');
+      const instEl = document.getElementById('examInstructions');
+      const dateEl = document.getElementById('examDate');
+      const startEl = document.getElementById('examStartTime');
+      const endEl = document.getElementById('examEndTime');
+
+      if (titleEl && (force || activeEl !== titleEl)) titleEl.value = currentQuiz.title || '';
+      if (codeEl && (force || activeEl !== codeEl)) codeEl.value = currentQuiz.course_code || 'CS-201';
+      if (durEl && (force || activeEl !== durEl)) durEl.value = currentQuiz.duration_minutes || 30;
+      if (accessEl && (force || activeEl !== accessEl)) accessEl.value = currentQuiz.access_code || Math.floor(100000 + Math.random() * 900000).toString();
+      if (instEl && (force || activeEl !== instEl)) instEl.value = currentQuiz.instructions || '';
+      if (dateEl && (force || activeEl !== dateEl)) {
+        dateEl.value = currentQuiz.exam_date || '';
       }
-      if (document.getElementById('examEndTime')) {
-        document.getElementById('examEndTime').value = currentQuiz.end_time || '';
+      if (startEl && (force || activeEl !== startEl)) {
+        startEl.value = currentQuiz.start_time || '';
+      }
+      if (endEl && (force || activeEl !== endEl)) {
+        endEl.value = currentQuiz.end_time || '';
       }
       onExamScheduleChange();
     }
@@ -5902,7 +5935,7 @@ int main() {
       if (descEl) descEl.innerText = `Manage examination records, schedule strict access windows, and customize questions for ${clsName}.`;
 
       renderClassExamsRoster();
-      renderExamForm();
+      renderExamForm(false);
       renderQuestions();
     }
 
@@ -6066,7 +6099,7 @@ int main() {
         return;
       }
       currentQuiz = JSON.parse(JSON.stringify(found));
-      renderExamForm();
+      renderExamForm(true);
       renderQuestions();
       renderClassExamsRoster();
 
@@ -6097,7 +6130,7 @@ int main() {
         questions: []
       };
 
-      renderExamForm();
+      renderExamForm(true);
       renderQuestions();
       renderClassExamsRoster();
 
