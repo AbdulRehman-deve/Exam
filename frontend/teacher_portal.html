@@ -872,7 +872,7 @@
                 <div class="schedule-inputs-grid" style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 1rem; align-items: start;">
                   <div class="form-group" style="margin: 0;">
                     <label for="examDate" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Exam Date</label>
-                    <input type="date" id="examDate" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="date" id="examDate" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" onblur="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Date on which paper is accessible.
                     </small>
@@ -880,7 +880,7 @@
 
                   <div class="form-group" style="margin: 0;">
                     <label for="examStartTime" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Start Time (Window Opens)</label>
-                    <input type="time" id="examStartTime" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="time" id="examStartTime" class="form-control" step="60" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" onblur="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Students cannot unlock before this time.
                     </small>
@@ -888,7 +888,7 @@
 
                   <div class="form-group" style="margin: 0;">
                     <label for="examEndTime" style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">End Time (Window Closes)</label>
-                    <input type="time" id="examEndTime" class="form-control" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
+                    <input type="time" id="examEndTime" class="form-control" step="60" oninput="onExamScheduleChange()" onchange="onExamScheduleChange()" onblur="onExamScheduleChange()" style="font-size: 0.9rem; padding: 0.55rem 0.75rem;">
                     <small style="font-size: 0.72rem; color: var(--text-muted); display: block; margin-top: 3px;">
                       Locked after this time; paper auto-submits.
                     </small>
@@ -4043,7 +4043,8 @@ int main() {
     function renderAll(forceFormReset = false) {
       renderMetrics();
       renderWorkstations();
-      if (!examFormInitialized || forceFormReset) {
+      const isQuizzesActive = document.getElementById('tabQuizzes')?.classList.contains('active');
+      if (!examFormInitialized || (forceFormReset && !isQuizzesActive)) {
         renderExamForm(true);
         examFormInitialized = true;
       }
@@ -5002,15 +5003,31 @@ int main() {
     }
 
     function onExamScheduleChange() {
-      const dVal = (document.getElementById('examDate')?.value || '').trim();
-      const sVal = (document.getElementById('examStartTime')?.value || '').trim();
-      const eVal = (document.getElementById('examEndTime')?.value || '').trim();
+      const dInput = document.getElementById('examDate');
+      const sInput = document.getElementById('examStartTime');
+      const eInput = document.getElementById('examEndTime');
+
+      const dVal = (dInput?.value || '').trim();
+      const sVal = (sInput?.value || '').trim();
+      const eVal = (eInput?.value || '').trim();
+
+      const activeEl = document.activeElement;
 
       if (currentQuiz) {
-        currentQuiz.exam_date = dVal;
-        currentQuiz.start_time = sVal;
-        currentQuiz.end_time = eVal;
+        if (dVal || activeEl !== dInput) currentQuiz.exam_date = dVal;
+        if (sVal || activeEl !== sInput) currentQuiz.start_time = sVal;
+        if (eVal || activeEl !== eInput) currentQuiz.end_time = eVal;
       }
+
+      // Persist draft schedule in sessionStorage so it never gets lost across re-renders or background polls
+      try {
+        const qKey = currentQuiz?.id || 'draft';
+        sessionStorage.setItem('nigraan_draft_schedule_' + qKey, JSON.stringify({
+          exam_date: currentQuiz?.exam_date || dVal,
+          start_time: currentQuiz?.start_time || sVal,
+          end_time: currentQuiz?.end_time || eVal
+        }));
+      } catch (_) {}
 
       const summaryBanner = document.getElementById('examScheduleSummaryBanner');
       const summaryText = document.getElementById('examScheduleText');
@@ -5111,19 +5128,59 @@ int main() {
       const startEl = document.getElementById('examStartTime');
       const endEl = document.getElementById('examEndTime');
 
-      if (titleEl && (force || activeEl !== titleEl)) titleEl.value = currentQuiz.title || '';
-      if (codeEl && (force || activeEl !== codeEl)) codeEl.value = currentQuiz.course_code || 'CS-201';
-      if (durEl && (force || activeEl !== durEl)) durEl.value = currentQuiz.duration_minutes || 30;
-      if (accessEl && (force || activeEl !== accessEl)) accessEl.value = currentQuiz.access_code || Math.floor(100000 + Math.random() * 900000).toString();
-      if (instEl && (force || activeEl !== instEl)) instEl.value = currentQuiz.instructions || '';
+      let cachedSchedule = null;
+      try {
+        const raw = sessionStorage.getItem('nigraan_draft_schedule_' + (currentQuiz.id || 'draft'));
+        if (raw) cachedSchedule = JSON.parse(raw);
+      } catch (_) {}
+
+      const effectiveDate = (cachedSchedule && cachedSchedule.exam_date) || currentQuiz.exam_date || '';
+      const effectiveStart = (cachedSchedule && cachedSchedule.start_time) || currentQuiz.start_time || '';
+      const effectiveEnd = (cachedSchedule && cachedSchedule.end_time) || currentQuiz.end_time || '';
+
+      if (titleEl && (force || activeEl !== titleEl)) {
+        if (force || !titleEl.value) titleEl.value = currentQuiz.title || '';
+      }
+      if (codeEl && (force || activeEl !== codeEl)) {
+        if (force || !codeEl.value) codeEl.value = currentQuiz.course_code || 'CS-201';
+      }
+      if (durEl && (force || activeEl !== durEl)) {
+        if (force || !durEl.value) durEl.value = currentQuiz.duration_minutes || 30;
+      }
+      if (accessEl && (force || activeEl !== accessEl)) {
+        if (force || !accessEl.value) accessEl.value = currentQuiz.access_code || Math.floor(100000 + Math.random() * 900000).toString();
+      }
+      if (instEl && (force || activeEl !== instEl)) {
+        if (force || !instEl.value) instEl.value = currentQuiz.instructions || '';
+      }
+
+      // CRITICAL PRESERVATION: If field already has user-typed value, NEVER wipe it out unless force === true!
       if (dateEl && (force || activeEl !== dateEl)) {
-        dateEl.value = currentQuiz.exam_date || '';
+        if (force) {
+          dateEl.value = effectiveDate;
+        } else if (!dateEl.value && effectiveDate) {
+          dateEl.value = effectiveDate;
+        } else if (dateEl.value && !currentQuiz.exam_date) {
+          currentQuiz.exam_date = dateEl.value;
+        }
       }
       if (startEl && (force || activeEl !== startEl)) {
-        startEl.value = currentQuiz.start_time || '';
+        if (force) {
+          startEl.value = effectiveStart;
+        } else if (!startEl.value && effectiveStart) {
+          startEl.value = effectiveStart;
+        } else if (startEl.value && !currentQuiz.start_time) {
+          currentQuiz.start_time = startEl.value;
+        }
       }
       if (endEl && (force || activeEl !== endEl)) {
-        endEl.value = currentQuiz.end_time || '';
+        if (force) {
+          endEl.value = effectiveEnd;
+        } else if (!endEl.value && effectiveEnd) {
+          endEl.value = effectiveEnd;
+        } else if (endEl.value && !currentQuiz.end_time) {
+          currentQuiz.end_time = endEl.value;
+        }
       }
       onExamScheduleChange();
     }
@@ -5220,6 +5277,13 @@ int main() {
         if (data.success) {
           currentQuiz = data.quiz;
           examFormInitialized = true;
+          try {
+            sessionStorage.setItem('nigraan_draft_schedule_' + currentQuiz.id, JSON.stringify({
+              exam_date: currentQuiz.exam_date || '',
+              start_time: currentQuiz.start_time || '',
+              end_time: currentQuiz.end_time || ''
+            }));
+          } catch (_) {}
           document.getElementById('accessCode').value = currentQuiz.access_code || accessCode;
           showToast(`Exam saved! Access Code: [${currentQuiz.access_code || accessCode}]`);
           
@@ -5912,6 +5976,9 @@ int main() {
           duration_minutes: 60,
           access_code: Math.floor(100000 + Math.random() * 900000).toString(),
           instructions: 'Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced.',
+          exam_date: '',
+          start_time: '',
+          end_time: '',
           questions: []
         };
       }
@@ -6127,8 +6194,15 @@ int main() {
         duration_minutes: 60,
         access_code: Math.floor(100000 + Math.random() * 900000).toString(),
         instructions: 'Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced.',
+        exam_date: '',
+        start_time: '',
+        end_time: '',
         questions: []
       };
+      try {
+        sessionStorage.removeItem('nigraan_draft_schedule_' + currentQuiz.id);
+        sessionStorage.removeItem('nigraan_draft_schedule_draft');
+      } catch (_) {}
 
       renderExamForm(true);
       renderQuestions();
