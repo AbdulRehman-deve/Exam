@@ -753,31 +753,6 @@
         <!-- VIEW 3: EXAM ROSTER & BUILDER WORKSPACE FOR CLASS & SUBJECT           -->
         <!-- ===================================================================== -->
         <div id="examViewWorkspace" class="lab-view-step" style="display: none;">
-          <!-- Active Hero Card with Quick Actions -->
-          <div class="card" style="margin-bottom: 1.25rem; background: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.05) 100%); border-left: 4px solid var(--primary-light);">
-            <div class="card-header" style="flex-wrap: wrap; gap: 1rem;">
-              <div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-                  <span class="class-name-badge" id="examWorkspaceClassBadge" style="font-size: 0.85rem; padding: 2px 10px;">BSAI-5B</span>
-                  <span class="subject-code-pill" id="examWorkspaceSubjectBadge" style="font-size: 0.85rem; padding: 2px 10px;">CS-401</span>
-                </div>
-                <h2 id="examWorkspaceHeaderTitle">⚙️ Examination Management & Strict Assessment Builder</h2>
-                <p id="examWorkspaceHeaderDesc">Manage examinations, scheduled windows, questions, and view submission records for this class and subject.</p>
-              </div>
-              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-                <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('subjects')">
-                  ⬅️ Back to Subjects
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" id="btnViewClassSubmissions" onclick="viewCurrentClassSubjectSubmissions()" title="View submitted papers for this class and subject">
-                  📋 View Submissions
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="createNewExamDraftForActiveSubject()">
-                  ➕ New Exam Draft
-                </button>
-              </div>
-            </div>
-          </div>
-
           <!-- SECTION A: RECORD OF EXAMINATIONS CONDUCTED / SCHEDULED FOR THIS CLASS & SUBJECT -->
           <div class="card" style="margin-bottom: 1.5rem;">
             <div class="card-header" style="flex-wrap: wrap; gap: 0.75rem;">
@@ -5987,20 +5962,6 @@ int main() {
     }
 
     function renderExamWorkspace() {
-      const clsName = currentExamClass ? currentExamClass.name : 'All Classes';
-      const subjCode = currentExamSubject ? currentExamSubject.code : 'All Subjects';
-      const subjName = currentExamSubject ? currentExamSubject.name : '';
-
-      const classBadge = document.getElementById('examWorkspaceClassBadge');
-      const subjectBadge = document.getElementById('examWorkspaceSubjectBadge');
-      const titleEl = document.getElementById('examWorkspaceHeaderTitle');
-      const descEl = document.getElementById('examWorkspaceHeaderDesc');
-
-      if (classBadge) classBadge.innerText = clsName;
-      if (subjectBadge) subjectBadge.innerText = subjCode;
-      if (titleEl) titleEl.innerText = `⚙️ ${clsName} • ${subjCode} ${subjName ? '(' + subjName + ')' : ''} Examination Center`;
-      if (descEl) descEl.innerText = `Manage examination records, schedule strict access windows, and customize questions for ${clsName}.`;
-
       renderClassExamsRoster();
       renderExamForm(false);
       renderQuestions();
