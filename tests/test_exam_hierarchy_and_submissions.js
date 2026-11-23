@@ -38,8 +38,9 @@ assert(html.includes('id="examSubjectSearchInput"'), 'Level 2: Search filter inp
 
 assert(html.includes('id="examViewWorkspace"'), 'Level 3: Exam Workspace container exists');
 assert(html.includes('id="classExamsRosterContainer"'), 'Level 3: Examination History & Records Roster exists');
-assert(html.includes('id="examConfigurationCard"'), 'Level 3: Exam Configuration Builder exists');
-assert(html.includes('id="questionsList"'), 'Level 3: Assigned Questions & Custom Marks Manager exists');
+assert(html.includes('id="examViewBuilder"'), 'Level 4: Exam Builder View container exists');
+assert(html.includes('id="examConfigurationCard"'), 'Exam Configuration Builder exists');
+assert(html.includes('id="questionsList"'), 'Assigned Questions & Custom Marks Manager exists');
 
 // [TEST 2] Verifying JavaScript Controller Functions
 console.log('\n[TEST 2] Verifying Controller Functions in JavaScript...');
@@ -52,6 +53,7 @@ const expectedFunctions = [
   'function renderExamSubjects',
   'function selectExamSubject',
   'function renderExamWorkspace',
+  'function renderExamBuilder',
   'function renderClassExamsRoster',
   'function loadExamIntoBuilder',
   'function createNewExamDraftForActiveSubject',
