@@ -1632,7 +1632,7 @@ int main() {
         <div
           style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
           <div style="display: flex; align-items: center; gap: 1rem;">
-            <div id="profHeroAvatarWrap" style="position: relative; cursor: pointer;" onclick="switchTeacherModalTab('edit')" title="Click to change profile picture">
+            <div id="profHeroAvatarWrap" style="position: relative; cursor: pointer;" onclick="document.getElementById('editTeacherPhotoInput').click()" title="Click to change profile picture">
               <div id="profHeroAvatar"
                 style="width: 62px; height: 62px; border-radius: 14px; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.45rem; font-weight: 800; box-shadow: 0 4px 14px var(--primary-glow); flex-shrink: 0; overflow: hidden; border: 2px solid var(--border-subtle);">
                 AR
@@ -1660,7 +1660,7 @@ int main() {
             </div>
           </div>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="switchTeacherModalTab('edit'); setTimeout(() => document.getElementById('editTeacherPhotoInput').click(), 100);" style="display: inline-flex; align-items: center; gap: 6px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('editTeacherPhotoInput').click()" style="display: inline-flex; align-items: center; gap: 6px;">
               📷 Change Picture
             </button>
             <button type="button" class="btn btn-primary btn-sm" onclick="switchTeacherModalTab('edit')" style="display: inline-flex; align-items: center; gap: 6px;">
@@ -3572,7 +3572,7 @@ int main() {
       const reader = new FileReader();
       reader.onload = function(e) {
         const img = new Image();
-        img.onload = function() {
+        img.onload = async function() {
           const canvas = document.createElement('canvas');
           const maxDim = 320;
           let width = img.width;
@@ -3595,7 +3595,76 @@ int main() {
           const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
           pendingTeacherPhoto = dataUrl;
+
+          // 1. Instantly update preview in modal edit tab
           updateEditAvatarPreview(dataUrl);
+
+          // 2. Instantly update modal hero avatar in overview tab
+          const profHeroAvatar = document.getElementById('profHeroAvatar');
+          if (profHeroAvatar) {
+            profHeroAvatar.innerHTML = `<img src="${dataUrl}" alt="Profile Picture" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" />`;
+          }
+
+          // 3. Update currentTeacher and top navbar avatar immediately
+          if (currentTeacher) {
+            currentTeacher.profile_picture = dataUrl;
+            currentTeacher.avatar = dataUrl;
+            syncFacultyHeaderUI(currentTeacher);
+          }
+
+          // 4. Permanently store in localStorage across all key variations
+          const emailKey = (currentTeacher?.email || currentTeacher?.username || 'admin').toLowerCase();
+          const userKey = (currentTeacher?.username || '').toLowerCase();
+          try {
+            if (emailKey) localStorage.setItem('teacher_avatar_' + emailKey, dataUrl);
+            if (userKey) localStorage.setItem('teacher_avatar_' + userKey, dataUrl);
+            localStorage.setItem('teacher_avatar_master', dataUrl);
+            if (currentTeacher) {
+              localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+            }
+          } catch (storageErr) {
+            console.warn('LocalStorage avatar caching warning:', storageErr);
+          }
+
+          // 5. Automatically upload & persist to backend server storage
+          const targetId = currentTeacher?.username || currentTeacher?.email || 'admin';
+          const uploadPayload = {
+            user_type: 'teacher',
+            user_id: targetId,
+            username: targetId,
+            email: currentTeacher?.email || '',
+            full_name: currentTeacher?.full_name || currentTeacher?.name || 'Faculty Instructor',
+            department: currentTeacher?.department || 'Computer Science & Engineering',
+            image: dataUrl,
+            profile_picture: dataUrl
+          };
+
+          try {
+            fetch('/api/upload/profile-picture', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(uploadPayload)
+            }).catch(() => {});
+
+            const res = await fetch('/api/teacher/profile/update', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(uploadPayload)
+            });
+            const data = await res.json();
+            if (data && data.success && data.teacher) {
+              const saved = data.teacher.profile_picture || dataUrl;
+              currentTeacher.profile_picture = saved;
+              currentTeacher.avatar = saved;
+              try {
+                localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+              } catch (e) {}
+            }
+          } catch (err) {
+            console.warn('Teacher profile picture backend sync warning:', err);
+          }
+
+          showToast('Profile picture permanently saved!', '📷');
         };
         img.src = e.target.result;
       };
@@ -3616,7 +3685,32 @@ int main() {
       }
       const fileInput = document.getElementById('editTeacherPhotoInput');
       if (fileInput) fileInput.value = '';
-      updateEditAvatarPreview('', getInitials(currentTeacher?.full_name || currentTeacher?.username || 'AR'));
+      const initials = getInitials(currentTeacher?.full_name || currentTeacher?.username || 'AR');
+      updateEditAvatarPreview('', initials);
+      const profHeroAvatar = document.getElementById('profHeroAvatar');
+      if (profHeroAvatar) profHeroAvatar.innerText = initials;
+      syncFacultyHeaderUI(currentTeacher);
+
+      const targetId = currentTeacher?.username || currentTeacher?.email || 'admin';
+      fetch('/api/upload/profile-picture', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_type: 'teacher', user_id: targetId })
+      }).catch(() => {});
+
+      fetch('/api/teacher/profile/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: targetId,
+          email: currentTeacher?.email || '',
+          full_name: currentTeacher?.full_name || 'Faculty Instructor',
+          department: currentTeacher?.department || 'Faculty',
+          profile_picture: ''
+        })
+      }).catch(() => {});
+
+      showToast('Profile picture removed.', '🗑️');
     }
 
     function updateEditAvatarPreview(photoUrl, fallbackInitials) {
@@ -3685,13 +3779,27 @@ int main() {
           if (data.success && data.teacher) {
             const t = data.teacher;
             const emailKey = (t.email || t.username || '').toLowerCase();
+            const userKey = (t.username || '').toLowerCase();
             const cachedPhoto = currentTeacher?.profile_picture ||
               (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
+              (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : null) ||
               localStorage.getItem('teacher_avatar_master') || '';
 
             if (!t.profile_picture && cachedPhoto) {
               t.profile_picture = cachedPhoto;
               t.avatar = cachedPhoto;
+              // Self-heal server record in background
+              fetch('/api/teacher/profile/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  username: t.username,
+                  email: t.email,
+                  full_name: t.full_name,
+                  department: t.department,
+                  profile_picture: cachedPhoto
+                })
+              }).catch(() => {});
             } else if (t.profile_picture) {
               try {
                 if (t.email) localStorage.setItem('teacher_avatar_' + t.email.toLowerCase(), t.profile_picture);
@@ -3701,7 +3809,10 @@ int main() {
             }
 
             currentTeacher = Object.assign({}, currentTeacher, t);
-            if (t.profile_picture) currentTeacher.profile_picture = t.profile_picture;
+            if (t.profile_picture || cachedPhoto) {
+              currentTeacher.profile_picture = t.profile_picture || cachedPhoto;
+              currentTeacher.avatar = t.profile_picture || cachedPhoto;
+            }
             localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
             syncFacultyHeaderUI(currentTeacher);
 

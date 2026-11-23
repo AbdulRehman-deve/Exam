@@ -231,6 +231,7 @@
       font-size: 0.78rem;
       font-weight: 700;
       flex-shrink: 0;
+      overflow: hidden;
     }
 
     /* Modal Sub-tabs for Teacher Profile / Registration / Edit */

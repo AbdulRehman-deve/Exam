@@ -1505,17 +1505,35 @@ async function requestListener(req, res) {
       const phone = (body.phone || "").trim();
       const profilePic = body.profile_picture !== undefined ? body.profile_picture : (body.avatar !== undefined ? body.avatar : undefined);
 
-      if ((!username && !email) || !fullName) {
-        return sendJSON(res, 400, { success: false, message: "Username/Email and Full Name are required." });
+      if ((!username && !email) && !fullName) {
+        return sendJSON(res, 400, { success: false, message: "Username/Email or Full Name is required." });
       }
       const db = readDB();
       if (!db.teachers) db.teachers = [];
       let teacher = db.teachers.find(t =>
         (username && t.username && t.username.toLowerCase() === username) ||
-        (email && t.email && t.email.toLowerCase() === email.toLowerCase())
+        (email && t.email && t.email.toLowerCase() === email.toLowerCase()) ||
+        (username && t.email && t.email.toLowerCase() === username) ||
+        (email && t.username && t.username.toLowerCase() === email.toLowerCase()) ||
+        (username && t.id && String(t.id).toLowerCase() === username) ||
+        (username && t.teacher_id && String(t.teacher_id).toLowerCase() === username)
       );
-      if (!teacher && username) {
-        teacher = db.teachers.find(t => (t.id && String(t.id).toLowerCase() === username));
+      if (!teacher && (username || email)) {
+        teacher = {
+          id: `TCH-${Date.now()}`,
+          teacher_id: `TCH-${Date.now()}`,
+          username: username || (email ? email.split('@')[0] : 'faculty'),
+          email: email || `${username}@university.edu.pk`,
+          full_name: fullName || 'Faculty Instructor',
+          department: department || 'Faculty',
+          designation: designation || 'Lead Course Examiner & Proctor',
+          phone: phone || '',
+          profile_picture: profilePic || '',
+          avatar: profilePic || '',
+          avatar_url: profilePic || '',
+          created_at: new Date().toISOString()
+        };
+        db.teachers.push(teacher);
       }
       if (!teacher) {
         return sendJSON(res, 404, { success: false, message: "Instructor record not found." });
@@ -3128,7 +3146,10 @@ async function requestListener(req, res) {
         if (!db.teachers) db.teachers = [];
         let teacher = db.teachers.find(t =>
           (t.username && t.username.toLowerCase() === normUsername) ||
-          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+          (t.email && t.email.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername) ||
+          (t.id && String(t.id).toLowerCase() === normUsername) ||
+          (t.full_name && t.full_name.toLowerCase() === normUsername)
         );
         if (teacher) {
           teacher.avatar_url = savedUrl;
@@ -3137,6 +3158,7 @@ async function requestListener(req, res) {
           teacher.updated_at = new Date().toISOString();
         } else {
           teacher = {
+            id: `TCH-${Date.now()}`,
             teacher_id: targetUserId,
             username: normUsername,
             full_name: 'Faculty Instructor',
@@ -3148,6 +3170,14 @@ async function requestListener(req, res) {
           };
           db.teachers.push(teacher);
         }
+        db.teachers.forEach(t => {
+          if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
+              (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
+            t.profile_picture = savedUrl;
+            t.avatar = savedUrl;
+            t.avatar_url = savedUrl;
+          }
+        });
       }
       writeDB(db);
 
@@ -3201,7 +3231,9 @@ async function requestListener(req, res) {
         const normUsername = targetUserId.toLowerCase();
         let teacher = (db.teachers || []).find(t =>
           (t.username && t.username.toLowerCase() === normUsername) ||
-          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
+          (t.email && t.email.toLowerCase() === normUsername) ||
+          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername) ||
+          (t.id && String(t.id).toLowerCase() === normUsername)
         );
         if (teacher) {
           teacher.avatar_url = '';
@@ -3209,6 +3241,16 @@ async function requestListener(req, res) {
           teacher.avatar = '';
           teacher.updated_at = new Date().toISOString();
         }
+        (db.teachers || []).forEach(t => {
+          if ((t.email && t.email.toLowerCase() === normUsername) ||
+              (t.username && t.username.toLowerCase() === normUsername) ||
+              (teacher && t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
+              (teacher && t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
+            t.avatar_url = '';
+            t.profile_picture = '';
+            t.avatar = '';
+          }
+        });
       }
       writeDB(db);
 
