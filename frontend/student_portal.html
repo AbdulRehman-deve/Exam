@@ -10213,8 +10213,6 @@ ${doc.innerHTML}
         const y2 = to.y + (to.h || 50) / 2;
         svgHtml += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#38bdf8" stroke-width="2" marker-end="url(#visioArrow)" />`;
       });
-      svgHtml += '</svg>';
-
       // 2. Render Vector Shapes
       let shapesHtml = '';
       visioShapes.forEach(shape => {
