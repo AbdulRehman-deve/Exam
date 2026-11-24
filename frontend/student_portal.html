@@ -4282,46 +4282,84 @@ int main() {
     // =========================================================================
     let studentNotificationsList = [];
 
+    function getStudentReadNotifIds(studentId) {
+      if (!studentId) return [];
+      try {
+        const raw = localStorage.getItem('nigraan_read_notifs_' + studentId);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function markStudentNotifIdAsReadLocal(notifId, studentId) {
+      if (!studentId || !notifId) return;
+      try {
+        const current = getStudentReadNotifIds(studentId);
+        if (!current.includes(notifId)) {
+          current.push(notifId);
+          localStorage.setItem('nigraan_read_notifs_' + studentId, JSON.stringify(current));
+        }
+      } catch (e) {}
+    }
+
+    function markAllStudentNotifIdsAsReadLocal(ids, studentId) {
+      if (!studentId || !Array.isArray(ids)) return;
+      try {
+        const current = getStudentReadNotifIds(studentId);
+        ids.forEach(id => {
+          if (id && !current.includes(id)) current.push(id);
+        });
+        localStorage.setItem('nigraan_read_notifs_' + studentId, JSON.stringify(current));
+      } catch (e) {}
+    }
+
     async function loadStudentNotifications() {
       const studentId = getActiveStudentId();
+      const readIds = getStudentReadNotifIds(studentId);
+
       try {
         const res = await fetch(`/api/student/notifications?student_id=${encodeURIComponent(studentId)}`);
         if (res.ok) {
           let data = {};
-        try {
-          data = await res.json();
-        } catch (e) {
-          data = { success: false, message: 'Server responded with status ' + res.status };
-        }
+          try {
+            data = await res.json();
+          } catch (e) {
+            data = { success: false, message: 'Server responded with status ' + res.status };
+          }
           if (data.success && Array.isArray(data.notifications)) {
-            studentNotificationsList = data.notifications;
+            // Strip any stale lab notifications completely
+            studentNotificationsList = data.notifications.filter(n =>
+              n.id !== 'NOTIF-LABS-2' && !(n.title || '').includes('Practical Lab Workspace Ready')
+            );
           }
         }
       } catch (err) {
         console.warn('Could not fetch student notifications:', err);
       }
 
-      // Default system announcements if empty
+      // Default system announcement if empty
       if (studentNotificationsList.length === 0) {
+        const welcomeId = studentId ? `NOTIF-WELCOME-${studentId}` : 'NOTIF-WELCOME-1';
+        const isWelcomeRead = readIds.includes(welcomeId) || readIds.includes('NOTIF-WELCOME-1');
         studentNotificationsList = [
           {
-            id: 'NOTIF-WELCOME-1',
+            id: welcomeId,
             type: 'SYSTEM',
             title: '🎉 Welcome to Nigraan Examination Portal',
             message: 'Your workstation session is authenticated. You can take assigned exams and work on practical laboratory problems in the Dev-C++ 5.11 workspace.',
-            read: false,
+            read: isWelcomeRead,
             created_at: new Date(Date.now() - 3600000).toISOString()
-          },
-          {
-            id: 'NOTIF-LABS-2',
-            type: 'LAB',
-            title: '🧪 Practical Lab Workspace Ready',
-            message: 'Dev-C++ 5.11 IDE is integrated. Use "Add Lab / Join Class" in Tab 3 with your teacher\'s code to access your section\'s coding tasks.',
-            read: false,
-            created_at: new Date(Date.now() - 7200000).toISOString()
           }
         ];
       }
+
+      // Reconcile with local read state to prevent any unread badge flash
+      studentNotificationsList.forEach(n => {
+        if (readIds.includes(n.id)) {
+          n.read = true;
+        }
+      });
 
       renderStudentNotifications();
     }
@@ -4337,6 +4375,7 @@ int main() {
           badge.innerText = unreadCount > 99 ? '99+' : unreadCount;
           badge.style.display = 'block';
         } else {
+          badge.innerText = '0';
           badge.style.display = 'none';
         }
       }
@@ -4394,10 +4433,16 @@ int main() {
 
     async function markAllStudentNotifsAsRead(event) {
       if (event) event.stopPropagation();
+      const studentId = getActiveStudentId();
       studentNotificationsList.forEach(n => n.read = true);
+      const allIds = studentNotificationsList.map(n => n.id);
+      if (studentId) {
+        allIds.push(`NOTIF-WELCOME-${studentId}`);
+        allIds.push('NOTIF-WELCOME-1');
+      }
+      markAllStudentNotifIdsAsReadLocal(allIds, studentId);
       renderStudentNotifications();
 
-      const studentId = getActiveStudentId();
       try {
         await fetch('/api/student/notifications/read', {
           method: 'POST',
@@ -4408,15 +4453,17 @@ int main() {
     }
 
     async function handleStudentNotifClick(notifId) {
+      const studentId = getActiveStudentId();
       const notif = studentNotificationsList.find(n => n.id === notifId);
       if (notif) {
         notif.read = true;
+        markStudentNotifIdAsReadLocal(notifId, studentId);
         renderStudentNotifications();
         try {
           await fetch('/api/student/notifications/read', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: notifId, student_id: getActiveStudentId() })
+            body: JSON.stringify({ id: notifId, student_id: studentId })
           });
         } catch (e) { }
 

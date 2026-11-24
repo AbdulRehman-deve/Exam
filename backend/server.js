@@ -90,7 +90,8 @@ const DEFAULT_DB = {
   notifications: [],
   student_enrollments: [],
   classes: [],
-  question_bank: []
+  question_bank: [],
+  student_read_notifications: {}
 };
 
 // Database manager
@@ -153,6 +154,8 @@ function readDB() {
     if (!data.lab_subjects) data.lab_subjects = [];
     if (!data.excluded_classes) data.excluded_classes = [];
     if (!data.excluded_subjects) data.excluded_subjects = [];
+    if (!data.notifications) data.notifications = [];
+    if (!data.student_read_notifications) data.student_read_notifications = {};
 
     // Filter out tombstoned classes
     if (data.excluded_classes.length > 0) {
@@ -5218,11 +5221,34 @@ async function requestListener(req, res) {
     try {
       const studentId = (parsedUrl.searchParams.get('student_id') || '').trim().toUpperCase();
       const db = readDB();
-      const allNotifs = db.notifications || [];
+      const allNotifs = Array.isArray(db.notifications) ? db.notifications : [];
+      const readMap = db.student_read_notifications || {};
+      const studentReadList = (studentId && Array.isArray(readMap[studentId])) ? readMap[studentId] : [];
 
-      const notifs = allNotifs.filter(n => 
+      let notifs = allNotifs.filter(n => 
         !studentId || !n.student_id || n.student_id.toUpperCase() === studentId || n.student_id === 'ALL'
-      );
+      ).map(n => {
+        const isRead = n.read || (studentReadList && studentReadList.includes(n.id));
+        return { ...n, read: !!isRead };
+      });
+
+      // Filter out premature/dummy lab notifications across the board
+      notifs = notifs.filter(n => n.id !== 'NOTIF-LABS-2' && !(n.title || '').includes('Practical Lab Workspace Ready'));
+
+      // If no notifications exist, supply welcome notification respecting student read status
+      if (notifs.length === 0) {
+        const welcomeId = studentId ? `NOTIF-WELCOME-${studentId}` : 'NOTIF-WELCOME-1';
+        const isWelcomeRead = studentReadList.includes(welcomeId) || studentReadList.includes('NOTIF-WELCOME-1');
+        notifs.push({
+          id: welcomeId,
+          student_id: studentId || 'ALL',
+          type: 'SYSTEM',
+          title: '🎉 Welcome to Nigraan Examination Portal',
+          message: 'Your workstation session is authenticated. You can take assigned exams and work on practical laboratory problems in the Dev-C++ 5.11 workspace.',
+          read: isWelcomeRead,
+          created_at: new Date(Date.now() - 3600000).toISOString()
+        });
+      }
 
       const unreadCount = notifs.filter(n => !n.read).length;
 
@@ -5243,15 +5269,37 @@ async function requestListener(req, res) {
       const { id, student_id } = await parseJSONBody(req);
       const db = readDB();
       if (!db.notifications) db.notifications = [];
+      if (!db.student_read_notifications) db.student_read_notifications = {};
+
+      const normId = (student_id || '').trim().toUpperCase();
+      if (normId && !Array.isArray(db.student_read_notifications[normId])) {
+        db.student_read_notifications[normId] = [];
+      }
 
       if (id === 'ALL') {
-        const normId = (student_id || '').trim().toUpperCase();
         db.notifications.forEach(n => {
-          if (!normId || n.student_id === normId) n.read = true;
+          if (!normId || !n.student_id || n.student_id.toUpperCase() === normId || n.student_id === 'ALL') {
+            n.read = true;
+            if (normId && !db.student_read_notifications[normId].includes(n.id)) {
+              db.student_read_notifications[normId].push(n.id);
+            }
+          }
         });
-      } else {
+        if (normId) {
+          const welcomeId = `NOTIF-WELCOME-${normId}`;
+          if (!db.student_read_notifications[normId].includes(welcomeId)) {
+            db.student_read_notifications[normId].push(welcomeId);
+          }
+          if (!db.student_read_notifications[normId].includes('NOTIF-WELCOME-1')) {
+            db.student_read_notifications[normId].push('NOTIF-WELCOME-1');
+          }
+        }
+      } else if (id) {
         const notif = db.notifications.find(n => n.id === id);
         if (notif) notif.read = true;
+        if (normId && !db.student_read_notifications[normId].includes(id)) {
+          db.student_read_notifications[normId].push(id);
+        }
       }
 
       writeDB(db);
