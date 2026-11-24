@@ -898,129 +898,184 @@
       </section>
 
       <!-- ========================================================================= -->
-      <!-- TAB 3: SUBMISSIONS & GRADING (CLASS-WISE & SUBJECT-WISE ORGANIZED)         -->
+      <!-- TAB 3: SUBMISSIONS & GRADING (HIERARCHICAL: CLASS -> SUBJECT -> LABS -> ROSTER) -->
       <!-- ========================================================================= -->
       <section id="tabSubmissions" class="tab-content">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>📋 Completed Student Submissions</h2>
-              <p>Review submitted papers organized class-wise and subject-wise.</p>
-            </div>
-            <div style="display: flex; gap: 8px;">
-              <button class="btn btn-outline btn-sm" onclick="clearAllSubmissionsConfirm()"
-                style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" title="Clear all submitted papers">
-                🗑️ Clear Submissions
-              </button>
-              <button class="btn btn-outline btn-sm" onclick="fetchTeacherData()">
-                🔄 Refresh List
-              </button>
+        <!-- Persistent Interactive Breadcrumb Navigation -->
+        <nav class="lab-breadcrumbs-bar" id="subBreadcrumbsBar">
+          <div class="lab-breadcrumbs-list">
+            <span class="lab-breadcrumb-item active" id="crumbSubClasses" onclick="showSubmissionsView('classes')">
+              <span>🏫 Academic Classes &amp; Cohorts</span>
+            </span>
+            <span class="lab-breadcrumb-sep" id="crumbSubSep1" style="display: none;">➔</span>
+            <span class="lab-breadcrumb-item" id="crumbSubSubjects" style="display: none;" onclick="showSubmissionsView('subjects')">
+              <span id="crumbSubSubjectsLabel">📚 Class Subjects</span>
+            </span>
+            <span class="lab-breadcrumb-sep" id="crumbSubSep2" style="display: none;">➔</span>
+            <span class="lab-breadcrumb-item" id="crumbSubLabs" style="display: none;" onclick="showSubmissionsView('labs')">
+              <span id="crumbSubLabsLabel">🧪 Labs &amp; Assessments</span>
+            </span>
+            <span class="lab-breadcrumb-sep" id="crumbSubSep3" style="display: none;">➔</span>
+            <span class="lab-breadcrumb-item" id="crumbSubStudents" style="display: none;">
+              <span id="crumbSubStudentsLabel">📋 Student Submissions</span>
+            </span>
+          </div>
+
+          <div style="display: flex; gap: 0.5rem; align-items: center;" id="subTopDynamicActions">
+            <!-- Dynamic context actions populated via showSubmissionsView() -->
+          </div>
+        </nav>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 1: ACADEMIC CLASSES DIRECTORY (Primary Landing View)             -->
+        <!-- ===================================================================== -->
+        <div id="subViewClasses" class="lab-view-step active">
+          <!-- Filter Classes -->
+          <div style="display: flex; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap;">
+            <div class="labs-search-box" style="flex: 1; min-width: 260px; margin: 0;">
+              <span class="labs-search-icon">🔍</span>
+              <input type="text" id="subClassSearchInput"
+                placeholder="Filter by Class (e.g. BSCS-3A, BSAI-5B), Session, Degree..."
+                oninput="filterSubmissionsClasses(this.value)" />
             </div>
           </div>
 
-          <!-- Class & Subject Navigation Filter Bar -->
-          <div class="submissions-class-filter-bar" id="submissionsClassFilterBar" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin-bottom: 1rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 0.65rem;">
-              <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; display: inline-flex; align-items: center; gap: 6px;">
-                <span>🏫</span> Filter Submissions by Academic Class:
-              </span>
-              <div style="display: flex; gap: 8px; align-items: center;">
-                <button type="button" class="btn btn-outline btn-sm" id="btnExportClassResultsCsv" onclick="exportClassResultsCSV()" style="font-size: 0.75rem; padding: 3px 10px; display: inline-flex; align-items: center; gap: 5px;">
-                  <span>📥</span> Export Class Results (CSV)
+          <!-- Grid of Class Cards -->
+          <div class="lab-classes-grid" id="subClassesGrid">
+            <!-- Dynamically populated via renderSubmissionsClasses() -->
+          </div>
+        </div>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 2: COURSE SUBJECTS FOR SELECTED CLASS                            -->
+        <!-- ===================================================================== -->
+        <div id="subViewSubjects" class="lab-view-step" style="display: none;">
+          <!-- Filter Subjects -->
+          <div style="display: flex; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap;">
+            <div class="labs-search-box" style="flex: 1; min-width: 260px; margin: 0;">
+              <span class="labs-search-icon">🔍</span>
+              <input type="text" id="subSubjectSearchInput"
+                placeholder="Filter by Subject Code (e.g. CS-301, COC-31), Name..."
+                oninput="filterSubmissionsSubjects(this.value)" />
+            </div>
+          </div>
+
+          <!-- Grid of Subject Cards -->
+          <div class="lab-subjects-grid" id="subSubjectsGrid">
+            <!-- Dynamically populated via renderSubmissionsSubjects() -->
+          </div>
+        </div>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 3: LABS & PRACTICAL ASSESSMENTS LIST FOR SELECTED CLASS & SUBJECT -->
+        <!-- ===================================================================== -->
+        <div id="subViewLabs" class="lab-view-step" style="display: none;">
+          <div class="card" style="margin-bottom: 1.5rem;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 0.75rem;">
+              <div>
+                <h2 id="subLabsHeaderTitle">🧪 Laboratory Evaluations &amp; Practical Assessments</h2>
+                <p id="subLabsHeaderDesc">Select a lab or examination to view its candidate submissions roster, individual marks, and detailed evaluation.</p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;" id="subLabsHeaderActions">
+                <!-- Dynamically populated button for class master cumulative gradebook -->
+              </div>
+            </div>
+
+            <!-- Filter Labs -->
+            <div style="padding: 1rem 1rem 0 1rem;">
+              <div class="labs-search-box" style="margin: 0 0 1rem 0;">
+                <span class="labs-search-icon">🔍</span>
+                <input type="text" id="subLabSearchInput"
+                  placeholder="Filter by Lab Title, Practical Problem, Exam..."
+                  oninput="filterSubmissionsLabs(this.value)" />
+              </div>
+            </div>
+
+            <!-- Labs & Exams List Container -->
+            <div id="subLabsGrid" style="padding: 0 1rem 1rem 1rem;">
+              <!-- Dynamically populated via renderSubmissionsLabs() -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 4: STUDENT SUBMISSIONS ROSTER FOR SELECTED LAB / EXAM           -->
+        <!-- ===================================================================== -->
+        <div id="subViewStudents" class="lab-view-step" style="display: none;">
+          <div class="card">
+            <div class="card-header" style="flex-wrap: wrap; gap: 0.75rem;">
+              <div>
+                <h2 id="subStudentsHeaderTitle">📋 Student Submissions Roster</h2>
+                <p id="subStudentsHeaderDesc">Review candidate answers, source code submissions, integrity status, and award marks.</p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;" id="subStudentsHeaderActions">
+                <!-- Dynamic actions: Export Lab Gradebook, Back to Labs -->
+              </div>
+            </div>
+
+            <!-- Inline Controls: Search, Sort & Status Filters -->
+            <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin: 0 1rem 1rem 1rem;">
+              <div style="display: flex; gap: 0.85rem; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+                <!-- Search Box -->
+                <div class="submissions-search-box" style="flex: 2; min-width: 260px; margin: 0; position: relative;">
+                  <span class="submissions-search-icon" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: 0.6; font-size: 0.85rem;">🔍</span>
+                  <input type="text" id="subStudentSearchInput" placeholder="Search student name, roll number, or ID..."
+                    oninput="onSubStudentFilterChange()" style="width: 100%; padding: 0.45rem 2rem 0.45rem 2.2rem; font-size: 0.85rem; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-main);">
+                </div>
+
+                <!-- Sort Dropdown -->
+                <div class="submissions-sort-box" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                  <label for="subStudentSortSelect" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">Sort:</label>
+                  <select id="subStudentSortSelect" onchange="onSubStudentSortChange(this.value)" style="font-size: 0.85rem; padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-main);">
+                    <option value="roll_asc" selected>🔢 Roll No: 1 → 9 (Ascending)</option>
+                    <option value="roll_desc">🔢 Roll No: 9 → 1 (Descending)</option>
+                    <option value="score_desc">🏆 Score (Highest)</option>
+                    <option value="time_desc">⏱️ Submission Time (Newest)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Status Filter Tabs -->
+              <div class="submissions-status-bar" id="subStatusBar" style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle);">
+                <button class="status-tab active" id="subBtnStatus_all" onclick="setSubStudentStatusFilter('all')">
+                  📋 All Submissions (<span id="subStatusCount_all">0</span>)
                 </button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="resetClassSubjectSubmissionFilter()" style="font-size: 0.75rem; padding: 3px 8px; color: var(--text-muted);">
-                  ✕ Show All
+                <button class="status-tab" id="subBtnStatus_graded" onclick="setSubStudentStatusFilter('graded')">
+                  ✅ Graded (<span id="subStatusCount_graded">0</span>)
+                </button>
+                <button class="status-tab" id="subBtnStatus_pending" onclick="setSubStudentStatusFilter('pending')">
+                  ⏳ Pending Review (<span id="subStatusCount_pending">0</span>)
+                </button>
+                <button class="status-tab" id="subBtnStatus_auto" onclick="setSubStudentStatusFilter('auto')">
+                  ⚡ Auto-Submitted (<span id="subStatusCount_auto">0</span>)
                 </button>
               </div>
             </div>
 
-            <!-- Class Tabs -->
-            <div class="submissions-class-chips" id="submissionsClassChips" style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.65rem;">
-              <!-- Populated dynamically via renderSubmissionClassChips() -->
+            <div class="table-container" style="padding: 0 1rem 1rem 1rem;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Student ID / Roll No.</th>
+                    <th>Full Name</th>
+                    <th>Section</th>
+                    <th>Submitted At</th>
+                    <th>Violations</th>
+                    <th>Score / Marks</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="subStudentsTableBody">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
             </div>
 
-            <!-- Combined Filter Row: Subject, Search & Sort in ONE Single Line -->
-            <div class="submissions-inline-controls" style="display: flex; gap: 0.85rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle);">
-              <!-- Subject Dropdown -->
-              <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 220px; max-width: 320px;">
-                <label for="submissionSubjectSelect" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">📚 Subject:</label>
-                <select id="submissionSubjectSelect" class="form-control" onchange="onSubmissionSubjectSelectChange(this.value)" style="font-size: 0.85rem; padding: 0.45rem 0.65rem; border-radius: 6px; width: 100%;">
-                  <option value="all">All Subjects</option>
-                </select>
-              </div>
-
-              <!-- Search Box -->
-              <div class="submissions-search-box" style="flex: 2; min-width: 260px; margin: 0; position: relative;">
-                <span class="submissions-search-icon" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: 0.6; font-size: 0.85rem;">🔍</span>
-                <input type="text" id="submissionSectionSearch" placeholder="Search student name, roll number, or ID..."
-                  oninput="onSubmissionFilterChange()" style="width: 100%; padding: 0.45rem 2rem 0.45rem 2.2rem; font-size: 0.85rem; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-main);">
-                <button id="clearSectionSearchBtn" class="submissions-clear-btn" style="display: none; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 0.85rem;"
-                  onclick="clearSubmissionSectionSearch()" title="Clear filter">✕</button>
-              </div>
-
-              <!-- Sort Dropdown -->
-              <div class="submissions-sort-box" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                <label for="submissionSortSelect" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">Sort:</label>
-                <select id="submissionSortSelect" onchange="onSubmissionSortChange(this.value)" style="font-size: 0.85rem; padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-main);">
-                  <option value="roll_asc" selected>🔢 Roll No: 1 → 9 (Ascending)</option>
-                  <option value="roll_desc">🔢 Roll No: 9 → 1 (Descending)</option>
-                  <option value="section_roll">🏛️ Section + Roll No.</option>
-                  <option value="time_desc">⏱️ Submission Time (Newest)</option>
-                  <option value="score_desc">🏆 Score (Highest)</option>
-                </select>
-              </div>
-
-              <!-- Hidden container preserved for script compatibility -->
-              <div class="submissions-section-filters" id="submissionSectionChips" style="display: none;"></div>
+            <div id="subNoStudentsPlaceholder" style="text-align: center; padding: 3rem 1rem; color: var(--text-muted); display: none;">
+              <div style="font-size: 2rem; margin-bottom: 0.5rem;">📭</div>
+              <p>No completed submissions found for this assessment.</p>
             </div>
-          </div>
-
-          <!-- Status Filter Tabs: All, Graded, Pending Review, Auto-Submitted -->
-          <div class="submissions-status-bar" id="submissionStatusBar">
-            <button class="status-tab active" id="btnStatusFilter_all" onclick="setSubmissionStatusFilter('all')">
-              📋 All Submissions (<span id="statusCount_all">0</span>)
-            </button>
-            <button class="status-tab" id="btnStatusFilter_graded" onclick="setSubmissionStatusFilter('graded')">
-              ✅ Graded (<span id="statusCount_graded">0</span>)
-            </button>
-            <button class="status-tab" id="btnStatusFilter_pending" onclick="setSubmissionStatusFilter('pending')">
-              ⏳ Pending Review (<span id="statusCount_pending">0</span>)
-            </button>
-            <button class="status-tab" id="btnStatusFilter_auto" onclick="setSubmissionStatusFilter('auto')">
-              ⚡ Auto-Submitted (<span id="statusCount_auto">0</span>)
-            </button>
-          </div>
-
-          <!-- Filter Status Feedback Banner -->
-          <div id="submissionFilterStatus" class="submission-filter-status" style="display: none;"></div>
-
-          <div class="table-container">
-            <table>
-              <thead>
-                <tr>
-                  <th onclick="toggleRollSort()" style="cursor: pointer; user-select: none;"
-                    title="Click to toggle Roll Number order">
-                    Student ID / Roll No. <span id="rollSortHeaderIcon"
-                      style="color: var(--primary-light); font-size: 0.75rem;">▲ (1→9)</span>
-                  </th>
-                  <th>Full Name</th>
-                  <th>Section</th>
-                  <th>Submitted At</th>
-                  <th>Subject</th>
-                  <th>Violations</th>
-                  <th>Score</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="submissionsTableBody">
-                <!-- Dynamically populated -->
-              </tbody>
-            </table>
-          </div>
-
-          <div id="noSubmissionsPlaceholder" style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
-            <div style="font-size: 2rem; margin-bottom: 0.5rem;">📭</div>
-            <p>No completed submissions yet. As students conclude their exams, their work will appear here.</p>
           </div>
         </div>
       </section>
@@ -3590,6 +3645,20 @@ int main() {
       return clean.slice(0, 2).toUpperCase() || 'FC';
     }
 
+    function handleAvatarImgError(img, initials, emailKey) {
+      if (!img) return;
+      const cached = (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
+                     localStorage.getItem('teacher_avatar_master');
+      if (cached && cached.startsWith('data:image/') && img.src !== cached) {
+        img.src = cached;
+        return;
+      }
+      img.onerror = null;
+      if (img.parentElement) {
+        img.parentElement.innerText = initials || 'FC';
+      }
+    }
+
     function syncFacultyHeaderUI(t) {
       if (!t) return;
       const initials = getInitials(t.full_name || t.name || t.username);
@@ -3597,9 +3666,20 @@ int main() {
       const dept = t.department || 'Faculty';
 
       const emailKey = (t.email || t.username || '').toLowerCase();
-      const photo = t.profile_picture || t.avatar ||
-        (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
-        localStorage.getItem('teacher_avatar_master') || '';
+      const userKey = (t.username || '').toLowerCase();
+      let photo = t.profile_picture || t.avatar || '';
+
+      // Check localStorage for reliable persistent base64 avatar
+      if (!photo || !photo.startsWith('data:image/')) {
+        const cached = (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
+                       (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : null) ||
+                       localStorage.getItem('teacher_avatar_master') || '';
+        if (cached && cached.startsWith('data:image/')) {
+          photo = cached;
+          t.profile_picture = cached;
+          t.avatar = cached;
+        }
+      }
 
       const avatarEl = document.getElementById('facultyAvatar');
       const nameEl = document.getElementById('facultyName');
@@ -3607,7 +3687,7 @@ int main() {
 
       if (avatarEl) {
         if (photo) {
-          avatarEl.innerHTML = `<img src="${photo}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" onerror="this.onerror=null; this.parentElement.innerText='${initials}';" />`;
+          avatarEl.innerHTML = `<img src="${photo}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" onerror="handleAvatarImgError(this, '${initials}', '${emailKey}');" />`;
         } else {
           avatarEl.innerText = initials;
         }
@@ -3846,9 +3926,13 @@ int main() {
               (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : null) ||
               localStorage.getItem('teacher_avatar_master') || '';
 
-            if (!t.profile_picture && cachedPhoto) {
-              t.profile_picture = cachedPhoto;
-              t.avatar = cachedPhoto;
+            const bestPhoto = (cachedPhoto && cachedPhoto.startsWith('data:image/'))
+              ? cachedPhoto
+              : (t.profile_picture || cachedPhoto || '');
+
+            if (!t.profile_picture && bestPhoto) {
+              t.profile_picture = bestPhoto;
+              t.avatar = bestPhoto;
               // Self-heal server record in background
               fetch('/api/teacher/profile/update', {
                 method: 'POST',
@@ -3858,21 +3942,21 @@ int main() {
                   email: t.email,
                   full_name: t.full_name,
                   department: t.department,
-                  profile_picture: cachedPhoto
+                  profile_picture: bestPhoto
                 })
               }).catch(() => {});
-            } else if (t.profile_picture) {
+            } else if (bestPhoto && bestPhoto.startsWith('data:image/')) {
               try {
-                if (t.email) localStorage.setItem('teacher_avatar_' + t.email.toLowerCase(), t.profile_picture);
-                if (t.username) localStorage.setItem('teacher_avatar_' + t.username.toLowerCase(), t.profile_picture);
-                localStorage.setItem('teacher_avatar_master', t.profile_picture);
+                if (t.email) localStorage.setItem('teacher_avatar_' + t.email.toLowerCase(), bestPhoto);
+                if (t.username) localStorage.setItem('teacher_avatar_' + t.username.toLowerCase(), bestPhoto);
+                localStorage.setItem('teacher_avatar_master', bestPhoto);
               } catch(e) {}
             }
 
             currentTeacher = Object.assign({}, currentTeacher, t);
-            if (t.profile_picture || cachedPhoto) {
-              currentTeacher.profile_picture = t.profile_picture || cachedPhoto;
-              currentTeacher.avatar = t.profile_picture || cachedPhoto;
+            if (bestPhoto) {
+              currentTeacher.profile_picture = bestPhoto;
+              currentTeacher.avatar = bestPhoto;
             }
             localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
             syncFacultyHeaderUI(currentTeacher);
@@ -3892,7 +3976,7 @@ int main() {
             const heroPhoto = currentTeacher.profile_picture || currentTeacher.avatar || '';
             if (profHeroAvatar) {
               if (heroPhoto) {
-                profHeroAvatar.innerHTML = `<img src="${heroPhoto}" alt="Profile Picture" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" onerror="this.onerror=null; this.parentElement.innerText='${initials}';" />`;
+                profHeroAvatar.innerHTML = `<img src="${heroPhoto}" alt="Profile Picture" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" onerror="handleAvatarImgError(this, '${initials}', '${emailKey}');" />`;
               } else {
                 profHeroAvatar.innerText = initials;
               }
@@ -4066,8 +4150,11 @@ int main() {
         document.getElementById('tabBtnSubmissions')?.classList.add('active');
         document.getElementById('tabSubmissions')?.classList.add('active');
         fetchTeacherData();
-        renderSubmissionClassChips();
-        renderSubmissions();
+        if (typeof showSubmissionsView === 'function') {
+          showSubmissionsView(currentSubmissionsView || 'classes');
+        } else {
+          renderSubmissions();
+        }
       } else if (tabId === 'labs' || tabId === 'questionBank') {
         document.getElementById('tabBtnLabs')?.classList.add('active');
         document.getElementById('tabLabs')?.classList.add('active');
@@ -6410,310 +6497,52 @@ int main() {
 
     function viewCurrentClassSubjectSubmissions() {
       if (currentExamClass) {
-        selectedSubmissionClass = currentExamClass.name;
+        selectSubmissionsClass(currentExamClass.name);
       }
       if (currentExamSubject) {
-        selectedSubmissionSubject = currentExamSubject.code;
+        selectSubmissionsSubject(currentExamSubject.code);
       }
-      selectedSubmissionExamId = 'all';
       switchTab('submissions');
     }
 
     function viewSubmissionsForQuiz(quizId) {
       if (currentExamClass) {
-        selectedSubmissionClass = currentExamClass.name;
+        selectSubmissionsClass(currentExamClass.name);
       }
       if (currentExamSubject) {
-        selectedSubmissionSubject = currentExamSubject.code;
+        selectSubmissionsSubject(currentExamSubject.code);
       }
-      selectedSubmissionExamId = quizId || 'all';
+      selectSubmissionsLab(quizId, 'quiz');
       switchTab('submissions');
     }
 
     // =========================================================================
-    // CLASS-WISE & SUBJECT-WISE SUBMISSIONS CONTROLLER & CSV EXPORT
+    // HIERARCHICAL SUBMISSIONS & GRADING CONTROLLER (CLASS -> SUBJECT -> LAB -> STUDENTS)
     // =========================================================================
+    let currentSubmissionsView = 'classes'; // 'classes' | 'subjects' | 'labs' | 'students'
+    let currentSubClass = null;
+    let currentSubSubject = null;
+    let currentSubLabOrExam = null;
+
+    let subClassSearchQuery = '';
+    let subSubjectSearchQuery = '';
+    let subLabSearchQuery = '';
+    let subStudentSearchQuery = '';
+    let subStudentSortMode = 'roll_asc'; // 'roll_asc' | 'roll_desc' | 'score_desc' | 'time_desc'
+    let subStudentStatusFilter = 'all';  // 'all' | 'graded' | 'pending' | 'auto'
+
+    // Legacy filter holders for backwards compatibility
     let selectedSubmissionClass = 'all';
     let selectedSubmissionSubject = 'all';
     let selectedSubmissionExamId = 'all';
-
-    function renderSubmissionClassChips() {
-      const container = document.getElementById('submissionsClassChips');
-      if (!container) return;
-
-      const allClasses = getAllDistinctClasses();
-      const teacherSubs = getTeacherSubmissions();
-      const totalSubs = teacherSubs.length;
-      const isAllActive = selectedSubmissionClass === 'all';
-
-      let html = `
-        <button type="button" class="filter-chip ${isAllActive ? 'active' : ''}" onclick="setSubmissionClassFilter('all')">
-          🏛️ All Classes <span class="chip-count">${totalSubs}</span>
-        </button>
-      `;
-
-      allClasses.forEach(cls => {
-        const classSubsCount = teacherSubs.filter(s => {
-          const sSec = getSubmissionSection(s).toUpperCase();
-          return sSec === cls.name.toUpperCase();
-        }).length;
-        const isActive = selectedSubmissionClass.toUpperCase() === cls.name.toUpperCase();
-
-        html += `
-          <button type="button" class="filter-chip ${isActive ? 'active' : ''}" onclick="setSubmissionClassFilter('${escapeHtml(cls.name)}')">
-            🏫 ${escapeHtml(cls.name)} <span class="chip-count">${classSubsCount}</span>
-          </button>
-        `;
-      });
-
-      container.innerHTML = html;
-
-      populateSubmissionSubjectSelect();
-      populateSubmissionExamSelect();
-    }
-
-    function setSubmissionClassFilter(className) {
-      selectedSubmissionClass = className || 'all';
-      selectedSubmissionSubject = 'all';
-      selectedSubmissionExamId = 'all';
-      renderSubmissionClassChips();
-      renderSubmissions();
-    }
-
-    function populateSubmissionSubjectSelect() {
-      const select = document.getElementById('submissionSubjectSelect');
-      if (!select) return;
-
-      let subjects = labSubjectsList || [];
-      if (selectedSubmissionClass !== 'all') {
-        const foundClass = getAllDistinctClasses().find(c => c.name.toUpperCase() === selectedSubmissionClass.toUpperCase());
-        if (foundClass && foundClass.subjects && foundClass.subjects.length > 0) {
-          subjects = foundClass.subjects;
-        }
-      }
-
-      let optionsHtml = '<option value="all">All Subjects</option>';
-      subjects.forEach(subj => {
-        const isSelected = selectedSubmissionSubject.toUpperCase() === subj.code.toUpperCase();
-        optionsHtml += `<option value="${escapeHtml(subj.code)}" ${isSelected ? 'selected' : ''}>${escapeHtml(subj.code)} - ${escapeHtml(subj.name)}</option>`;
-      });
-
-      select.innerHTML = optionsHtml;
-      select.value = selectedSubmissionSubject;
-    }
-
-    function onSubmissionSubjectSelectChange(val) {
-      selectedSubmissionSubject = val || 'all';
-      selectedSubmissionExamId = 'all';
-      populateSubmissionExamSelect();
-      renderSubmissions();
-    }
-
-    function populateSubmissionExamSelect() {
-      const select = document.getElementById('submissionExamSelect');
-      if (!select) return;
-
-      let exams = getTeacherQuizzes();
-
-      if (selectedSubmissionClass !== 'all') {
-        exams = exams.filter(q => {
-          const qSec = (q.class_section || q.section || '').toUpperCase();
-          const cName = selectedSubmissionClass.toUpperCase();
-          return !qSec || qSec === cName || (q.title && q.title.toUpperCase().includes(cName));
-        });
-      }
-
-      if (selectedSubmissionSubject !== 'all') {
-        exams = exams.filter(q => {
-          const code = (q.course_code || '').toUpperCase();
-          const title = (q.title || '').toUpperCase();
-          const sCode = selectedSubmissionSubject.toUpperCase();
-          return code.includes(sCode) || title.includes(sCode);
-        });
-      }
-
-      let optionsHtml = '<option value="all">All Assessments</option>';
-      exams.forEach(ex => {
-        const isSelected = selectedSubmissionExamId === ex.id;
-        optionsHtml += `<option value="${escapeHtml(ex.id)}" ${isSelected ? 'selected' : ''}>${escapeHtml(ex.title || ex.id)} (${ex.access_code || '---'})</option>`;
-      });
-
-      select.innerHTML = optionsHtml;
-      select.value = selectedSubmissionExamId;
-    }
-
-    function onSubmissionExamSelectChange(val) {
-      selectedSubmissionExamId = val || 'all';
-      renderSubmissions();
-    }
-
-    function resetClassSubjectSubmissionFilter() {
-      selectedSubmissionClass = 'all';
-      selectedSubmissionSubject = 'all';
-      selectedSubmissionExamId = 'all';
-      selectedSubmissionSection = 'all';
-      submissionSearchQuery = '';
-      renderSubmissionClassChips();
-      renderSubmissions();
-    }
-
-    function getFilteredSubmissionsList() {
-      const teacherSubs = getTeacherSubmissions();
-      if (!teacherSubs || teacherSubs.length === 0) return [];
-
-      return teacherSubs.filter(sub => {
-        const sec = getSubmissionSection(sub);
-
-        // 1. Class filter from class chips
-        if (selectedSubmissionClass !== 'all') {
-          if (sec.toUpperCase() !== selectedSubmissionClass.toUpperCase()) {
-            return false;
-          }
-        }
-
-        // 2. Subject filter
-        if (selectedSubmissionSubject !== 'all') {
-          const subSubject = getSubmissionSubject(sub).toUpperCase();
-          const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id);
-          const qCode = (matchedQuiz?.course_code || '').toUpperCase();
-          const targetSubj = selectedSubmissionSubject.toUpperCase();
-          if (!subSubject.includes(targetSubj) && !qCode.includes(targetSubj)) {
-            return false;
-          }
-        }
-
-        // 3. Specific Exam filter
-        if (selectedSubmissionExamId !== 'all') {
-          if (sub.quiz_id !== selectedSubmissionExamId) {
-            return false;
-          }
-        }
-
-        // 4. Section chips filter
-        if (selectedSubmissionSection !== 'all') {
-          if (sec.toLowerCase() !== selectedSubmissionSection.toLowerCase()) {
-            return false;
-          }
-        }
-
-        // 5. Status filter
-        if (selectedSubmissionStatus === 'graded') {
-          if (sub.score === null || sub.score === undefined) return false;
-        } else if (selectedSubmissionStatus === 'pending') {
-          if (sub.score !== null && sub.score !== undefined) return false;
-        } else if (selectedSubmissionStatus === 'auto') {
-          if (sub.submission_status !== 'AUTO_SUBMITTED' && sub.status !== 'AUTO_SUBMITTED') return false;
-        }
-
-        // 6. Search query
-        if (submissionSearchQuery) {
-          const qRaw = submissionSearchQuery.toLowerCase();
-          const qNorm = qRaw.replace(/[\s\-_]/g, '');
-
-          const secRaw = sec.toLowerCase();
-          const secNorm = secRaw.replace(/[\s\-_]/g, '');
-
-          const idRaw = (sub.student_id || '').toLowerCase();
-          const nameRaw = (sub.student_name || '').toLowerCase();
-          const emailRaw = (sub.student_email || '').toLowerCase();
-          const subjectRaw = getSubmissionSubject(sub).toLowerCase();
-
-          const matchSec = secRaw.includes(qRaw) || secNorm.includes(qNorm);
-          const matchId = idRaw.includes(qRaw);
-          const matchName = nameRaw.includes(qRaw);
-          const matchEmail = emailRaw.includes(qRaw);
-          const matchSubject = subjectRaw.includes(qRaw);
-
-          if (!matchSec && !matchId && !matchName && !matchEmail && !matchSubject) {
-            return false;
-          }
-        }
-
-        return true;
-      });
-    }
-
-    function exportClassResultsCSV() {
-      const currentFiltered = getFilteredSubmissionsList();
-      if (!currentFiltered || currentFiltered.length === 0) {
-        showToast('No submitted papers to export under current filters.', '⚠️');
-        return;
-      }
-
-      const headers = [
-        'Registration / Roll No',
-        'Student Name',
-        'Class & Section',
-        'Semester',
-        'Assessment / Exam Title',
-        'Total Marks',
-        'Obtained Marks',
-        'Violations Count',
-        'Submission Time',
-        'Status'
-      ];
-
-      const rows = currentFiltered.map(sub => {
-        const section = getSubmissionSection(sub);
-        const subject = getSubmissionSubject(sub);
-        const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id) || currentQuiz;
-        const totalMarks = (matchedQuiz?.questions || []).reduce((acc, q) => acc + (parseInt(q.marks, 10) || 0), 0) || 50;
-        const obtainedScore = (sub.score !== undefined && sub.score !== null) ? sub.score : 'Pending';
-        const vCount = (sub.violation_logs || []).length;
-        const timeFormatted = new Date(sub.submitted_at || sub.created_at).toLocaleString();
-        const status = sub.submission_status || 'Submitted';
-
-        const student = (studentsList || []).find(s => s.student_id === sub.student_id);
-        const semester = student?.semester || 'Semester 4';
-
-        return [
-          `"${(sub.student_id || '').replace(/"/g, '""')}"`,
-          `"${(sub.student_name || 'Student').replace(/"/g, '""')}"`,
-          `"${section.replace(/"/g, '""')}"`,
-          `"${semester.replace(/"/g, '""')}"`,
-          `"${subject.replace(/"/g, '""')}"`,
-          `"${totalMarks}"`,
-          `"${obtainedScore}"`,
-          `"${vCount}"`,
-          `"${timeFormatted.replace(/"/g, '""')}"`,
-          `"${status.replace(/"/g, '""')}"`
-        ].join(',');
-      });
-
-      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      const filenameClass = selectedSubmissionClass !== 'all' ? selectedSubmissionClass : 'AllClasses';
-      const filenameSubj = selectedSubmissionSubject !== 'all' ? selectedSubmissionSubject : 'AllSubjects';
-      link.setAttribute('href', url);
-      link.setAttribute('download', `Nigraan_Results_${filenameClass}_${filenameSubj}_${Date.now()}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      showToast(`Exported ${currentFiltered.length} student results to CSV!`, '📥');
-    }
-
-    // Submissions Section & Status Filter & Sort State
     let selectedSubmissionSection = 'all';
-    let selectedSubmissionStatus = 'all'; // 'all' | 'graded' | 'pending' | 'auto'
+    let selectedSubmissionStatus = 'all';
     let submissionSearchQuery = '';
-    let submissionSortMode = 'roll_asc'; // 'roll_asc' | 'roll_desc' | 'section_roll' | 'time_desc' | 'score_desc'
-
-    function setSubmissionStatusFilter(status) {
-      selectedSubmissionStatus = status;
-      document.querySelectorAll('.status-tab').forEach(b => b.classList.remove('active'));
-      const activeBtn = document.getElementById(`btnStatusFilter_${status}`);
-      if (activeBtn) activeBtn.classList.add('active');
-      renderSubmissions();
-    }
+    let submissionSortMode = 'roll_asc';
 
     function extractRollNumber(studentId) {
       if (!studentId) return { num: Infinity, raw: '' };
       const str = String(studentId).trim();
-      // Extract trailing digits: e.g. "FA22-BCS-001" -> 1, "FA22-BCS-042" -> 42, "FA22-BCS-LATE-5030" -> 5030
       const match = str.match(/(\d+)(?!.*\d)/);
       if (match) {
         return {
@@ -6724,82 +6553,1066 @@ int main() {
       return { num: Infinity, raw: str };
     }
 
-    function toggleRollSort() {
-      submissionSortMode = (submissionSortMode === 'roll_asc') ? 'roll_desc' : 'roll_asc';
-      const select = document.getElementById('submissionSortSelect');
-      if (select) select.value = submissionSortMode;
-      renderSubmissions();
-    }
-
-    function onSubmissionSortChange(newMode) {
-      submissionSortMode = newMode;
-      renderSubmissions();
-    }
-
     function getSubmissionSection(sub) {
-      return (sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentQuiz && currentQuiz.class_section) || 'BSCS-4A').trim();
+      if (!sub) return 'BSCS-3A';
+      return (sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentSubClass && currentSubClass.name) || (currentQuiz && currentQuiz.class_section) || 'BSCS-3A').trim();
     }
 
     function getSubmissionSubject(sub) {
+      if (!sub) return 'Computer Science';
       if (sub.subject && String(sub.subject).trim()) return sub.subject.trim();
       if (sub.quiz_title && String(sub.quiz_title).trim()) return sub.quiz_title.trim();
       if (sub.course_code && String(sub.course_code).trim()) return sub.course_code.trim();
-      const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id) || (currentQuiz && currentQuiz.id === sub.quiz_id ? currentQuiz : null);
+      const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id) || (labsList || []).find(l => l.id === sub.lab_id) || (currentQuiz && currentQuiz.id === sub.quiz_id ? currentQuiz : null);
       if (matchedQuiz) {
         return (matchedQuiz.title || matchedQuiz.course_code || 'CS201: C++ Programming').trim();
       }
-      return (currentQuiz?.title || currentQuiz?.course_code || 'CS201: C++ Programming').trim();
+      return (currentSubSubject?.name || currentQuiz?.title || 'CS201: C++ Programming').trim();
     }
 
-    function setSubmissionSectionFilter(sec) {
-      selectedSubmissionSection = sec;
-      const input = document.getElementById('submissionSectionSearch');
-      const clearBtn = document.getElementById('clearSectionSearchBtn');
-      if (input) {
-        if (sec !== 'all') {
-          input.value = sec;
-          submissionSearchQuery = sec;
-          if (clearBtn) clearBtn.style.display = 'block';
-        } else {
-          input.value = '';
-          submissionSearchQuery = '';
-          if (clearBtn) clearBtn.style.display = 'none';
+    // View Navigation
+    function showSubmissionsView(viewName) {
+      currentSubmissionsView = viewName || 'classes';
+
+      // Hide all view steps
+      const views = ['subViewClasses', 'subViewSubjects', 'subViewLabs', 'subViewStudents'];
+      views.forEach(vId => {
+        const el = document.getElementById(vId);
+        if (el) {
+          el.style.display = 'none';
+          el.classList.remove('active');
         }
+      });
+
+      // Target active view
+      const targetId = viewName === 'subjects' ? 'subViewSubjects' :
+                       viewName === 'labs' ? 'subViewLabs' :
+                       viewName === 'students' ? 'subViewStudents' : 'subViewClasses';
+      const targetEl = document.getElementById(targetId);
+      if (targetEl) {
+        targetEl.style.display = 'block';
+        targetEl.classList.add('active');
       }
-      renderSubmissions();
+
+      // Update Breadcrumbs
+      const crumbClasses = document.getElementById('crumbSubClasses');
+      const sep1 = document.getElementById('crumbSubSep1');
+      const crumbSubjects = document.getElementById('crumbSubSubjects');
+      const sep2 = document.getElementById('crumbSubSep2');
+      const crumbLabs = document.getElementById('crumbSubLabs');
+      const sep3 = document.getElementById('crumbSubSep3');
+      const crumbStudents = document.getElementById('crumbSubStudents');
+      const actionsContainer = document.getElementById('subTopDynamicActions');
+
+      if (crumbClasses) crumbClasses.classList.remove('active');
+      if (crumbSubjects) { crumbSubjects.classList.remove('active'); crumbSubjects.style.display = 'none'; }
+      if (crumbLabs) { crumbLabs.classList.remove('active'); crumbLabs.style.display = 'none'; }
+      if (crumbStudents) { crumbStudents.classList.remove('active'); crumbStudents.style.display = 'none'; }
+      if (sep1) sep1.style.display = 'none';
+      if (sep2) sep2.style.display = 'none';
+      if (sep3) sep3.style.display = 'none';
+
+      if (actionsContainer) actionsContainer.innerHTML = '';
+
+      if (viewName === 'classes') {
+        if (crumbClasses) crumbClasses.classList.add('active');
+        renderSubmissionsClasses();
+      } else if (viewName === 'subjects') {
+        if (sep1) sep1.style.display = 'inline-block';
+        if (crumbSubjects) {
+          crumbSubjects.style.display = 'inline-flex';
+          crumbSubjects.classList.add('active');
+          const lbl = document.getElementById('crumbSubSubjectsLabel');
+          if (lbl) lbl.innerText = `📚 ${(currentSubClass ? currentSubClass.name : '')} Subjects`;
+        }
+        if (actionsContainer) {
+          actionsContainer.innerHTML = `
+            <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('classes')">
+              ⬅️ Classes
+            </button>
+          `;
+        }
+        renderSubmissionsSubjects();
+      } else if (viewName === 'labs') {
+        if (sep1) sep1.style.display = 'inline-block';
+        if (crumbSubjects) crumbSubjects.style.display = 'inline-flex';
+        if (sep2) sep2.style.display = 'inline-block';
+        if (crumbLabs) {
+          crumbLabs.style.display = 'inline-flex';
+          crumbLabs.classList.add('active');
+          const lbl = document.getElementById('crumbSubLabsLabel');
+          if (lbl) lbl.innerText = `🧪 ${(currentSubSubject ? (currentSubSubject.code || currentSubSubject.name) : '')} Labs & Exams`;
+        }
+        if (actionsContainer) {
+          actionsContainer.innerHTML = `
+            <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('subjects')">
+              ⬅️ Subjects
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass?.name || '')}', '${escapeHtml(currentSubSubject?.code || '')}')" title="Download cumulative Excel record for all labs and exams of this class">
+              📊 Export Master Cumulative Gradebook (Excel)
+            </button>
+          `;
+        }
+        renderSubmissionsLabs();
+      } else if (viewName === 'students') {
+        if (sep1) sep1.style.display = 'inline-block';
+        if (crumbSubjects) crumbSubjects.style.display = 'inline-flex';
+        if (sep2) sep2.style.display = 'inline-block';
+        if (crumbLabs) crumbLabs.style.display = 'inline-flex';
+        if (sep3) sep3.style.display = 'inline-block';
+        if (crumbStudents) {
+          crumbStudents.style.display = 'inline-flex';
+          crumbStudents.classList.add('active');
+          const lbl = document.getElementById('crumbSubStudentsLabel');
+          if (lbl) lbl.innerText = `📋 ${(currentSubLabOrExam ? (currentSubLabOrExam.title || 'Submissions Roster') : 'Submissions')}`;
+        }
+        if (actionsContainer) {
+          actionsContainer.innerHTML = `
+            <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('labs')">
+              ⬅️ Assessments
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="exportClassLabGradebookCSV('${escapeHtml(currentSubLabOrExam?.id || '')}')" title="Download complete class marks for this lab/exam in Excel format">
+              📥 Export Lab Gradebook (Excel)
+            </button>
+          `;
+        }
+        renderSubmissionsStudentsTable();
+      }
     }
 
-    function onSubmissionFilterChange() {
-      const input = document.getElementById('submissionSectionSearch');
-      const clearBtn = document.getElementById('clearSectionSearchBtn');
-      submissionSearchQuery = (input?.value || '').trim();
-      if (clearBtn) clearBtn.style.display = submissionSearchQuery ? 'block' : 'none';
+    // LEVEL 1: CLASSES DIRECTORY
+    function renderSubmissionsClasses() {
+      const grid = document.getElementById('subClassesGrid');
+      if (!grid) return;
 
-      // If typed query matches an existing section closely, reflect active selection
-      if (submissionSearchQuery) {
-        const qNorm = submissionSearchQuery.toLowerCase().replace(/[\s\-_]/g, '');
-        const matchedSec = Array.from(new Set(submissionsList.map(s => getSubmissionSection(s))))
-          .find(sec => sec.toLowerCase().replace(/[\s\-_]/g, '') === qNorm);
-        if (matchedSec) {
-          selectedSubmissionSection = matchedSec;
-        } else {
-          selectedSubmissionSection = 'all';
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+      const allCombinedSubs = [...teacherSubs, ...teacherLabSubs];
+
+      let classes = allClasses;
+      if (subClassSearchQuery) {
+        const q = subClassSearchQuery.toLowerCase();
+        classes = classes.filter(c => (c.name || '').toLowerCase().includes(q) || (c.degree || '').toLowerCase().includes(q) || (c.session || '').toLowerCase().includes(q));
+      }
+
+      if (classes.length === 0) {
+        grid.innerHTML = `
+          <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
+            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🏫</div>
+            <h4 style="color: var(--text-main); font-size: 1rem; margin-bottom: 0.25rem;">No Academic Classes Found</h4>
+            <p style="font-size: 0.85rem;">Try adjusting your class search query.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = classes.map(cls => {
+        const clsSubs = allCombinedSubs.filter(s => {
+          const sSec = getSubmissionSection(s).toUpperCase();
+          return sSec === cls.name.toUpperCase();
+        });
+        const subsCount = clsSubs.length;
+
+        // Distinct subjects count
+        const subjCount = (cls.subjects && cls.subjects.length > 0) ? cls.subjects.length : 1;
+
+        // Total assessments count for this class
+        const quizzesCount = (allQuizzesList || []).filter(q => (q.class_section || q.section || '').toUpperCase() === cls.name.toUpperCase() || (q.title && q.title.toUpperCase().includes(cls.name.toUpperCase()))).length;
+        const labsCount = (labsList || []).filter(l => (l.class_section || l.section || '').toUpperCase() === cls.name.toUpperCase() || !l.class_section).length;
+        const totalAssessments = quizzesCount + labsCount;
+
+        return `
+          <div class="lab-class-card" onclick="selectSubmissionsClass('${escapeHtml(cls.name)}')">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+              <div>
+                <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--text-main); margin: 0 0 4px 0;">
+                  🏫 ${escapeHtml(cls.name)}
+                </h3>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">
+                  ${escapeHtml(cls.degree || 'Computer Science & Engineering')} • ${escapeHtml(cls.session || '2024-2028')}
+                </p>
+              </div>
+              <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: var(--primary-light); font-weight: 600; font-size: 0.75rem;">
+                ${subsCount} Submissions
+              </span>
+            </div>
+
+            <div style="display: flex; gap: 0.75rem; font-size: 0.8rem; color: var(--text-muted); margin-top: 1rem; border-top: 1px solid var(--border-subtle); padding-top: 0.75rem;">
+              <span>📚 <strong>${subjCount}</strong> Subjects</span>
+              <span>🧪 <strong>${totalAssessments}</strong> Assessments</span>
+              <span>👥 <strong>${subsCount}</strong> Papers</span>
+            </div>
+
+            <div style="margin-top: 0.85rem; text-align: right;">
+              <button class="btn btn-primary btn-sm" style="font-size: 0.8rem; padding: 4px 12px; pointer-events: none;">
+                View Class Subjects ➔
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function filterSubmissionsClasses(val) {
+      subClassSearchQuery = (val || '').trim();
+      renderSubmissionsClasses();
+    }
+
+    function selectSubmissionsClass(clsName) {
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      currentSubClass = allClasses.find(c => c.name.toUpperCase() === clsName.toUpperCase()) || { name: clsName, degree: 'Computer Science', session: '2024-2028' };
+      currentSubSubject = null;
+      currentSubLabOrExam = null;
+      showSubmissionsView('subjects');
+    }
+
+    // LEVEL 2: SUBJECTS DIRECTORY
+    function renderSubmissionsSubjects() {
+      const grid = document.getElementById('subSubjectsGrid');
+      if (!grid) return;
+
+      if (!currentSubClass) {
+        showSubmissionsView('classes');
+        return;
+      }
+
+      let subjects = (currentSubClass.subjects && currentSubClass.subjects.length > 0) ? currentSubClass.subjects : (labSubjectsList || []);
+      if (subjects.length === 0) {
+        subjects = [
+          { code: 'CS-301', name: 'Data Structures & Algorithms' },
+          { code: 'COC-31', name: 'Data Structures (Lab)' }
+        ];
+      }
+
+      if (subSubjectSearchQuery) {
+        const q = subSubjectSearchQuery.toLowerCase();
+        subjects = subjects.filter(s => (s.code || '').toLowerCase().includes(q) || (s.name || '').toLowerCase().includes(q));
+      }
+
+      if (subjects.length === 0) {
+        grid.innerHTML = `
+          <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
+            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">📚</div>
+            <h4 style="color: var(--text-main); font-size: 1rem; margin-bottom: 0.25rem;">No Subjects Found</h4>
+            <p style="font-size: 0.85rem;">No subjects match your filter for ${escapeHtml(currentSubClass.name)}.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = subjects.map(s => {
+        const assessments = getLabsAndExamsForClassSubject(currentSubClass.name, s.code);
+        const totalAssessments = assessments.length;
+        const totalSubmissions = assessments.reduce((acc, a) => acc + (a.total_submissions || 0), 0);
+
+        return `
+          <div class="lab-subject-card" onclick="selectSubmissionsSubject('${escapeHtml(s.code)}')">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+              <div>
+                <span class="badge" style="background: rgba(14, 165, 233, 0.15); color: var(--info); font-weight: 700; font-size: 0.75rem; font-family: var(--font-code);">
+                  ${escapeHtml(s.code)}
+                </span>
+                <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-main); margin: 6px 0 2px 0;">
+                  ${escapeHtml(s.name)}
+                </h3>
+              </div>
+              <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: var(--success); font-weight: 600; font-size: 0.75rem;">
+                ${totalSubmissions} Submissions
+              </span>
+            </div>
+
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+              Section: <strong>${escapeHtml(currentSubClass.name)}</strong>
+            </p>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 0.75rem; font-size: 0.8rem; color: var(--text-muted);">
+              <span>🧪 <strong>${totalAssessments}</strong> Labs &amp; Exams</span>
+              <button class="btn btn-outline btn-sm" style="font-size: 0.75rem; padding: 2px 8px; pointer-events: none;">
+                View Labs ➔
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function filterSubmissionsSubjects(val) {
+      subSubjectSearchQuery = (val || '').trim();
+      renderSubmissionsSubjects();
+    }
+
+    function selectSubmissionsSubject(subjCode) {
+      let subjects = (currentSubClass?.subjects && currentSubClass.subjects.length > 0) ? currentSubClass.subjects : (labSubjectsList || []);
+      currentSubSubject = subjects.find(s => s.code.toUpperCase() === subjCode.toUpperCase()) || { code: subjCode, name: subjCode };
+      currentSubLabOrExam = null;
+      showSubmissionsView('labs');
+    }
+
+    // Helper: Collect all Labs & Exams for a specific Class & Subject
+    function getLabsAndExamsForClassSubject(className, subjectCode) {
+      const res = [];
+      const cUpper = (className || '').toUpperCase();
+      const sUpper = (subjectCode || '').toUpperCase();
+
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+
+      // 1. Quizzes / Theory Exams
+      const teacherQuizzes = typeof getTeacherQuizzes === 'function' ? getTeacherQuizzes() : (allQuizzesList || []);
+      teacherQuizzes.forEach(q => {
+        const qSec = (q.class_section || q.section || '').toUpperCase();
+        const qCode = (q.course_code || '').toUpperCase();
+        const qTitle = (q.title || '').toUpperCase();
+
+        const matchClass = !qSec || qSec === cUpper || qTitle.includes(cUpper);
+        const matchSubj = !sUpper || qCode.includes(sUpper) || qTitle.includes(sUpper);
+
+        if (matchClass && matchSubj) {
+          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !qSec));
+          const totalMarks = (q.questions || []).reduce((acc, cur) => acc + (parseInt(cur.marks, 10) || 5), 0) || 50;
+          res.push({
+            id: q.id,
+            title: q.title || 'Examination',
+            type: 'quiz',
+            badge: '📝 Exam / Quiz',
+            code: q.course_code || sUpper,
+            class_section: q.class_section || className,
+            duration: q.duration || 60,
+            total_marks: totalMarks,
+            total_submissions: subs.length,
+            created_at: q.created_at || q.exam_date || '',
+            raw: q
+          });
         }
+      });
+
+      // 2. Practical Labs
+      const labs = labsList || [];
+      labs.forEach(l => {
+        const lSec = (l.class_section || l.section || '').toUpperCase();
+        const lSubj = (l.subject || l.subject_code || '').toUpperCase();
+        const lTitle = (l.title || '').toUpperCase();
+
+        const matchClass = !lSec || lSec === cUpper || lTitle.includes(cUpper);
+        const matchSubj = !sUpper || lSubj.includes(sUpper) || lTitle.includes(sUpper);
+
+        if (matchClass && matchSubj) {
+          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !lSec));
+          const totalMarks = l.marks || l.total_marks || 20;
+          res.push({
+            id: l.id,
+            title: l.title || 'Lab Practical',
+            type: 'lab',
+            badge: '🧪 Practical Lab',
+            code: l.subject || sUpper,
+            class_section: l.class_section || className,
+            duration: l.duration || 90,
+            total_marks: totalMarks,
+            total_submissions: subs.length,
+            created_at: l.created_at || '',
+            raw: l
+          });
+        }
+      });
+
+      return res;
+    }
+
+    // LEVEL 3: LABS & ASSESSMENTS LIST
+    function renderSubmissionsLabs() {
+      const container = document.getElementById('subLabsGrid');
+      const titleEl = document.getElementById('subLabsHeaderTitle');
+      const descEl = document.getElementById('subLabsHeaderDesc');
+      const actionsEl = document.getElementById('subLabsHeaderActions');
+      if (!container) return;
+
+      if (!currentSubClass || !currentSubSubject) {
+        showSubmissionsView('classes');
+        return;
+      }
+
+      if (titleEl) {
+        titleEl.innerText = `🧪 ${escapeHtml(currentSubSubject.name || currentSubSubject.code)}: Laboratory & Exam Assessments`;
+      }
+      if (descEl) {
+        descEl.innerText = `Select any completed lab or quiz for ${escapeHtml(currentSubClass.name)} to inspect individual submissions, student scores, and proctoring analytics.`;
+      }
+
+      if (actionsEl) {
+        actionsEl.innerHTML = `
+          <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('subjects')">
+            ⬅️ Back to Subjects
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass.name)}', '${escapeHtml(currentSubSubject.code)}')" title="Export combined Excel gradebook of all labs and quizzes for this entire class">
+            📊 Export Class Master Cumulative Gradebook (Excel)
+          </button>
+        `;
+      }
+
+      let assessments = getLabsAndExamsForClassSubject(currentSubClass.name, currentSubSubject.code);
+
+      if (subLabSearchQuery) {
+        const q = subLabSearchQuery.toLowerCase();
+        assessments = assessments.filter(a => (a.title || '').toLowerCase().includes(q) || (a.code || '').toLowerCase().includes(q) || (a.badge || '').toLowerCase().includes(q));
+      }
+
+      if (assessments.length === 0) {
+        container.innerHTML = `
+          <div style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
+            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🧪</div>
+            <h4 style="color: var(--text-main); font-size: 1rem; margin-bottom: 0.25rem;">No Completed Assessments Recorded Yet</h4>
+            <p style="font-size: 0.85rem; margin-bottom: 1rem;">No laboratory practicals or examinations have been configured for ${escapeHtml(currentSubClass.name)} - ${escapeHtml(currentSubSubject.code)}.</p>
+            <button class="btn btn-primary btn-sm" onclick="switchTab('quizzes')">
+              + Configure New Assessment
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+          ${assessments.map(item => {
+            return `
+              <div class="card" style="margin: 0; padding: 1rem 1.25rem; border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; cursor: pointer; transition: transform 0.15s, border-color 0.15s;"
+                   onmouseover="this.style.borderColor='var(--primary)';" onmouseout="this.style.borderColor='var(--border-subtle)';"
+                   onclick="selectSubmissionsLab('${escapeHtml(item.id)}', '${escapeHtml(item.type)}')">
+                <div style="flex: 1; min-width: 250px;">
+                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                    <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: var(--primary-light); font-size: 0.75rem; font-weight: 600;">
+                      ${escapeHtml(item.badge)}
+                    </span>
+                    <span style="font-size: 0.78rem; color: var(--text-muted); font-family: var(--font-code);">
+                      ID: ${escapeHtml(item.id)}
+                    </span>
+                  </div>
+                  <h3 style="font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin: 0 0 4px 0;">
+                    ${escapeHtml(item.title)}
+                  </h3>
+                  <div style="font-size: 0.8rem; color: var(--text-muted); display: flex; gap: 12px; flex-wrap: wrap;">
+                    <span>🏛️ Class: <strong>${escapeHtml(currentSubClass.name)}</strong></span>
+                    <span>📚 Subject: <strong>${escapeHtml(currentSubSubject.name || currentSubSubject.code)}</strong></span>
+                    <span>⏱️ Duration: <strong>${item.duration} mins</strong></span>
+                    <span>🎯 Max Marks: <strong>${item.total_marks} pts</strong></span>
+                  </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;" onclick="event.stopPropagation();">
+                  <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: var(--success); font-size: 0.82rem; font-weight: 700; padding: 6px 12px;">
+                    📥 ${item.total_submissions} Candidate Submissions
+                  </span>
+                  <button class="btn btn-outline btn-sm" onclick="exportClassLabGradebookCSV('${escapeHtml(item.id)}')" title="Download Excel Gradebook for this specific lab">
+                    📥 Download Excel
+                  </button>
+                  <button class="btn btn-primary btn-sm" onclick="selectSubmissionsLab('${escapeHtml(item.id)}', '${escapeHtml(item.type)}')">
+                    Inspect Roster ➔
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function filterSubmissionsLabs(val) {
+      subLabSearchQuery = (val || '').trim();
+      renderSubmissionsLabs();
+    }
+
+    function selectSubmissionsLab(itemId, itemType) {
+      const assessments = getLabsAndExamsForClassSubject(currentSubClass?.name, currentSubSubject?.code);
+      currentSubLabOrExam = assessments.find(a => a.id === itemId) || { id: itemId, title: 'Assessment', type: itemType || 'quiz', total_marks: 50 };
+      subStudentStatusFilter = 'all';
+      subStudentSearchQuery = '';
+      showSubmissionsView('students');
+    }
+
+    // LEVEL 4: STUDENT SUBMISSIONS ROSTER TABLE
+    function getSubmissionsForActiveLab() {
+      if (!currentSubLabOrExam) return [];
+
+      const itemId = currentSubLabOrExam.id;
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+
+      let matched = [];
+      if (currentSubLabOrExam.type === 'lab') {
+        matched = teacherLabSubs.filter(s => s.lab_id === itemId || s.quiz_id === itemId);
       } else {
-        selectedSubmissionSection = 'all';
+        matched = teacherSubs.filter(s => s.quiz_id === itemId);
       }
 
-      renderSubmissions();
+      if (matched.length === 0) {
+        matched = [...teacherSubs, ...teacherLabSubs].filter(s => s.quiz_id === itemId || s.lab_id === itemId || s.assessment_id === itemId);
+      }
+
+      if (currentSubClass && currentSubClass.name) {
+        const cName = currentSubClass.name.toUpperCase();
+        matched = matched.filter(s => {
+          const sec = getSubmissionSection(s).toUpperCase();
+          return !sec || sec === cName;
+        });
+      }
+
+      return matched;
     }
 
-    function clearSubmissionSectionSearch() {
-      const input = document.getElementById('submissionSectionSearch');
-      const clearBtn = document.getElementById('clearSectionSearchBtn');
-      if (input) input.value = '';
-      if (clearBtn) clearBtn.style.display = 'none';
-      submissionSearchQuery = '';
-      selectedSubmissionSection = 'all';
-      renderSubmissions();
+    function renderSubmissionsStudentsTable() {
+      const tbody = document.getElementById('subStudentsTableBody');
+      const placeholder = document.getElementById('subNoStudentsPlaceholder');
+      const titleEl = document.getElementById('subStudentsHeaderTitle');
+      const descEl = document.getElementById('subStudentsHeaderDesc');
+      const actionsEl = document.getElementById('subStudentsHeaderActions');
+      if (!tbody) return;
+
+      if (!currentSubClass || !currentSubSubject || !currentSubLabOrExam) {
+        showSubmissionsView('classes');
+        return;
+      }
+
+      if (titleEl) {
+        titleEl.innerText = `📋 Submissions Roster: ${escapeHtml(currentSubLabOrExam.title || 'Assessment')}`;
+      }
+      if (descEl) {
+        descEl.innerText = `Class: ${escapeHtml(currentSubClass.name)} | Subject: ${escapeHtml(currentSubSubject.name || currentSubSubject.code)} | Total Marks: ${currentSubLabOrExam.total_marks || 50} pts`;
+      }
+
+      if (actionsEl) {
+        actionsEl.innerHTML = `
+          <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('labs')">
+            ⬅️ Back to Labs List
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="exportClassLabGradebookCSV('${escapeHtml(currentSubLabOrExam.id)}')" title="Download complete Excel gradebook for this lab">
+            📥 Download Lab Gradebook (Excel)
+          </button>
+        `;
+      }
+
+      const rawSubmissions = getSubmissionsForActiveLab();
+
+      const totalCount = rawSubmissions.length;
+      const gradedCount = rawSubmissions.filter(s => s.score !== null && s.score !== undefined).length;
+      const pendingCount = totalCount - gradedCount;
+      const autoCount = rawSubmissions.filter(s => s.submission_status === 'AUTO_SUBMITTED' || s.status === 'AUTO_SUBMITTED').length;
+
+      const scAll = document.getElementById('subStatusCount_all');
+      const scGraded = document.getElementById('subStatusCount_graded');
+      const scPending = document.getElementById('subStatusCount_pending');
+      const scAuto = document.getElementById('subStatusCount_auto');
+      if (scAll) scAll.innerText = totalCount;
+      if (scGraded) scGraded.innerText = gradedCount;
+      if (scPending) scPending.innerText = pendingCount;
+      if (scAuto) scAuto.innerText = autoCount;
+
+      let filtered = rawSubmissions.filter(s => {
+        if (subStudentStatusFilter === 'graded') {
+          return s.score !== null && s.score !== undefined;
+        } else if (subStudentStatusFilter === 'pending') {
+          return s.score === null || s.score === undefined;
+        } else if (subStudentStatusFilter === 'auto') {
+          return s.submission_status === 'AUTO_SUBMITTED' || s.status === 'AUTO_SUBMITTED';
+        }
+        return true;
+      });
+
+      if (subStudentSearchQuery) {
+        const q = subStudentSearchQuery.toLowerCase();
+        filtered = filtered.filter(s => {
+          const id = (s.student_id || '').toLowerCase();
+          const name = (s.student_name || '').toLowerCase();
+          const sec = getSubmissionSection(s).toLowerCase();
+          return id.includes(q) || name.includes(q) || sec.includes(q);
+        });
+      }
+
+      filtered.sort((a, b) => {
+        const rollA = extractRollNumber(a.student_id);
+        const rollB = extractRollNumber(b.student_id);
+
+        if (subStudentSortMode === 'roll_asc') {
+          if (rollA.num !== rollB.num) return rollA.num - rollB.num;
+          return (a.student_id || '').localeCompare(b.student_id || '');
+        } else if (subStudentSortMode === 'roll_desc') {
+          if (rollA.num !== rollB.num) return rollB.num - rollA.num;
+          return (b.student_id || '').localeCompare(a.student_id || '');
+        } else if (subStudentSortMode === 'score_desc') {
+          return (b.score || 0) - (a.score || 0);
+        } else if (subStudentSortMode === 'time_desc') {
+          return new Date(b.submitted_at || b.created_at) - new Date(a.submitted_at || a.created_at);
+        }
+        return rollA.num - rollB.num;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        if (placeholder) placeholder.style.display = 'block';
+        return;
+      }
+
+      if (placeholder) placeholder.style.display = 'none';
+
+      tbody.innerHTML = filtered.map(sub => {
+        const timeFormatted = new Date(sub.submitted_at || sub.created_at).toLocaleString();
+        const vCount = (sub.violation_logs || sub.violations || []).length;
+        const section = getSubmissionSection(sub);
+        const isGraded = sub.score !== undefined && sub.score !== null;
+        const maxMarks = currentSubLabOrExam.total_marks || 50;
+
+        return `
+          <tr>
+            <td style="font-family: var(--font-code); font-weight: 700; color: var(--primary-light);">
+              ${escapeHtml(sub.student_id)}
+            </td>
+            <td><strong>${escapeHtml(sub.student_name || 'Candidate')}</strong></td>
+            <td>
+              <span class="badge" style="background: rgba(99, 102, 241, 0.12); color: var(--primary-light); font-weight: 600;">
+                🏛️ ${escapeHtml(section)}
+              </span>
+            </td>
+            <td>${timeFormatted}</td>
+            <td>
+              <span style="font-weight: 700; color: ${vCount > 0 ? 'var(--danger)' : 'var(--success)'};">
+                ${vCount} Violations
+              </span>
+            </td>
+            <td>
+              <strong>${isGraded ? `${sub.score} / ${maxMarks} pts` : '<span style="color: var(--text-muted); font-style: italic; font-weight: 500;">Pending Review</span>'}</strong>
+            </td>
+            <td>
+              <span class="badge" style="background: ${isGraded ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'}; color: ${isGraded ? 'var(--success)' : 'var(--warning)'}; font-weight: 600;">
+                ${isGraded ? '✅ Graded' : '⏳ Pending'}
+              </span>
+            </td>
+            <td>
+              <div style="display: flex; gap: 6px; align-items: center;">
+                <button class="btn btn-primary btn-sm" onclick="openReviewModal('${escapeHtml(sub.id)}')">
+                  🔍 Review
+                </button>
+                <button class="btn btn-outline btn-sm" onclick="exportIndividualSubmissionCSV('${escapeHtml(sub.id)}')" title="Download individual candidate Excel record">
+                  📥 Excel
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function onSubStudentFilterChange() {
+      const input = document.getElementById('subStudentSearchInput');
+      subStudentSearchQuery = (input?.value || '').trim();
+      renderSubmissionsStudentsTable();
+    }
+
+    function onSubStudentSortChange(val) {
+      subStudentSortMode = val || 'roll_asc';
+      renderSubmissionsStudentsTable();
+    }
+
+    function setSubStudentStatusFilter(st) {
+      subStudentStatusFilter = st || 'all';
+      ['all', 'graded', 'pending', 'auto'].forEach(k => {
+        const btn = document.getElementById(`subBtnStatus_${k}`);
+        if (btn) btn.classList.toggle('active', k === st);
+      });
+      renderSubmissionsStudentsTable();
+    }
+
+    // =========================================================================
+    // EXCEL / CSV EXPORT ENGINES (WITH UTF-8 BOM \uFEFF FOR MICROSOFT EXCEL)
+    // =========================================================================
+    function downloadCSV(filename, rows) {
+      const processRow = function (row) {
+        let finalVal = '';
+        for (let j = 0; j < row.length; j++) {
+          let innerValue = row[j] === null || row[j] === undefined ? '' : row[j].toString();
+          if (row[j] instanceof Date) {
+            innerValue = row[j].toLocaleString();
+          }
+          let result = innerValue.replace(/"/g, '""');
+          if (result.search(/("|,|\n|\r)/g) >= 0)
+            result = '"' + result + '"';
+          if (j > 0)
+            finalVal += ',';
+          finalVal += result;
+        }
+        return finalVal + '\r\n';
+      };
+
+      let csvFile = '\uFEFF'; // UTF-8 BOM for Microsoft Excel auto-encoding
+      for (let i = 0; i < rows.length; i++) {
+        csvFile += processRow(rows[i]);
+      }
+
+      const blob = new Blob([csvFile], { type: 'text/csv;charset=utf-8;' });
+      if (navigator.msSaveBlob) {
+        navigator.msSaveBlob(blob, filename);
+      } else {
+        const link = document.createElement("a");
+        if (link.download !== undefined) {
+          const url = URL.createObjectURL(blob);
+          link.setAttribute("href", url);
+          link.setAttribute("download", filename);
+          link.style.visibility = 'hidden';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+        }
+      }
+    }
+
+    // 1. INDIVIDUAL CANDIDATE LAB/EXAM EXCEL EXPORT
+    function exportIndividualSubmissionCSV(subId) {
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+      const sub = teacherSubs.find(s => s.id === subId) || teacherLabSubs.find(s => s.id === subId);
+
+      if (!sub) {
+        showToast('Submission record not found for export.', '⚠️');
+        return;
+      }
+
+      const matchedAssessment = (allQuizzesList || []).find(q => q.id === (sub.quiz_id || sub.lab_id)) || (labsList || []).find(l => l.id === (sub.lab_id || sub.quiz_id)) || currentSubLabOrExam || {};
+      const assessmentTitle = matchedAssessment.title || sub.quiz_title || 'Laboratory Assessment';
+      const questions = (matchedAssessment.questions && matchedAssessment.questions.length > 0) ? matchedAssessment.questions : [];
+      const answers = sub.answers || {};
+      const questionScores = sub.question_scores || {};
+
+      let totalMaxMarks = 0;
+      let totalObtainedMarks = (sub.score !== undefined && sub.score !== null) ? sub.score : 0;
+      const vCount = (sub.violation_logs || sub.violations || []).length;
+      const section = getSubmissionSection(sub);
+
+      const rows = [
+        ['NIGRAAN EXAMINATION & PRACTICAL LAB ASSESSMENT REPORT'],
+        ['Generated', new Date().toLocaleString()],
+        [],
+        ['STUDENT PARTICULARS'],
+        ['Student Full Name', sub.student_name || 'Candidate'],
+        ['Student ID / Roll No.', sub.student_id || 'N/A'],
+        ['Academic Class & Section', section],
+        ['Course Subject', currentSubSubject ? `${currentSubSubject.name} (${currentSubSubject.code})` : 'Computer Science'],
+        ['Assessment Title', assessmentTitle],
+        ['Assessment Type', matchedAssessment.type === 'lab' ? 'Practical Lab' : 'Theory / Exam'],
+        ['Submission Timestamp', new Date(sub.submitted_at || sub.created_at).toLocaleString()],
+        ['Proctoring Integrity Violations', vCount],
+        ['Final Score Awarded', (sub.score !== undefined && sub.score !== null) ? `${sub.score} pts` : 'Pending Review'],
+        ['Status', sub.submission_status || (sub.score !== undefined ? 'Graded' : 'Submitted')],
+        [],
+        ['QUESTION & TASK EVALUATION BREAKDOWN'],
+        ['Item #', 'Question / Practical Task', 'Type', 'Max Marks', 'Awarded Marks', 'Candidate Response Summary', 'Evaluation Status']
+      ];
+
+      if (questions.length > 0) {
+        questions.forEach((q, idx) => {
+          const max = (q.marks !== undefined && q.marks !== null && !isNaN(parseInt(q.marks, 10))) ? parseInt(q.marks, 10) : 5;
+          totalMaxMarks += max;
+          const awarded = questionScores[q.id] !== undefined ? questionScores[q.id] : (sub.score !== undefined ? '-' : 0);
+          const studentAns = answers[q.id];
+
+          let ansSummary = '';
+          if (typeof studentAns === 'string') {
+            ansSummary = studentAns.substring(0, 150).replace(/\r?\n|\r/g, ' ');
+          } else if (studentAns !== undefined && studentAns !== null) {
+            ansSummary = String(studentAns);
+          } else {
+            ansSummary = 'No answer provided';
+          }
+
+          rows.push([
+            idx + 1,
+            (q.title || q.text || `Question ${idx + 1}`).replace(/\r?\n|\r/g, ' '),
+            q.type || 'code/written',
+            max,
+            awarded,
+            ansSummary,
+            awarded > 0 ? 'Passed' : 'Reviewed'
+          ]);
+        });
+      } else {
+        rows.push([1, 'Practical Code Submission & Workstation Execution', 'Lab Code', currentSubLabOrExam?.total_marks || 20, totalObtainedMarks, 'Source code submitted in IDE workspace', 'Completed']);
+      }
+
+      const safeStudentId = (sub.student_id || 'Student').replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const safeTitle = assessmentTitle.replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const filename = `Nigraan_${safeStudentId}_${safeTitle}_Report.csv`;
+
+      downloadCSV(filename, rows);
+      showToast(`Exported individual lab record for ${sub.student_name || sub.student_id}!`, '📥');
+    }
+
+    // 2. CLASS SINGLE LAB GRADEBOOK EXCEL EXPORT
+    function exportClassLabGradebookCSV(itemId) {
+      let targetAssessment = null;
+      if (currentSubLabOrExam && currentSubLabOrExam.id === itemId) {
+        targetAssessment = currentSubLabOrExam;
+      } else {
+        const assessments = getLabsAndExamsForClassSubject(currentSubClass?.name, currentSubSubject?.code);
+        targetAssessment = assessments.find(a => a.id === itemId) || (allQuizzesList || []).find(q => q.id === itemId) || (labsList || []).find(l => l.id === itemId);
+      }
+
+      if (!targetAssessment) {
+        showToast('Assessment not found for export.', '⚠️');
+        return;
+      }
+
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+      const subs = [...teacherSubs, ...teacherLabSubs].filter(s => s.quiz_id === targetAssessment.id || s.lab_id === targetAssessment.id);
+
+      const className = currentSubClass?.name || 'Class';
+      const subjectName = currentSubSubject ? `${currentSubSubject.name} (${currentSubSubject.code})` : 'Subject';
+      const maxMarks = targetAssessment.total_marks || targetAssessment.marks || 50;
+
+      const rows = [
+        ['NIGRAAN CLASS ASSESSMENT GRADEBOOK'],
+        ['Academic Class & Cohort', className],
+        ['Course Subject', subjectName],
+        ['Assessment Title', targetAssessment.title || 'Practical Assessment'],
+        ['Total Max Marks', maxMarks],
+        ['Report Generated', new Date().toLocaleString()],
+        [],
+        ['CANDIDATE RESULTS ROSTER'],
+        ['Roll Number / ID', 'Candidate Name', 'Section', 'Submission Time', 'Integrity Violations', 'Score Obtained', 'Max Marks', 'Percentage', 'Grade', 'Evaluation Status']
+      ];
+
+      subs.sort((a, b) => {
+        const rollA = extractRollNumber(a.student_id);
+        const rollB = extractRollNumber(b.student_id);
+        return rollA.num - rollB.num;
+      });
+
+      let totalScoreSum = 0;
+      let gradedCount = 0;
+      let highestScore = 0;
+      let lowestScore = Infinity;
+
+      subs.forEach(s => {
+        const roll = s.student_id || 'N/A';
+        const name = s.student_name || 'Candidate';
+        const sec = getSubmissionSection(s);
+        const time = new Date(s.submitted_at || s.created_at).toLocaleString();
+        const vCount = (s.violation_logs || s.violations || []).length;
+        const isGraded = s.score !== undefined && s.score !== null;
+        const score = isGraded ? s.score : 'Pending';
+
+        let pct = '0%';
+        let grade = 'Pending';
+        if (isGraded) {
+          const numScore = parseFloat(s.score) || 0;
+          totalScoreSum += numScore;
+          gradedCount++;
+          if (numScore > highestScore) highestScore = numScore;
+          if (numScore < lowestScore) lowestScore = numScore;
+
+          const pVal = maxMarks > 0 ? (numScore / maxMarks) * 100 : 0;
+          pct = pVal.toFixed(1) + '%';
+          grade = pVal >= 85 ? 'A+' : pVal >= 80 ? 'A' : pVal >= 75 ? 'B+' : pVal >= 70 ? 'B' : pVal >= 60 ? 'C' : pVal >= 50 ? 'D' : 'F';
+        }
+
+        rows.push([
+          roll,
+          name,
+          sec,
+          time,
+          vCount,
+          score,
+          maxMarks,
+          pct,
+          grade,
+          isGraded ? 'Graded' : 'Pending Review'
+        ]);
+      });
+
+      const avgScore = gradedCount > 0 ? (totalScoreSum / gradedCount).toFixed(1) : 0;
+      rows.push([]);
+      rows.push(['CLASS SUMMARY STATISTICS']);
+      rows.push(['Total Submissions Evaluated', subs.length]);
+      rows.push(['Graded Submissions', gradedCount]);
+      rows.push(['Class Average Score', `${avgScore} / ${maxMarks}`]);
+      rows.push(['Highest Score Achieved', gradedCount > 0 ? `${highestScore} / ${maxMarks}` : 'N/A']);
+      rows.push(['Lowest Score Achieved', gradedCount > 0 ? `${lowestScore} / ${maxMarks}` : 'N/A']);
+
+      const safeClass = className.replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const safeTitle = (targetAssessment.title || 'Lab').replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const filename = `Nigraan_${safeClass}_${safeTitle}_Gradebook.csv`;
+
+      downloadCSV(filename, rows);
+      showToast(`Exported class gradebook for ${targetAssessment.title}!`, '📥');
+    }
+
+    // 3. CLASS MASTER CUMULATIVE GRADEBOOK EXCEL EXPORT (ALL LABS & EXAMS TOGETHER)
+    function exportClassMasterCumulativeGradebookCSV(className, subjectCode) {
+      const clsName = className || (currentSubClass?.name) || 'Class';
+      const subjCode = subjectCode || (currentSubSubject?.code) || 'All';
+      const assessments = getLabsAndExamsForClassSubject(clsName, subjCode);
+
+      if (assessments.length === 0) {
+        showToast('No assessments found for this class to generate cumulative report.', '⚠️');
+        return;
+      }
+
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+      const allSubs = [...teacherSubs, ...teacherLabSubs];
+
+      let enrolledStudents = (studentsList || []).filter(s => {
+        const sec = (s.section || s.class_section || '').toUpperCase();
+        return !sec || sec === clsName.toUpperCase();
+      });
+
+      if (enrolledStudents.length === 0) {
+        const studentMap = {};
+        allSubs.forEach(s => {
+          if (getSubmissionSection(s).toUpperCase() === clsName.toUpperCase()) {
+            if (!studentMap[s.student_id]) {
+              studentMap[s.student_id] = {
+                student_id: s.student_id,
+                name: s.student_name || 'Candidate',
+                section: clsName
+              };
+            }
+          }
+        });
+        enrolledStudents = Object.values(studentMap);
+      }
+
+      if (enrolledStudents.length === 0) {
+        showToast('No student records or submissions found for this class.', '⚠️');
+        return;
+      }
+
+      enrolledStudents.sort((a, b) => {
+        const rollA = extractRollNumber(a.student_id);
+        const rollB = extractRollNumber(b.student_id);
+        return rollA.num - rollB.num;
+      });
+
+      const headerRow1 = ['NIGRAAN CUMULATIVE MASTER CLASS GRADEBOOK'];
+      const headerRow2 = ['Class / Cohort', clsName, 'Course Subject', subjCode, 'Total Assessments Conducted', assessments.length, 'Generated', new Date().toLocaleString()];
+      const emptyRow = [];
+
+      const tableHeaders = ['Roll No / ID', 'Student Full Name', 'Class Section'];
+      let cumulativeMaxMarks = 0;
+
+      assessments.forEach(ass => {
+        const max = ass.total_marks || 50;
+        cumulativeMaxMarks += max;
+        tableHeaders.push(`${ass.title} (Max: ${max})`);
+      });
+
+      tableHeaders.push('Total Obtained Marks');
+      tableHeaders.push('Total Max Marks');
+      tableHeaders.push('Overall Percentage');
+      tableHeaders.push('Final Cumulative Grade');
+
+      const dataRows = [];
+      const colScoresSum = new Array(assessments.length).fill(0);
+      const colScoresCount = new Array(assessments.length).fill(0);
+      let grandTotalObtainedSum = 0;
+
+      enrolledStudents.forEach(st => {
+        const roll = st.student_id || 'N/A';
+        const name = st.name || st.student_name || 'Candidate';
+        const sec = st.section || clsName;
+
+        const row = [roll, name, sec];
+        let studentTotalObtained = 0;
+
+        assessments.forEach((ass, aIdx) => {
+          const sub = allSubs.find(s => s.student_id === st.student_id && (s.quiz_id === ass.id || s.lab_id === ass.id));
+          if (sub && sub.score !== undefined && sub.score !== null) {
+            const scoreVal = parseFloat(sub.score) || 0;
+            studentTotalObtained += scoreVal;
+            colScoresSum[aIdx] += scoreVal;
+            colScoresCount[aIdx]++;
+            row.push(scoreVal);
+          } else if (sub) {
+            row.push('Pending Review');
+          } else {
+            row.push('Absent (0)');
+          }
+        });
+
+        grandTotalObtainedSum += studentTotalObtained;
+        const overallPctVal = cumulativeMaxMarks > 0 ? (studentTotalObtained / cumulativeMaxMarks) * 100 : 0;
+        const overallPctStr = overallPctVal.toFixed(1) + '%';
+        const grade = overallPctVal >= 85 ? 'A+' : overallPctVal >= 80 ? 'A' : overallPctVal >= 75 ? 'B+' : overallPctVal >= 70 ? 'B' : overallPctVal >= 60 ? 'C' : overallPctVal >= 50 ? 'D' : 'F';
+
+        row.push(studentTotalObtained);
+        row.push(cumulativeMaxMarks);
+        row.push(overallPctStr);
+        row.push(grade);
+
+        dataRows.push(row);
+      });
+
+      const averagesRow = ['CLASS AVERAGE', '-', '-'];
+      colScoresSum.forEach((sum, idx) => {
+        const cnt = colScoresCount[idx];
+        const avg = cnt > 0 ? (sum / cnt).toFixed(1) : '0';
+        averagesRow.push(avg);
+      });
+      const grandAvgObtained = enrolledStudents.length > 0 ? (grandTotalObtainedSum / enrolledStudents.length).toFixed(1) : 0;
+      const grandAvgPct = cumulativeMaxMarks > 0 ? ((grandAvgObtained / cumulativeMaxMarks) * 100).toFixed(1) + '%' : '0%';
+      averagesRow.push(grandAvgObtained);
+      averagesRow.push(cumulativeMaxMarks);
+      averagesRow.push(grandAvgPct);
+      averagesRow.push('-');
+
+      const rows = [
+        headerRow1,
+        headerRow2,
+        emptyRow,
+        tableHeaders,
+        ...dataRows,
+        emptyRow,
+        averagesRow
+      ];
+
+      const safeClass = clsName.replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const safeSubj = subjCode.replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const filename = `Nigraan_${safeClass}_${safeSubj}_Master_Cumulative_Gradebook.csv`;
+
+      downloadCSV(filename, rows);
+      showToast(`Exported master cumulative gradebook for ${clsName} (${assessments.length} assessments)!`, '📊');
+    }
+
+    // BACKWARD COMPATIBILITY STUBS
+    function renderSubmissions() {
+      if (currentSubmissionsView === 'students' && currentSubLabOrExam) {
+        renderSubmissionsStudentsTable();
+      } else if (currentSubmissionsView === 'labs' && currentSubClass && currentSubSubject) {
+        renderSubmissionsLabs();
+      } else if (currentSubmissionsView === 'subjects' && currentSubClass) {
+        renderSubmissionsSubjects();
+      } else {
+        renderSubmissionsClasses();
+      }
+    }
+
+    function renderSubmissionClassChips() {
+      // Compatibility stub
+    }
+
+    function resetClassSubjectSubmissionFilter() {
+      currentSubClass = null;
+      currentSubSubject = null;
+      currentSubLabOrExam = null;
+      showSubmissionsView('classes');
+    }
+
+    function exportClassResultsCSV() {
+      if (currentSubLabOrExam) {
+        exportClassLabGradebookCSV(currentSubLabOrExam.id);
+      } else if (currentSubClass && currentSubSubject) {
+        exportClassMasterCumulativeGradebookCSV(currentSubClass.name, currentSubSubject.code);
+      } else {
+        exportClassMasterCumulativeGradebookCSV('BSCS-3A', 'COC-31');
+      }
     }
 
     async function clearAllSubmissionsConfirm() {
@@ -6816,225 +7629,13 @@ int main() {
         if (data.success) {
           showToast(`Cleared ${data.cleared_count} submissions!`, '🗑️');
           await fetchTeacherData();
+          renderSubmissions();
         } else {
           showToast('Failed to clear submissions: ' + (data.message || 'Error'), '❌');
         }
       } catch (e) {
         showToast('Network error clearing submissions.', '❌');
       }
-    }
-
-    function resetSubmissionFilter() {
-      selectedSubmissionStatus = 'all';
-      document.querySelectorAll('.status-tab').forEach(b => b.classList.remove('active'));
-      const allTab = document.getElementById('btnStatusFilter_all');
-      if (allTab) allTab.classList.add('active');
-      clearSubmissionSectionSearch();
-    }
-
-    // Render Submissions Table
-    function renderSubmissions() {
-      const tbody = document.getElementById('submissionsTableBody');
-      const placeholder = document.getElementById('noSubmissionsPlaceholder');
-      const chipsContainer = document.getElementById('submissionSectionChips');
-      const statusEl = document.getElementById('submissionFilterStatus');
-
-      if (!submissionsList || submissionsList.length === 0) {
-        tbody.innerHTML = '';
-        placeholder.style.display = 'block';
-        if (chipsContainer) chipsContainer.innerHTML = '';
-        if (statusEl) statusEl.style.display = 'none';
-        return;
-      }
-
-      placeholder.style.display = 'none';
-
-      // Update status tab counters
-      const totalCount = submissionsList.length;
-      const gradedCount = submissionsList.filter(s => s.score !== null && s.score !== undefined).length;
-      const pendingCount = totalCount - gradedCount;
-      const autoCount = submissionsList.filter(s => s.submission_status === 'AUTO_SUBMITTED' || s.status === 'AUTO_SUBMITTED').length;
-
-      const scAll = document.getElementById('statusCount_all');
-      const scGraded = document.getElementById('statusCount_graded');
-      const scPending = document.getElementById('statusCount_pending');
-      const scAuto = document.getElementById('statusCount_auto');
-      if (scAll) scAll.innerText = totalCount;
-      if (scGraded) scGraded.innerText = gradedCount;
-      if (scPending) scPending.innerText = pendingCount;
-      if (scAuto) scAuto.innerText = autoCount;
-
-      // 1. Compute unique sections across submissions
-      const uniqueSections = Array.from(new Set(
-        submissionsList.map(s => getSubmissionSection(s))
-      )).filter(Boolean).sort();
-
-      // 2. Render dynamic section filter pills
-      if (chipsContainer) {
-        const isAllActive = selectedSubmissionSection === 'all' && !submissionSearchQuery;
-
-        let chipsHtml = `
-          <button class="filter-chip ${isAllActive ? 'active' : ''}" onclick="setSubmissionSectionFilter('all')">
-            🏛️ All Sections <span class="chip-count">${totalCount}</span>
-          </button>
-        `;
-
-        uniqueSections.forEach(sec => {
-          const count = submissionsList.filter(s => getSubmissionSection(s).toLowerCase() === sec.toLowerCase()).length;
-          const isSecActive = selectedSubmissionSection.toLowerCase() === sec.toLowerCase() ||
-            (submissionSearchQuery && submissionSearchQuery.toLowerCase().replace(/[\s\-_]/g, '') === sec.toLowerCase().replace(/[\s\-_]/g, ''));
-
-          chipsHtml += `
-            <button class="filter-chip ${isSecActive ? 'active' : ''}" onclick="setSubmissionSectionFilter('${sec}')">
-              🏛️ ${sec} <span class="chip-count">${count}</span>
-            </button>
-          `;
-        });
-
-        chipsContainer.innerHTML = chipsHtml;
-      }
-
-      // 3. Filter submissions list using unified multi-dimensional filter
-      const filtered = getFilteredSubmissionsList();
-
-      // 4. Sort Submissions: Default is Roll Number (1 -> 9 Ascending: 1, 2, 3...)
-      filtered.sort((a, b) => {
-        const rollA = extractRollNumber(a.student_id);
-        const rollB = extractRollNumber(b.student_id);
-        const secA = getSubmissionSection(a);
-        const secB = getSubmissionSection(b);
-
-        if (submissionSortMode === 'roll_asc') {
-          // Strictly Roll Number ascending: 1, 2, 3...
-          if (rollA.num !== rollB.num) return rollA.num - rollB.num;
-          const secCmp = secA.localeCompare(secB);
-          if (secCmp !== 0) return secCmp;
-          return (a.student_id || '').localeCompare(b.student_id || '');
-        } else if (submissionSortMode === 'roll_desc') {
-          // Roll Number descending: 9, 8, 7...
-          if (rollA.num !== rollB.num) return rollB.num - rollA.num;
-          const secCmp = secB.localeCompare(secA);
-          if (secCmp !== 0) return secCmp;
-          return (b.student_id || '').localeCompare(a.student_id || '');
-        } else if (submissionSortMode === 'section_roll') {
-          // Group by section first, then Roll Number ascending within section
-          const secCmp = secA.localeCompare(secB);
-          if (secCmp !== 0) return secCmp;
-          if (rollA.num !== rollB.num) return rollA.num - rollB.num;
-          return (a.student_id || '').localeCompare(b.student_id || '');
-        } else if (submissionSortMode === 'time_desc') {
-          return new Date(b.submitted_at || b.created_at) - new Date(a.submitted_at || a.created_at);
-        } else if (submissionSortMode === 'score_desc') {
-          return (b.score || 0) - (a.score || 0);
-        }
-        return rollA.num - rollB.num;
-      });
-
-      // Update header sort indicator icon
-      const headerIcon = document.getElementById('rollSortHeaderIcon');
-      if (headerIcon) {
-        if (submissionSortMode === 'roll_asc') headerIcon.innerText = '▲ (1→9)';
-        else if (submissionSortMode === 'roll_desc') headerIcon.innerText = '▼ (9→1)';
-        else headerIcon.innerText = '↕';
-      }
-
-      // 5. Update Filter Status Feedback Banner
-      if (statusEl) {
-        const isClassFiltering = selectedSubmissionClass !== 'all';
-        const isSubjectFiltering = selectedSubmissionSubject !== 'all';
-        const isExamFiltering = selectedSubmissionExamId !== 'all';
-        const isSecFiltering = selectedSubmissionSection !== 'all' || Boolean(submissionSearchQuery);
-        const isStatusFiltering = selectedSubmissionStatus !== 'all';
-
-        if (isClassFiltering || isSubjectFiltering || isExamFiltering || isSecFiltering || isStatusFiltering) {
-          const statusLabels = { graded: '✅ Graded', pending: '⏳ Pending Review', auto: '⚡ Auto-Submitted' };
-          let chips = [];
-          if (isClassFiltering) {
-            chips.push(`<span>🏫 Class: <strong style="color: var(--primary-light);">${escapeHtml(selectedSubmissionClass)}</strong></span>`);
-          }
-          if (isSubjectFiltering) {
-            chips.push(`<span>📚 Subject: <strong style="color: var(--primary-light);">${escapeHtml(selectedSubmissionSubject)}</strong></span>`);
-          }
-          if (isExamFiltering) {
-            const matchedEx = (allQuizzesList || []).find(q => q.id === selectedSubmissionExamId);
-            chips.push(`<span>📝 Exam: <strong style="color: var(--primary-light);">${escapeHtml(matchedEx?.title || selectedSubmissionExamId)}</strong></span>`);
-          }
-          if (isSecFiltering) {
-            const activeLabel = selectedSubmissionSection !== 'all' ? selectedSubmissionSection : submissionSearchQuery;
-            chips.push(`<span>🏛️ Section: <strong style="color: var(--primary-light);">"${escapeHtml(activeLabel)}"</strong></span>`);
-          }
-          if (isStatusFiltering) {
-            chips.push(`<span>Status: <strong style="color: var(--primary-light);">${statusLabels[selectedSubmissionStatus] || selectedSubmissionStatus}</strong></span>`);
-          }
-
-          statusEl.style.display = 'flex';
-          statusEl.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              🔍 Active Filters: ${chips.join(' • ')}
-              <span style="font-size: 0.78rem; color: var(--text-muted);">• Showing ${filtered.length} of ${submissionsList.length} candidate papers</span>
-            </div>
-            <button class="btn btn-outline btn-sm" onclick="resetClassSubjectSubmissionFilter()" style="padding: 2px 10px; font-size: 0.75rem;">
-              ✕ Reset All Filters
-            </button>
-          `;
-        } else {
-          statusEl.style.display = 'none';
-        }
-      }
-
-      // 6. Handle Empty Filter Result
-      if (filtered.length === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="8" style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
-              <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">📋</div>
-              <h4 style="color: var(--text-main); font-size: 1rem; margin-bottom: 0.25rem;">No Submissions Found Matching Filter</h4>
-              <p style="font-size: 0.85rem; margin-bottom: 1rem; color: var(--text-muted);">No candidate papers match your active section or status selection.</p>
-              <button class="btn btn-primary btn-sm" onclick="resetSubmissionFilter()">
-                View All Submissions (${submissionsList.length})
-              </button>
-            </td>
-          </tr>
-        `;
-        return;
-      }
-
-      // 7. Render Submissions Rows
-      tbody.innerHTML = filtered.map((sub, idx) => {
-        const timeFormatted = new Date(sub.submitted_at || sub.created_at).toLocaleString();
-        const subject = getSubmissionSubject(sub);
-        const vCount = (sub.violation_logs || []).length;
-        const section = getSubmissionSection(sub);
-
-        return `
-          <tr>
-            <td style="font-family: var(--font-code); font-weight: 700; color: var(--primary-light);">
-              ${sub.student_id}
-            </td>
-            <td><strong>${sub.student_name || 'Student'}</strong></td>
-            <td>
-              <span class="badge-section" onclick="setSubmissionSectionFilter('${section}')" style="cursor: pointer;" title="Click to filter by ${section}">
-                🏛️ ${section}
-              </span>
-            </td>
-            <td>${timeFormatted}</td>
-            <td><strong style="color: var(--text-main); font-size: 0.88rem;">${subject}</strong></td>
-            <td>
-              <span style="font-weight: 700; color: ${vCount > 0 ? 'var(--danger)' : 'var(--success)'};">
-                ${vCount} Violations
-              </span>
-            </td>
-            <td>
-              <strong>${(sub.score !== undefined && sub.score !== null) ? sub.score + ' pts' : '<span style="color: var(--text-muted); font-style: italic; font-weight: 500;">Pending Review</span>'}</strong>
-            </td>
-            <td>
-              <button class="btn btn-primary btn-sm" onclick="openReviewModal('${sub.id}')">
-                🔍 Review & Grade
-              </button>
-            </td>
-          </tr>
-        `;
-      }).join('');
     }
 
     function updateTotalCalculatedScore() {
@@ -7108,14 +7709,14 @@ int main() {
     // Review & Grade Modal
     function openReviewModal(subId) {
       currentReviewedSubId = subId;
-      const sub = submissionsList.find(s => s.id === subId);
+      const sub = (submissionsList || []).find(s => s.id === subId) || (allLabSubmissions || []).find(s => s.id === subId);
       if (!sub) return;
 
-      const subSec = sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentQuiz && currentQuiz.class_section) || 'BSCS-4A';
+      const subSec = sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentSubClass && currentSubClass.name) || (currentQuiz && currentQuiz.class_section) || 'BSCS-4A';
       document.getElementById('gradeModalTitle').innerText = `Evaluation: ${sub.student_name} (${sub.student_id})`;
       document.getElementById('gradeModalSub').innerText = `Section: ${subSec} | Submitted: ${new Date(sub.submitted_at || sub.created_at).toLocaleString()} | Status: ${sub.submission_status || 'Submitted'}`;
 
-      const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id) || currentQuiz;
+      const matchedQuiz = (allQuizzesList || []).find(q => q.id === (sub.quiz_id || sub.lab_id)) || (labsList || []).find(l => l.id === (sub.lab_id || sub.quiz_id)) || currentQuiz;
       const questions = (matchedQuiz && matchedQuiz.questions && matchedQuiz.questions.length > 0) ? matchedQuiz.questions : (currentQuiz?.questions || []);
       const answers = sub.answers || {};
 

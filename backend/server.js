@@ -67,6 +67,8 @@ const DEFAULT_DB = {
       department: "Computer Science and Engineering",
       phone: "+923120173686",
       role: "Instructor / Examiner",
+      profile_picture: "",
+      avatar: "",
       password: "Pakistan2026!Secure",
       created_at: "2026-01-01T00:00:00.000Z"
     }
@@ -3154,7 +3156,10 @@ async function requestListener(req, res) {
             userId: targetUserId,
             dataOrBuffer: image
           });
-          savedUrl = result.relativeUrl || image;
+          // CRITICAL: Preserve full base64 data URL in savedUrl so it never 404s on serverless/Vercel
+          savedUrl = (image && typeof image === 'string' && image.startsWith('data:image/'))
+            ? image
+            : (result.relativeUrl || image);
           filename = result.filename || filename;
         } catch (saveErr) {
           console.warn('⚠️ [Storage Service Warning]:', saveErr.message);
