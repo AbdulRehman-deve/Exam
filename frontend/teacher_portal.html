@@ -2763,6 +2763,67 @@ int main() {
       return (allLabSubmissions || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
     }
 
+    function isSessionOwnedByTeacher(sess, teacher) {
+      if (!sess) return false;
+      // Must be an active candidate who entered an examination with an access key
+      const hasExamActive = !!(
+        sess.in_exam ||
+        sess.exam_status === 'IN_PROGRESS' ||
+        (sess.quiz_id && sess.access_code) ||
+        (sess.draft_answers && Object.keys(sess.draft_answers).length > 0) ||
+        sess.draft_dev_cpp
+      );
+      if (!hasExamActive) return false;
+
+      // Administrator can view all active candidates taking exams
+      if (!teacher || isCurrentUserAdmin()) return true;
+
+      const tUser = (teacher.username || '').trim().toLowerCase();
+      const tEmail = (teacher.email || '').trim().toLowerCase();
+      const tName = typeof cleanFacultyName === 'function' ? cleanFacultyName(teacher.name || teacher.full_name || '') : (teacher.name || teacher.full_name || '').trim().toLowerCase();
+
+      // Check direct teacher metadata on session
+      const sUser = (sess.teacher_username || '').trim().toLowerCase();
+      const sEmail = (sess.teacher_email || '').trim().toLowerCase();
+      const sName = typeof cleanFacultyName === 'function' ? cleanFacultyName(sess.teacher_name || '') : (sess.teacher_name || '').trim().toLowerCase();
+
+      if (tUser && sUser && tUser === sUser) return true;
+      if (tEmail && sEmail && tEmail === sEmail) return true;
+      if (tName && sName && tName === sName && sName !== 'courseinstructor' && sName !== 'facultyinstructor') return true;
+
+      // Match against teacher's owned exams via quiz_id or access_code
+      const teacherQuizzes = typeof getTeacherQuizzes === 'function' ? getTeacherQuizzes() : [];
+      if (sess.quiz_id && teacherQuizzes.some(q => String(q.id).trim() === String(sess.quiz_id).trim())) {
+        return true;
+      }
+      if (sess.access_code) {
+        const normCode = String(sess.access_code).trim().toUpperCase();
+        if (teacherQuizzes.some(q => q.access_code && String(q.access_code).trim().toUpperCase() === normCode)) {
+          return true;
+        }
+      }
+
+      // Check against allQuizzesList using isQuizOwnedByTeacher
+      if (sess.quiz_id) {
+        const matchedQuiz = (allQuizzesList || []).find(q => String(q.id).trim() === String(sess.quiz_id).trim());
+        if (matchedQuiz && isQuizOwnedByTeacher(matchedQuiz, teacher)) return true;
+      }
+
+      return false;
+    }
+
+    function getTeacherActiveSessions() {
+      const activeMap = activeSessions || {};
+      const filtered = {};
+      Object.keys(activeMap).forEach(key => {
+        const sess = activeMap[key];
+        if (isSessionOwnedByTeacher(sess, currentTeacher)) {
+          filtered[key] = sess;
+        }
+      });
+      return filtered;
+    }
+
     function initTeacherSession() {
       // Clean up url trailing '?' or query parameters from browser address bar
       if (window.location.search) {
@@ -4139,14 +4200,15 @@ int main() {
 
     // Render Metrics
     function renderMetrics() {
-      const activeCount = Object.keys(activeSessions || {}).length;
+      const teacherActive = getTeacherActiveSessions();
+      const activeCount = Object.keys(teacherActive || {}).length;
       const teacherSubs = getTeacherSubmissions();
       const subsCount = teacherSubs.length;
       const turnout = activeCount + subsCount;
 
       let flaggedCount = 0;
-      Object.keys(activeSessions || {}).forEach(k => {
-        if ((activeSessions[k].violations_count || 0) > 0) flaggedCount++;
+      Object.keys(teacherActive || {}).forEach(k => {
+        if ((teacherActive[k].violations_count || 0) > 0) flaggedCount++;
       });
       teacherSubs.forEach(s => {
         const v = s.violations_count || (s.violation_logs ? s.violation_logs.length : 0);
@@ -4206,17 +4268,18 @@ int main() {
 
       if (type === 'active') {
         currentMetricTabTarget = 'surveillance';
-        const keys = Object.keys(activeSessions);
-        modalTitle.innerHTML = `🖥️ Active Workstations (${keys.length} Students Online)`;
-        modalSub.innerText = 'Live exam terminals currently locked to student devices with active heartbeat ping.';
+        const teacherActive = getTeacherActiveSessions();
+        const keys = Object.keys(teacherActive);
+        modalTitle.innerHTML = `🖥️ Active Workstations (${keys.length} Students Taking Exam)`;
+        modalSub.innerText = 'Live exam terminals currently locked to candidates actively writing your examinations.';
         actionBtn.innerText = 'Go to Surveillance Workstations Hub ↗';
 
         if (keys.length === 0) {
           modalBody.innerHTML = `
             <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted);">
               <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🖥️</div>
-              <h4 style="color: var(--text-main);">No Students Currently Online</h4>
-              <p style="font-size: 0.85rem; margin-top: 0.25rem;">When candidates verify OTP on the Student Portal, their terminal lock appears here immediately.</p>
+              <h4 style="color: var(--text-main);">No Students Currently Taking Your Exam</h4>
+              <p style="font-size: 0.85rem; margin-top: 0.25rem;">When candidates enter your unique Exam Access Code on the Student Portal, their live terminal surveillance appears here immediately.</p>
             </div>
           `;
         } else {
@@ -4224,11 +4287,11 @@ int main() {
             <div style="display: flex; flex-direction: column; gap: 0.85rem;">
               <div style="background: var(--bg-surface); padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-muted);">
                 <span>Total Terminals: <strong style="color: var(--text-main);">${keys.length} Active</strong></span>
-                <span>Security Engine: <strong style="color: var(--success);">Single-ID Lock Active</strong></span>
+                <span>Security Engine: <strong style="color: var(--success);">Teacher Exam Code Lock Active</strong></span>
               </div>
               <div style="display: flex; flex-direction: column; gap: 0.65rem; max-height: 380px; overflow-y: auto;">
                 ${keys.map(k => {
-            const s = activeSessions[k];
+            const s = teacherActive[k];
             const vCount = s.violations_count || 0;
             const isAlert = vCount > 0;
             const startedTime = new Date(s.started_at).toLocaleTimeString();
@@ -4244,7 +4307,7 @@ int main() {
                         <div>
                           <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${s.student_name || 'Candidate'}</div>
                           <div style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-code);">${s.student_id} • ${s.email}</div>
-                          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">💻 ${clientClean}</div>
+                          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">💻 ${clientClean} ${s.access_code ? `• 🔑 PIN: ${escapeHtml(s.access_code)}` : ''}</div>
                         </div>
                       </div>
                       <div style="text-align: right; font-size: 0.8rem;">
@@ -4565,8 +4628,9 @@ int main() {
       if (!select) return;
       const classesSet = new Set();
       (academicClassesList || []).forEach(c => { if (c.name) classesSet.add(c.name.trim()); });
-      Object.keys(activeSessions || {}).forEach(k => {
-        const s = activeSessions[k];
+      const teacherActive = getTeacherActiveSessions();
+      Object.keys(teacherActive || {}).forEach(k => {
+        const s = teacherActive[k];
         const sec = s.class_section || s.section;
         if (sec) classesSet.add(sec.trim());
       });
@@ -4591,12 +4655,13 @@ int main() {
       const placeholder = document.getElementById('noWorkstationsPlaceholder');
       if (!container) return;
 
-      // 1. Gather live in-progress sessions
-      const activeKeys = Object.keys(activeSessions || {});
+      // 1. Gather live in-progress sessions (scoped strictly to candidates taking this teacher's exams)
+      const teacherActive = getTeacherActiveSessions();
+      const activeKeys = Object.keys(teacherActive || {});
       const candidates = [];
 
       activeKeys.forEach(k => {
-        const s = activeSessions[k];
+        const s = teacherActive[k];
         candidates.push({
           type: 'inprogress',
           id: s.student_id || k,
@@ -4606,6 +4671,7 @@ int main() {
           class_section: s.class_section || s.section || 'BSCS-3A',
           course_code: s.course_code || 'CS-201',
           quiz_title: s.quiz_title || currentQuiz?.title || 'Examination',
+          access_code: s.access_code || '',
           started_at: s.started_at,
           last_heartbeat: s.last_heartbeat,
           violations_count: s.violations_count || 0,
@@ -4771,7 +4837,7 @@ int main() {
               <div class="ws-telemetry-box">
                 <div class="ws-telemetry-row">
                   <span class="ws-telemetry-label">📝 Assessment:</span>
-                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)})</span>
+                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)}) ${c.access_code ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(99, 102, 241, 0.12); color: var(--primary); font-family: var(--font-code); margin-left: 6px;">🔑 PIN: ${escapeHtml(c.access_code)}</span>` : ''}</span>
                 </div>
                 <div class="ws-telemetry-row">
                   <span class="ws-telemetry-label">⏱️ Session Started:</span>
@@ -4858,7 +4924,7 @@ int main() {
               <div class="ws-telemetry-box">
                 <div class="ws-telemetry-row">
                   <span class="ws-telemetry-label">📝 Assessment:</span>
-                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)})</span>
+                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)}) ${c.access_code ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(99, 102, 241, 0.12); color: var(--primary); font-family: var(--font-code); margin-left: 6px;">🔑 PIN: ${escapeHtml(c.access_code)}</span>` : ''}</span>
                 </div>
                 <div class="ws-telemetry-row">
                   <span class="ws-telemetry-label">⏱️ Submitted At:</span>
@@ -4968,21 +5034,24 @@ int main() {
 
     // Force Release ALL Student Session Locks
     async function terminateAllSessions() {
-      const activeCount = Object.keys(activeSessions).length;
+      const teacherActive = getTeacherActiveSessions();
+      const activeCount = Object.keys(teacherActive).length;
       if (activeCount === 0) {
-        alert('No active workstation sessions to release.');
+        alert('No active workstation sessions for your examinations to release.');
         return;
       }
-      if (!await nigraanConfirm(`⚠️ Are you sure you want to release ALL (${activeCount}) active student session locks?\n\nThis will allow all candidates to re-authenticate or clear old test sessions.`)) return;
+      if (!await nigraanConfirm(`⚠️ Are you sure you want to release ${activeCount} active student session lock(s) for your exams?\n\nThis will allow candidate terminals to be unlocked.`)) return;
 
       try {
+        const studentIds = Object.keys(teacherActive);
         const res = await fetch('/api/teacher/release-all-sessions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ student_ids: studentIds })
         });
         const data = await res.json();
         if (data.success) {
-          showToast('All active session locks have been released!');
+          showToast('Active session locks for your exams have been released!');
           fetchTeacherData();
         } else {
           alert(data.message || 'Error releasing sessions');
@@ -4999,7 +5068,8 @@ int main() {
       let subtitle = '';
 
       if (mode === 'active') {
-        record = activeSessions[targetId];
+        const teacherActive = getTeacherActiveSessions();
+        record = teacherActive[targetId] || activeSessions[targetId];
         title = `Security Surveillance Evidence: ${record?.student_name || targetId} (${targetId})`;
         subtitle = `Live In-Progress Security Incident Log`;
       } else {
