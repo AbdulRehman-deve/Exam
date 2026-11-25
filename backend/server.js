@@ -156,6 +156,8 @@ function readDB() {
     if (!data.lab_subjects) data.lab_subjects = [];
     if (!data.excluded_classes) data.excluded_classes = [];
     if (!data.excluded_subjects) data.excluded_subjects = [];
+    if (!data.excluded_quizzes) data.excluded_quizzes = [];
+    if (!data.excluded_labs) data.excluded_labs = [];
     if (!data.notifications) data.notifications = [];
     if (!data.student_read_notifications) data.student_read_notifications = {};
 
@@ -180,6 +182,18 @@ function readDB() {
       if (Array.isArray(data.lab_subjects)) {
         data.lab_subjects = data.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').toLowerCase()) && !exSubjSet.has(String(s.code || '').trim().toLowerCase()));
       }
+    }
+
+    // Filter out tombstoned quizzes
+    if (data.excluded_quizzes.length > 0 && Array.isArray(data.quizzes)) {
+      const exQuizSet = new Set(data.excluded_quizzes.map(q => String(q).trim()));
+      data.quizzes = data.quizzes.filter(q => !exQuizSet.has(String(q.id || '').trim()));
+    }
+
+    // Filter out tombstoned labs
+    if (data.excluded_labs.length > 0 && Array.isArray(data.labs)) {
+      const exLabSet = new Set(data.excluded_labs.map(l => String(l).trim()));
+      data.labs = data.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
     }
 
     return data;
@@ -302,6 +316,40 @@ async function autoStoreToMongoDB(data) {
       }));
       if (ops.length > 0) await db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {});
     }
+
+    // 9. System State (classes & tombstones) and Excluded Purges
+    await db.collection('system_state').updateOne(
+      { key: 'nigraan_meta' },
+      {
+        $set: {
+          key: 'nigraan_meta',
+          classes: data.classes || [],
+          excluded_classes: data.excluded_classes || [],
+          excluded_subjects: data.excluded_subjects || [],
+          excluded_quizzes: data.excluded_quizzes || [],
+          excluded_labs: data.excluded_labs || [],
+          notifications: data.notifications || [],
+          student_read_notifications: data.student_read_notifications || {},
+          updated_at: new Date().toISOString()
+        }
+      },
+      { upsert: true }
+    ).catch(() => {});
+
+    if (Array.isArray(data.excluded_quizzes) && data.excluded_quizzes.length > 0) {
+      await db.collection('quizzes').deleteMany({ id: { $in: data.excluded_quizzes } }).catch(() => {});
+    }
+    if (Array.isArray(data.excluded_labs) && data.excluded_labs.length > 0) {
+      await db.collection('labs').deleteMany({ id: { $in: data.excluded_labs } }).catch(() => {});
+    }
+    if (Array.isArray(data.excluded_subjects) && data.excluded_subjects.length > 0) {
+      await db.collection('lab_subjects').deleteMany({
+        $or: [
+          { id: { $in: data.excluded_subjects } },
+          { code: { $in: data.excluded_subjects } }
+        ]
+      }).catch(() => {});
+    }
   } catch (err) {
     // Non-fatal background sync
   } finally {
@@ -309,6 +357,81 @@ async function autoStoreToMongoDB(data) {
     if (pendingMongoSync) {
       autoStoreToMongoDB(readDB()).catch(() => {});
     }
+  }
+}
+
+let mongoHydratedOnInstance = false;
+async function ensureMongoHydrated() {
+  if (mongoHydratedOnInstance) return;
+  const uri = process.env.MONGO_URI || '';
+  const isRemoteMongo = Boolean(process.env.VERCEL && uri && !uri.includes('localhost') && !uri.includes('127.0.0.1'));
+  if (!isRemoteMongo) {
+    mongoHydratedOnInstance = true;
+    return;
+  }
+  mongoHydratedOnInstance = true;
+  try {
+    const mdb = await getMongoDb();
+    if (!mdb) return;
+    const localData = readDB();
+    const [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, sysMeta] = await Promise.all([
+      mdb.collection('quizzes').find({}).toArray().catch(() => []),
+      mdb.collection('labs').find({}).toArray().catch(() => []),
+      mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
+      mdb.collection('submissions').find({}).toArray().catch(() => []),
+      mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
+      mdb.collection('students').find({}).toArray().catch(() => []),
+      mdb.collection('teachers').find({}).toArray().catch(() => []),
+      mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
+    ]);
+
+    const mergeByKey = (baseArr, incomingArr, keyFn) => {
+      const map = new Map();
+      (baseArr || []).forEach(item => {
+        const k = keyFn(item);
+        if (k) map.set(k, item);
+      });
+      (incomingArr || []).forEach(item => {
+        const clean = { ...item };
+        delete clean._id;
+        const k = keyFn(clean);
+        if (!k) return;
+        const existing = map.get(k);
+        if (!existing) {
+          map.set(k, clean);
+        } else {
+          const exTime = new Date(existing.updated_at || existing.created_at || 0).getTime();
+          const inTime = new Date(clean.updated_at || clean.created_at || 0).getTime();
+          if (inTime >= exTime) map.set(k, { ...existing, ...clean });
+        }
+      });
+      return Array.from(map.values());
+    };
+
+    if (sysMeta) {
+      localData.classes = mergeByKey(localData.classes, sysMeta.classes || [], c => String(c.name || c.id || '').toUpperCase());
+      localData.excluded_classes = Array.from(new Set([...(localData.excluded_classes || []), ...(sysMeta.excluded_classes || [])]));
+      localData.excluded_subjects = Array.from(new Set([...(localData.excluded_subjects || []), ...(sysMeta.excluded_subjects || [])]));
+      localData.excluded_quizzes = Array.from(new Set([...(localData.excluded_quizzes || []), ...(sysMeta.excluded_quizzes || [])]));
+      localData.excluded_labs = Array.from(new Set([...(localData.excluded_labs || []), ...(sysMeta.excluded_labs || [])]));
+      localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
+      localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
+    }
+
+    if (quizzes.length > 0) localData.quizzes = mergeByKey(localData.quizzes, quizzes, q => String(q.id || ''));
+    if (labs.length > 0) localData.labs = mergeByKey(localData.labs, labs, l => String(l.id || ''));
+    if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, s => String(s.code || s.id || '').toUpperCase());
+    if (submissions.length > 0) localData.submissions = mergeByKey(localData.submissions, submissions, s => String(s.id || ''));
+    if (labSubmissions.length > 0) localData.lab_submissions = mergeByKey(localData.lab_submissions, labSubmissions, s => String(s.id || ''));
+    if (students.length > 0) localData.students = mergeByKey(localData.students, students, s => String(s.student_id || s.id || '').toUpperCase());
+    if (teachers.length > 0) localData.teachers = mergeByKey(localData.teachers, teachers, t => String(t.username || t.email || '').toLowerCase());
+
+    const resolved = path.resolve(DB_FILE);
+    const dir = path.dirname(resolved);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(resolved, JSON.stringify(localData, null, 2), 'utf8');
+  } catch (e) {
+    // Non-fatal
   }
 }
 
@@ -742,6 +865,9 @@ function parseJSONBody(req) {
 function sendJSON(res, statusCode, data) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
@@ -826,6 +952,10 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
   // API ROUTES
   // --------------------------------------------------------------------------
+
+  if (pathname.startsWith('/api/')) {
+    await ensureMongoHydrated();
+  }
 
   // Debug route for Vercel inspection
   if (req.method === 'GET' && pathname === '/api/debug') {
@@ -1148,10 +1278,20 @@ async function requestListener(req, res) {
       };
 
       const existingIdx = db.quizzes.findIndex(q => q.id === newQuiz.id);
+      if (existingIdx >= 0 && db.quizzes[existingIdx].created_at) {
+        newQuiz.created_at = db.quizzes[existingIdx].created_at;
+      }
+      newQuiz.updated_at = new Date().toISOString();
+
       if (existingIdx >= 0) {
         db.quizzes[existingIdx] = newQuiz;
       } else {
         db.quizzes.unshift(newQuiz);
+      }
+
+      // Un-exclude quiz if previously tombstoned
+      if (Array.isArray(db.excluded_quizzes)) {
+        db.excluded_quizzes = db.excluded_quizzes.filter(qid => String(qid).trim() !== String(newQuiz.id).trim());
       }
 
       writeDB(db);
@@ -1175,6 +1315,11 @@ async function requestListener(req, res) {
       const db = readDB();
       const initialLen = (db.quizzes || []).length;
       db.quizzes = (db.quizzes || []).filter(q => q.id !== id);
+      if (!db.excluded_quizzes) db.excluded_quizzes = [];
+      const cleanId = String(id).trim();
+      if (cleanId && !db.excluded_quizzes.includes(cleanId)) {
+        db.excluded_quizzes.push(cleanId);
+      }
       writeDB(db);
       return sendJSON(res, 200, {
         success: true,
@@ -1674,6 +1819,12 @@ async function requestListener(req, res) {
 
       targetQuiz.questions = questions || [];
       targetQuiz.updated_at = new Date().toISOString();
+
+      // Un-exclude quiz if previously tombstoned
+      if (Array.isArray(db.excluded_quizzes)) {
+        db.excluded_quizzes = db.excluded_quizzes.filter(qid => String(qid).trim() !== String(targetQuiz.id).trim());
+      }
+
       writeDB(db);
 
       const totalMarks = (targetQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
@@ -1681,6 +1832,7 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         message: "Questions and marks updated successfully",
+        quiz: targetQuiz,
         total_questions: targetQuiz.questions.length,
         total_marks: totalMarks
       });
@@ -3637,6 +3789,131 @@ async function requestListener(req, res) {
     });
   }
 
+  // 8-sync. Teacher: Reconcile Client-Persisted State & Tombstones across Serverless Instances
+  if (req.method === 'POST' && pathname === '/api/teacher/sync-state') {
+    try {
+      const body = await parseJSONBody(req);
+      const db = readDB();
+
+      if (!db.classes) db.classes = [];
+      if (!db.lab_subjects) db.lab_subjects = [];
+      if (!db.quizzes) db.quizzes = [];
+      if (!db.labs) db.labs = [];
+      if (!db.excluded_classes) db.excluded_classes = [];
+      if (!db.excluded_subjects) db.excluded_subjects = [];
+      if (!db.excluded_quizzes) db.excluded_quizzes = [];
+      if (!db.excluded_labs) db.excluded_labs = [];
+
+      const appendUnique = (targetArr, items, normFn) => {
+        const existingNorm = new Set((targetArr || []).map(normFn));
+        (items || []).forEach(item => {
+          const val = String(item || '').trim();
+          const n = normFn(val);
+          if (val && !existingNorm.has(n)) {
+            targetArr.push(val);
+            existingNorm.add(n);
+          }
+        });
+      };
+
+      appendUnique(db.excluded_classes, body.excluded_classes, s => String(s || '').trim().toUpperCase());
+      appendUnique(db.excluded_subjects, body.excluded_subjects, s => String(s || '').trim().toLowerCase());
+      appendUnique(db.excluded_quizzes, body.excluded_quizzes, s => String(s || '').trim());
+      appendUnique(db.excluded_labs, body.excluded_labs, s => String(s || '').trim());
+
+      const exClassSet = new Set(db.excluded_classes.map(c => String(c).trim().toUpperCase()));
+      const exSubjSet = new Set(db.excluded_subjects.map(s => String(s).trim().toUpperCase()));
+      const exQuizSet = new Set(db.excluded_quizzes.map(q => String(q).trim()));
+      const exLabSet = new Set(db.excluded_labs.map(l => String(l).trim()));
+
+      db.classes = db.classes.filter(c => !exClassSet.has(String(c.id || '').toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
+      db.lab_subjects = db.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()));
+      db.quizzes = db.quizzes.filter(q => !exQuizSet.has(String(q.id || '').trim()));
+      db.labs = db.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
+
+      if (Array.isArray(body.custom_classes)) {
+        body.custom_classes.forEach(cc => {
+          if (!cc || !cc.name) return;
+          const cUpper = String(cc.name).trim().toUpperCase();
+          const idUpper = String(cc.id || '').trim().toUpperCase();
+          if (exClassSet.has(cUpper) || (idUpper && exClassSet.has(idUpper))) return;
+          const idx = db.classes.findIndex(c => (c.name || '').trim().toUpperCase() === cUpper || (cc.id && c.id === cc.id));
+          if (idx >= 0) {
+            db.classes[idx] = { ...db.classes[idx], ...cc };
+          } else {
+            db.classes.push(cc);
+          }
+        });
+      }
+
+      if (Array.isArray(body.custom_subjects)) {
+        body.custom_subjects.forEach(cs => {
+          if (!cs || !cs.code) return;
+          const codeUpper = String(cs.code).trim().toUpperCase();
+          const idUpper = String(cs.id || '').trim().toUpperCase();
+          if (exSubjSet.has(codeUpper) || (idUpper && exSubjSet.has(idUpper))) return;
+          const cleanClasses = Array.isArray(cs.classes)
+            ? cs.classes.filter(c => !exClassSet.has(String(c.name || '').trim().toUpperCase()) && !exClassSet.has(String(c.id || '').toUpperCase()))
+            : [];
+          const idx = db.lab_subjects.findIndex(s => (s.code || '').trim().toUpperCase() === codeUpper || (cs.id && s.id === cs.id));
+          if (idx >= 0) {
+            db.lab_subjects[idx] = { ...db.lab_subjects[idx], ...cs, classes: cleanClasses.length > 0 ? cleanClasses : (db.lab_subjects[idx].classes || []) };
+          } else {
+            db.lab_subjects.push({ ...cs, classes: cleanClasses });
+          }
+        });
+      }
+
+      if (Array.isArray(body.custom_quizzes)) {
+        body.custom_quizzes.forEach(cq => {
+          if (!cq || !cq.id) return;
+          const cleanId = String(cq.id).trim();
+          if (exQuizSet.has(cleanId)) return;
+          const idx = db.quizzes.findIndex(q => q.id === cleanId);
+          if (idx >= 0) {
+            const existingTs = new Date(db.quizzes[idx].updated_at || db.quizzes[idx].created_at || 0).getTime();
+            const incomingTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
+            if (incomingTs >= existingTs) {
+              db.quizzes[idx] = { ...db.quizzes[idx], ...cq };
+            }
+          } else {
+            db.quizzes.unshift(cq);
+          }
+        });
+      }
+
+      if (Array.isArray(body.custom_labs)) {
+        body.custom_labs.forEach(cl => {
+          if (!cl || !cl.id) return;
+          const cleanId = String(cl.id).trim();
+          if (exLabSet.has(cleanId)) return;
+          const idx = db.labs.findIndex(l => l.id === cleanId);
+          if (idx >= 0) {
+            const existingTs = new Date(db.labs[idx].updated_at || db.labs[idx].created_at || 0).getTime();
+            const incomingTs = new Date(cl.updated_at || cl.created_at || 0).getTime();
+            if (incomingTs >= existingTs) {
+              db.labs[idx] = { ...db.labs[idx], ...cl };
+            }
+          } else {
+            db.labs.unshift(cl);
+          }
+        });
+      }
+
+      writeDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        synchronized: true,
+        quizzes: db.quizzes,
+        labs: db.labs,
+        classes: db.classes,
+        lab_subjects: db.lab_subjects
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
   // --------------------------------------------------------------------------
   // LAB SUBJECTS & CLASSES HIERARCHICAL MANAGEMENT ENDPOINTS
   // --------------------------------------------------------------------------
@@ -4287,6 +4564,11 @@ async function requestListener(req, res) {
         db.labs.unshift(updatedLab);
       }
 
+      // Un-exclude lab if previously tombstoned
+      if (Array.isArray(db.excluded_labs)) {
+        db.excluded_labs = db.excluded_labs.filter(lid => String(lid).trim() !== String(updatedLab.id).trim());
+      }
+
       writeDB(db);
 
       if (pgDb && typeof pgDb.query === 'function') {
@@ -4338,6 +4620,11 @@ async function requestListener(req, res) {
 
       const initialLen = db.labs.length;
       db.labs = db.labs.filter(l => l.id !== id);
+      if (!db.excluded_labs) db.excluded_labs = [];
+      const cleanLabId = String(id || '').trim();
+      if (cleanLabId && !db.excluded_labs.includes(cleanLabId)) {
+        db.excluded_labs.push(cleanLabId);
+      }
       writeDB(db);
 
       if (pgDb && typeof pgDb.query === 'function') {

@@ -4173,10 +4173,14 @@ int main() {
     // Fetch All Data from Shared Server & nigraan_database.json
     async function fetchTeacherData() {
       if (!currentTeacher) return;
+      const pollStartTime = Date.now();
       try {
-        const res = await fetch('/api/teacher/dashboard-data');
+        const res = await fetch(`/api/teacher/dashboard-data?t=${pollStartTime}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to fetch data');
         const data = await res.json();
+
+        // Guard against stale poll responses overlapping a newer save/delete mutation
+        if (pollStartTime < lastTeacherMutationTs) return;
 
         if (data.success) {
           activeSessions = data.active_sessions || {};
@@ -4188,6 +4192,9 @@ int main() {
           academicClassesList = data.classes || [];
           if (typeof applyClassAndSubjectExclusions === 'function') {
             applyClassAndSubjectExclusions();
+          }
+          if (typeof applyQuizAndLabPersistence === 'function') {
+            applyQuizAndLabPersistence();
           }
           if (data.lab_submissions) {
             allLabSubmissions = data.lab_submissions;
@@ -4212,8 +4219,8 @@ int main() {
             .catch(() => {});
 
           if (!currentQuiz) {
-            if (data.quizzes && data.quizzes.length > 0) {
-              let myQuiz = data.quizzes.find(q => isQuizOwnedByTeacher(q, currentTeacher));
+            if (allQuizzesList && allQuizzesList.length > 0) {
+              let myQuiz = allQuizzesList.find(q => isQuizOwnedByTeacher(q, currentTeacher));
               if (myQuiz) {
                 currentQuiz = myQuiz;
                 renderExamForm(true);
@@ -4245,6 +4252,9 @@ int main() {
 
           renderAll();
           refreshQuestionBankCount();
+          if (typeof reconcileServerStateIfNeeded === 'function') {
+            reconcileServerStateIfNeeded(data);
+          }
         }
       } catch (err) {
         console.error('Error fetching teacher data:', err);
@@ -5495,6 +5505,15 @@ int main() {
         questions: currentQuiz?.questions || []
       };
 
+      lastTeacherMutationTs = Date.now();
+      const optimisticQuiz = {
+        ...payload,
+        created_at: currentQuiz?.created_at || new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        is_active: true
+      };
+      persistCustomQuiz(optimisticQuiz);
+
       try {
         const res = await fetch('/api/quiz/save', {
           method: 'POST',
@@ -5505,6 +5524,7 @@ int main() {
         if (data.success) {
           currentQuiz = data.quiz;
           examFormInitialized = true;
+          persistCustomQuiz(currentQuiz);
           try {
             sessionStorage.setItem('nigraan_draft_schedule_' + currentQuiz.id, JSON.stringify({
               exam_date: currentQuiz.exam_date || '',
@@ -5514,16 +5534,8 @@ int main() {
           } catch (_) {}
           document.getElementById('accessCode').value = currentQuiz.access_code || accessCode;
           showToast(`Exam saved! Access Code: [${currentQuiz.access_code || accessCode}]`);
-          
-          // Sync allQuizzesList and refresh roster
-          if (Array.isArray(allQuizzesList)) {
-            const qIdx = allQuizzesList.findIndex(q => q.id === currentQuiz.id);
-            if (qIdx >= 0) {
-              allQuizzesList[qIdx] = currentQuiz;
-            } else {
-              allQuizzesList.push(currentQuiz);
-            }
-          }
+
+          applyQuizAndLabPersistence();
           if (typeof renderClassExamsRoster === 'function') {
             renderClassExamsRoster();
           }
@@ -5662,6 +5674,7 @@ int main() {
       }
 
       questions.push(newQ);
+      lastTeacherMutationTs = Date.now();
 
       try {
         const res = await fetch('/api/quiz/questions/update', {
@@ -5675,10 +5688,16 @@ int main() {
         const data = await res.json();
         if (data.success) {
           currentQuiz.questions = questions;
+          currentQuiz.updated_at = new Date().toISOString();
+          if (data.quiz) {
+            currentQuiz = { ...currentQuiz, ...data.quiz, questions };
+          }
+          persistCustomQuiz(currentQuiz);
           closeModal('questionModal');
           showToast('Question successfully added & marks recalculated!');
           renderMetrics();
           renderQuestions();
+          if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
         } else {
           alert(data.message || 'Error updating questions');
         }
@@ -5691,6 +5710,7 @@ int main() {
     async function deleteQuestion(id) {
       if (!await nigraanConfirm('Are you sure you want to delete this question?')) return;
       const questions = (currentQuiz?.questions || []).filter(q => q.id !== id);
+      lastTeacherMutationTs = Date.now();
 
       try {
         const res = await fetch('/api/quiz/questions/update', {
@@ -5704,9 +5724,12 @@ int main() {
         const data = await res.json();
         if (data.success) {
           currentQuiz.questions = questions;
+          currentQuiz.updated_at = new Date().toISOString();
+          persistCustomQuiz(currentQuiz);
           showToast('Question removed.');
           renderMetrics();
           renderQuestions();
+          if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
         }
       } catch (err) {
         alert('Network error removing question');
@@ -5724,6 +5747,8 @@ int main() {
       questions[targetIdx] = temp;
 
       currentQuiz.questions = questions;
+      currentQuiz.updated_at = new Date().toISOString();
+      persistCustomQuiz(currentQuiz);
       renderQuestions();
 
       try {
@@ -5850,9 +5875,6 @@ int main() {
           topActionsEl.innerHTML = `
             <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('subjects')">
               ⬅️ Subjects
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="viewCurrentClassSubjectSubmissions()">
-              📋 Submissions
             </button>
             <button type="button" class="btn btn-primary btn-sm" onclick="createNewExamDraftForActiveSubject()">
               ➕ New Exam Draft
@@ -6469,6 +6491,17 @@ int main() {
       const conf = await nigraanConfirm(`⚠️ Are you sure you want to delete this examination:\n\n"${toDelete?.title || quizId}"?\n\nThis will remove the assessment from student testing.`);
       if (!conf) return;
 
+      // Immediately tombstone locally so background polling never resurrects deleted exam
+      tombstoneDeletedQuiz(quizId);
+      if (currentQuiz && currentQuiz.id === quizId) {
+        currentQuiz = null;
+        if (currentExamView === 'builder') {
+          showExamView('workspace');
+        }
+      }
+      renderClassExamsRoster();
+      renderMetrics();
+
       try {
         const res = await fetch('/api/quiz/delete', {
           method: 'POST',
@@ -6477,14 +6510,9 @@ int main() {
         });
         const data = await res.json();
         if (data.success) {
+          tombstoneDeletedQuiz(quizId);
+          applyQuizAndLabPersistence();
           showToast('Examination deleted successfully!', '🗑️');
-          allQuizzesList = allQuizzesList.filter(q => q.id !== quizId);
-          if (currentQuiz && currentQuiz.id === quizId) {
-            currentQuiz = null;
-            if (currentExamView === 'builder') {
-              showExamView('workspace');
-            }
-          }
           renderClassExamsRoster();
           renderMetrics();
         } else {
@@ -8534,6 +8562,261 @@ int main() {
       }
     }
 
+    // Mutation & Reconciliation Guards (Prevents stale polling / split-lambda flickering)
+    let lastTeacherMutationTs = 0;
+    let isReconcilingServerState = false;
+    let lastReconcileAttemptTs = 0;
+
+    function readLocalJsonArray(key) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function writeLocalJsonArray(key, arr) {
+      try {
+        localStorage.setItem(key, JSON.stringify(Array.isArray(arr) ? arr : []));
+      } catch (e) {}
+    }
+
+    function persistCustomQuiz(quizObj) {
+      if (!quizObj || !quizObj.id) return;
+      lastTeacherMutationTs = Date.now();
+      const copy = JSON.parse(JSON.stringify(quizObj));
+      copy.updated_at = copy.updated_at || new Date().toISOString();
+
+      // Remove from excluded quizzes tombstone
+      let excluded = readLocalJsonArray('nigraan_excluded_quizzes');
+      excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
+      writeLocalJsonArray('nigraan_excluded_quizzes', excluded);
+
+      // Save/update in custom quizzes cache
+      let custom = readLocalJsonArray('nigraan_custom_quizzes');
+      const idx = custom.findIndex(q => q.id === copy.id);
+      if (idx >= 0) {
+        custom[idx] = { ...custom[idx], ...copy };
+      } else {
+        custom.unshift(copy);
+      }
+      writeLocalJsonArray('nigraan_custom_quizzes', custom);
+
+      if (Array.isArray(allQuizzesList)) {
+        const memIdx = allQuizzesList.findIndex(q => q.id === copy.id);
+        if (memIdx >= 0) {
+          allQuizzesList[memIdx] = { ...allQuizzesList[memIdx], ...copy };
+        } else {
+          allQuizzesList.unshift(copy);
+        }
+      }
+    }
+
+    function tombstoneDeletedQuiz(quizId) {
+      if (!quizId) return;
+      lastTeacherMutationTs = Date.now();
+      const targetId = String(quizId).trim();
+
+      let excluded = readLocalJsonArray('nigraan_excluded_quizzes');
+      if (!excluded.includes(targetId)) {
+        excluded.push(targetId);
+        writeLocalJsonArray('nigraan_excluded_quizzes', excluded);
+      }
+
+      let custom = readLocalJsonArray('nigraan_custom_quizzes');
+      custom = custom.filter(q => String(q.id || '').trim() !== targetId);
+      writeLocalJsonArray('nigraan_custom_quizzes', custom);
+
+      if (Array.isArray(allQuizzesList)) {
+        allQuizzesList = allQuizzesList.filter(q => String(q.id || '').trim() !== targetId);
+      }
+    }
+
+    function persistCustomLab(labObj) {
+      if (!labObj || !labObj.id) return;
+      lastTeacherMutationTs = Date.now();
+      const copy = JSON.parse(JSON.stringify(labObj));
+      copy.updated_at = copy.updated_at || new Date().toISOString();
+
+      let excluded = readLocalJsonArray('nigraan_excluded_labs');
+      excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
+      writeLocalJsonArray('nigraan_excluded_labs', excluded);
+
+      let custom = readLocalJsonArray('nigraan_custom_labs');
+      const idx = custom.findIndex(l => l.id === copy.id);
+      if (idx >= 0) {
+        custom[idx] = { ...custom[idx], ...copy };
+      } else {
+        custom.unshift(copy);
+      }
+      writeLocalJsonArray('nigraan_custom_labs', custom);
+
+      if (Array.isArray(labsList)) {
+        const memIdx = labsList.findIndex(l => l.id === copy.id);
+        if (memIdx >= 0) {
+          labsList[memIdx] = { ...labsList[memIdx], ...copy };
+        } else {
+          labsList.unshift(copy);
+        }
+      }
+    }
+
+    function tombstoneDeletedLab(labId) {
+      if (!labId) return;
+      lastTeacherMutationTs = Date.now();
+      const targetId = String(labId).trim();
+
+      let excluded = readLocalJsonArray('nigraan_excluded_labs');
+      if (!excluded.includes(targetId)) {
+        excluded.push(targetId);
+        writeLocalJsonArray('nigraan_excluded_labs', excluded);
+      }
+
+      let custom = readLocalJsonArray('nigraan_custom_labs');
+      custom = custom.filter(l => String(l.id || '').trim() !== targetId);
+      writeLocalJsonArray('nigraan_custom_labs', custom);
+
+      if (Array.isArray(labsList)) {
+        labsList = labsList.filter(l => String(l.id || '').trim() !== targetId);
+      }
+    }
+
+    function applyQuizAndLabPersistence() {
+      const exQuizSet = new Set(readLocalJsonArray('nigraan_excluded_quizzes').map(id => String(id).trim()));
+      const customQuizzes = readLocalJsonArray('nigraan_custom_quizzes');
+      const exLabSet = new Set(readLocalJsonArray('nigraan_excluded_labs').map(id => String(id).trim()));
+      const customLabs = readLocalJsonArray('nigraan_custom_labs');
+
+      // 1. Filter & merge quizzes
+      if (!Array.isArray(allQuizzesList)) allQuizzesList = [];
+      allQuizzesList = allQuizzesList.filter(q => q && !exQuizSet.has(String(q.id || '').trim()));
+
+      customQuizzes.forEach(cq => {
+        if (!cq || !cq.id || exQuizSet.has(String(cq.id).trim())) return;
+        const idx = allQuizzesList.findIndex(sq => sq.id === cq.id);
+        if (idx >= 0) {
+          const sq = allQuizzesList[idx];
+          const sqTs = new Date(sq.updated_at || sq.created_at || 0).getTime();
+          const cqTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
+          if (cqTs >= sqTs) {
+            allQuizzesList[idx] = { ...sq, ...cq };
+          }
+        } else {
+          allQuizzesList.unshift(cq);
+        }
+      });
+
+      // 2. Filter & merge labs
+      if (!Array.isArray(labsList)) labsList = [];
+      labsList = labsList.filter(l => l && !exLabSet.has(String(l.id || '').trim()));
+
+      customLabs.forEach(cl => {
+        if (!cl || !cl.id || exLabSet.has(String(cl.id).trim())) return;
+        const idx = labsList.findIndex(sl => sl.id === cl.id);
+        if (idx >= 0) {
+          const sl = labsList[idx];
+          const slTs = new Date(sl.updated_at || sl.created_at || 0).getTime();
+          const clTs = new Date(cl.updated_at || cl.created_at || 0).getTime();
+          if (clTs >= slTs) {
+            labsList[idx] = { ...sl, ...cl };
+          }
+        } else {
+          labsList.unshift(cl);
+        }
+      });
+    }
+
+    async function reconcileServerStateIfNeeded(serverData) {
+      if (!currentTeacher || !serverData || isReconcilingState) return;
+      if (Date.now() - lastReconcileAttemptTs < 3000) return;
+
+      const customClasses = readLocalJsonArray('nigraan_custom_classes');
+      const excludedClasses = readLocalJsonArray('nigraan_excluded_classes');
+      const customSubjects = readLocalJsonArray('nigraan_custom_subjects');
+      const excludedSubjects = readLocalJsonArray('nigraan_excluded_subjects');
+      const customQuizzes = readLocalJsonArray('nigraan_custom_quizzes');
+      const excludedQuizzes = readLocalJsonArray('nigraan_excluded_quizzes');
+      const customLabs = readLocalJsonArray('nigraan_custom_labs');
+      const excludedLabs = readLocalJsonArray('nigraan_excluded_labs');
+
+      const sQuizMap = new Map((serverData.quizzes || []).map(q => [q.id, q]));
+      const sLabMap = new Map((serverData.labs || []).map(l => [l.id, l]));
+      const sClassSet = new Set((serverData.classes || []).map(c => String(c.name || '').trim().toUpperCase()));
+      const sSubjSet = new Set((serverData.lab_subjects || []).map(s => String(s.code || '').trim().toUpperCase()));
+      const exClassSet = new Set(excludedClasses.map(c => String(c).trim().toUpperCase()));
+      const exSubjSet = new Set(excludedSubjects.map(s => String(s).trim().toUpperCase()));
+      const exQuizSet = new Set(excludedQuizzes.map(q => String(q).trim()));
+      const exLabSet = new Set(excludedLabs.map(l => String(l).trim()));
+
+      let needsSync = false;
+
+      // Check missing or older quizzes on responding server instance
+      for (const cq of customQuizzes) {
+        if (!cq || !cq.id || exQuizSet.has(String(cq.id).trim())) continue;
+        const sq = sQuizMap.get(cq.id);
+        if (!sq) { needsSync = true; break; }
+        const cqTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
+        const sqTs = new Date(sq.updated_at || sq.created_at || 0).getTime();
+        if (cqTs > sqTs + 500) { needsSync = true; break; }
+      }
+      if (!needsSync && excludedQuizzes.some(id => sQuizMap.has(String(id).trim()))) needsSync = true;
+
+      // Check missing or older labs
+      if (!needsSync) {
+        for (const cl of customLabs) {
+          if (!cl || !cl.id || exLabSet.has(String(cl.id).trim())) continue;
+          const sl = sLabMap.get(cl.id);
+          if (!sl) { needsSync = true; break; }
+          const clTs = new Date(cl.updated_at || cl.created_at || 0).getTime();
+          const slTs = new Date(sl.updated_at || sl.created_at || 0).getTime();
+          if (clTs > slTs + 500) { needsSync = true; break; }
+        }
+      }
+      if (!needsSync && excludedLabs.some(id => sLabMap.has(String(id).trim()))) needsSync = true;
+
+      // Check missing classes or tombstoned classes still returned
+      if (!needsSync && customClasses.some(cc => cc && cc.name && !exClassSet.has(String(cc.name).trim().toUpperCase()) && !sClassSet.has(String(cc.name).trim().toUpperCase()))) {
+        needsSync = true;
+      }
+      if (!needsSync && (serverData.classes || []).some(c => exClassSet.has(String(c.name || '').trim().toUpperCase()) || exClassSet.has(String(c.id || '').toUpperCase()))) {
+        needsSync = true;
+      }
+
+      // Check missing subjects or tombstoned subjects still returned
+      if (!needsSync && customSubjects.some(cs => cs && cs.code && !exSubjSet.has(String(cs.code).trim().toUpperCase()) && !sSubjSet.has(String(cs.code).trim().toUpperCase()))) {
+        needsSync = true;
+      }
+      if (!needsSync && (serverData.lab_subjects || []).some(s => exSubjSet.has(String(s.code || '').trim().toUpperCase()) || exSubjSet.has(String(s.id || '').toUpperCase()))) {
+        needsSync = true;
+      }
+
+      if (!needsSync) return;
+
+      isReconcilingState = true;
+      lastReconcileAttemptTs = Date.now();
+      try {
+        await fetch('/api/teacher/sync-state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            custom_classes: customClasses,
+            excluded_classes: excludedClasses,
+            custom_subjects: customSubjects,
+            excluded_subjects: excludedSubjects,
+            custom_quizzes: customQuizzes,
+            excluded_quizzes: excludedQuizzes,
+            custom_labs: customLabs,
+            excluded_labs: excludedLabs
+          })
+        });
+      } catch (e) {
+        // Non-fatal background reconciliation
+      } finally {
+        isReconcilingState = false;
+      }
+    }
+
     // Exclusions and Custom Persistence for Classes and Subjects
     function applyClassAndSubjectExclusions() {
       let exClasses = [];
@@ -9064,6 +9347,7 @@ int main() {
         updated_at: new Date().toISOString()
       };
 
+      lastTeacherMutationTs = Date.now();
       // Un-exclude from localStorage tombstone and add to custom subjects WITH classes
       try {
         let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
@@ -9903,6 +10187,7 @@ int main() {
         teacher_email: currentTeacher?.email || ''
       };
 
+      lastTeacherMutationTs = Date.now();
       try {
         const res = await fetch('/api/labs/save', {
           method: 'POST',
@@ -9911,12 +10196,8 @@ int main() {
         });
         const data = await res.json();
         if (data.success) {
-          const idx = labsList.findIndex(l => l.id === data.lab.id);
-          if (idx >= 0) {
-            labsList[idx] = data.lab;
-          } else {
-            labsList.unshift(data.lab);
-          }
+          persistCustomLab(data.lab);
+          applyQuizAndLabPersistence();
           activeLabId = data.lab.id;
           closeModal('labModal');
           showToast(data.message || 'Lab saved successfully!');
@@ -9941,6 +10222,13 @@ int main() {
         return;
       }
 
+      tombstoneDeletedLab(labId);
+      if (activeLabId === labId) {
+        activeLabId = labsList.length > 0 ? labsList[0].id : null;
+      }
+      renderMetrics();
+      renderLabsSection();
+
       try {
         const res = await fetch('/api/labs/delete', {
           method: 'POST',
@@ -9949,10 +10237,8 @@ int main() {
         });
         const data = await res.json();
         if (data.success) {
-          labsList = labsList.filter(l => l.id !== labId);
-          if (activeLabId === labId) {
-            activeLabId = labsList.length > 0 ? labsList[0].id : null;
-          }
+          tombstoneDeletedLab(labId);
+          applyQuizAndLabPersistence();
           showToast('Practical Lab removed.');
           renderMetrics();
           renderLabsSection();
@@ -10067,6 +10353,7 @@ int main() {
         }
       }
 
+      lastTeacherMutationTs = Date.now();
       try {
         const res = await fetch('/api/labs/questions/save', {
           method: 'POST',
@@ -10078,10 +10365,8 @@ int main() {
         });
         const data = await res.json();
         if (data.success) {
-          const idx = labsList.findIndex(l => l.id === activeLabId);
-          if (idx >= 0) {
-            labsList[idx] = data.lab;
-          }
+          persistCustomLab(data.lab);
+          applyQuizAndLabPersistence();
           closeModal('labQuestionModal');
           showToast(data.message || 'Lab question saved!');
           renderMetrics();
@@ -10100,6 +10385,7 @@ int main() {
         return;
       }
 
+      lastTeacherMutationTs = Date.now();
       try {
         const res = await fetch('/api/labs/questions/delete', {
           method: 'POST',
@@ -10115,6 +10401,8 @@ int main() {
           if (lab) {
             lab.questions = (lab.questions || []).filter(q => Number(q.id) !== Number(questionId));
             lab.total_marks = lab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+            lab.updated_at = new Date().toISOString();
+            persistCustomLab(lab);
           }
           showToast('Question deleted from lab.');
           renderMetrics();
@@ -10138,6 +10426,8 @@ int main() {
       const temp = lab.questions[index];
       lab.questions[index] = lab.questions[targetIdx];
       lab.questions[targetIdx] = temp;
+      lab.updated_at = new Date().toISOString();
+      persistCustomLab(lab);
 
       // Re-render immediately for responsive UI
       renderLabsSection();
@@ -10154,8 +10444,7 @@ int main() {
         const data = await res.json();
         if (data.success) {
           if (data.lab) {
-            const idx = labsList.findIndex(l => l.id === labId || l.lab_id === labId);
-            if (idx >= 0) labsList[idx] = data.lab;
+            persistCustomLab(data.lab);
           }
           showToast(direction === 'up' ? 'Question moved up successfully!' : 'Question moved down successfully!');
           renderMetrics();
@@ -13337,6 +13626,8 @@ int main() {
           });
 
           // Save lab
+          lab.updated_at = new Date().toISOString();
+          lastTeacherMutationTs = Date.now();
           const res = await fetch('/api/labs/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -13346,9 +13637,10 @@ int main() {
           if (btn) btn.disabled = false;
 
           if (data.success) {
+            persistCustomLab(data.lab || lab);
             closeModal('modalImportFromBank');
             showToast(`Imported ${questionsToImport.length} question(s) into Lab!`);
-            activeLabId = lab.id;
+            activeLabId = (data.lab || lab).id;
             renderLabsSection();
           } else {
             alert(data.message || 'Error updating lab with imported questions');
@@ -13376,6 +13668,8 @@ int main() {
           });
 
           // Save quiz questions
+          currentQuiz.updated_at = new Date().toISOString();
+          lastTeacherMutationTs = Date.now();
           const res = await fetch('/api/quiz/questions/update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -13388,10 +13682,15 @@ int main() {
           if (btn) btn.disabled = false;
 
           if (data.success) {
+            if (data.quiz) {
+              currentQuiz = { ...currentQuiz, ...data.quiz, questions: currentQuiz.questions };
+            }
+            persistCustomQuiz(currentQuiz);
             closeModal('modalImportFromBank');
             showToast(`Imported ${questionsToImport.length} question(s) into Examination!`);
             renderMetrics();
             renderQuestions();
+            if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
           } else {
             alert(data.message || 'Error updating quiz with imported questions');
           }

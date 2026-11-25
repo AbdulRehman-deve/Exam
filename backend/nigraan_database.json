@@ -4758,9 +4758,10 @@
     "TEST-HIER-SUBJ",
     "SUBJ-TESTAI401-0635",
     "SUBJ-TESTSUBJ88-4844",
-    "TEST-SUBJ-88",
     "SUBJ-TESTAI401-1693",
-    "TEST-AI-401"
+    "TEST-AI-401",
+    "SUBJ-TESTSUBJ88-3958",
+    "TEST-SUBJ-88"
   ],
   "student_read_notifications": {
     "TEST-STU-ALPHA-1795533898272": [
@@ -4770,5 +4771,9 @@
     "TEST-STU-BETA-1795533900972": [
       "NOTIF-WELCOME-TEST-STU-BETA-1795533900972"
     ]
-  }
+  },
+  "excluded_quizzes": [
+    "QUIZ-SCHED-714349"
+  ],
+  "excluded_labs": []
 }
