@@ -30,7 +30,7 @@ router.get('/:id', async (req, res) => {
 // POST /api/quiz/verify-access-code
 router.post('/verify-access-code', async (req, res) => {
   try {
-    const { access_code, student_id } = req.body;
+    const { access_code, student_id, client_tz_offset_minutes } = req.body;
     const code = String(access_code || '').trim().toUpperCase();
     if (!code) return res.status(400).json({ success: false, message: 'Please enter an exam access key.' });
 
@@ -41,14 +41,24 @@ router.post('/verify-access-code', async (req, res) => {
 
     // Check scheduled testing window if configured
     if (quiz.start_time && quiz.end_time) {
-      const now = new Date();
-      const examDateStr = quiz.exam_date || now.toLocaleDateString('en-CA');
+      const nowMs = Date.now();
+      const serverOffset = -new Date().getTimezoneOffset();
+      const utcOffsetMinutes = (typeof quiz.utc_offset_minutes === 'number' && !isNaN(quiz.utc_offset_minutes))
+        ? quiz.utc_offset_minutes
+        : ((typeof client_tz_offset_minutes === 'number' && !isNaN(client_tz_offset_minutes))
+          ? client_tz_offset_minutes
+          : ((process.env.VERCEL && serverOffset === 0) ? 300 : serverOffset));
+
+      const localNow = new Date(nowMs + utcOffsetMinutes * 60000);
+      const defaultDateStr = `${localNow.getUTCFullYear()}-${String(localNow.getUTCMonth() + 1).padStart(2, '0')}-${String(localNow.getUTCDate()).padStart(2, '0')}`;
+      const examDateStr = (quiz.exam_date && String(quiz.exam_date).trim()) || defaultDateStr;
+
       const [sy, sm, sd] = examDateStr.split('-').map(Number);
       const [sh, smin] = quiz.start_time.split(':').map(Number);
       const [eh, emin] = quiz.end_time.split(':').map(Number);
 
-      const startTimestamp = new Date(sy, sm - 1, sd, sh, smin, 0, 0);
-      const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
+      const startMs = Date.UTC(sy, sm - 1, sd, sh, smin, 0, 0) - (utcOffsetMinutes * 60000);
+      const endMs = Date.UTC(sy, sm - 1, sd, eh, emin, 0, 0) - (utcOffsetMinutes * 60000);
 
       const formatTime12 = (tStr) => {
         if (!tStr) return '';
@@ -61,15 +71,15 @@ router.post('/verify-access-code', async (req, res) => {
       const formatDatePretty = (dStr) => {
         if (!dStr) return '';
         const [y, m, d] = dStr.split('-').map(Number);
-        return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
       };
 
       const sFormatted = formatTime12(quiz.start_time);
       const eFormatted = formatTime12(quiz.end_time);
       const dFormatted = formatDatePretty(examDateStr);
 
-      if (now.getTime() < startTimestamp.getTime()) {
-        const diffMs = startTimestamp.getTime() - now.getTime();
+      if (nowMs < startMs) {
+        const diffMs = startMs - nowMs;
         const minsUntil = Math.ceil(diffMs / 60000);
         return res.status(403).json({
           success: false,
@@ -81,7 +91,7 @@ router.post('/verify-access-code', async (req, res) => {
         });
       }
 
-      if (now.getTime() > endTimestamp.getTime()) {
+      if (nowMs > endMs) {
         return res.status(403).json({
           success: false,
           schedule_status: 'EXPIRED',
@@ -92,7 +102,7 @@ router.post('/verify-access-code', async (req, res) => {
         });
       }
 
-      const remainingSecondsInWindow = Math.floor((endTimestamp.getTime() - now.getTime()) / 1000);
+      const remainingSecondsInWindow = Math.floor((endMs - nowMs) / 1000);
       const allocatedSeconds = (quiz.duration_minutes || 30) * 60;
       const effectiveSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
       const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
@@ -116,6 +126,9 @@ router.post('/verify-access-code', async (req, res) => {
             start_formatted: sFormatted,
             end_formatted: eFormatted,
             date_formatted: dFormatted,
+            start_timestamp_ms: startMs,
+            end_timestamp_ms: endMs,
+            utc_offset_minutes: utcOffsetMinutes,
             remaining_seconds: remainingSecondsInWindow
           },
           total_marks: totalMarks,
@@ -156,6 +169,11 @@ router.post('/save', async (req, res) => {
     }
 
     const quizId = data.id || data.quiz_id || `QUIZ-${Date.now().toString().slice(-6)}`;
+    const serverOffset = -new Date().getTimezoneOffset();
+    const utcOffsetMinutes = (typeof data.utc_offset_minutes === 'number' && !isNaN(data.utc_offset_minutes))
+      ? data.utc_offset_minutes
+      : ((process.env.VERCEL && serverOffset === 0) ? 300 : serverOffset);
+
     const quizData = {
       id: quizId,
       quiz_id: quizId,
@@ -169,6 +187,7 @@ router.post('/save', async (req, res) => {
       exam_date: examDate,
       start_time: startTime,
       end_time: endTime,
+      utc_offset_minutes: utcOffsetMinutes,
       grace_period_minutes: 0,
       instructions: data.instructions || 'Strict exam lock active.',
       questions: data.questions || [],

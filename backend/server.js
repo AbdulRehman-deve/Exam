@@ -31,7 +31,9 @@ function loadEnv() {
           if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
             val = val.slice(1, -1);
           }
-          process.env[key] = val;
+          if (process.env[key] === undefined) {
+            process.env[key] = val;
+          }
         }
       }
       console.log('📄 Environment configuration loaded from .env');
@@ -574,6 +576,64 @@ function verifySignedOtpToken(token) {
   }
 }
 
+// Timezone-safe exam schedule helpers (fixes UTC vs campus timezone e.g. PKT UTC+5 300-min offset on Vercel)
+function resolveScheduleUtcOffsetMinutes(quiz, clientOffsetMinutes) {
+  if (quiz && typeof quiz.utc_offset_minutes === 'number' && !isNaN(quiz.utc_offset_minutes)) {
+    return quiz.utc_offset_minutes;
+  }
+  if (typeof clientOffsetMinutes === 'number' && !isNaN(clientOffsetMinutes)) {
+    return clientOffsetMinutes;
+  }
+  const serverOffset = -new Date().getTimezoneOffset();
+  if (process.env.VERCEL && serverOffset === 0) {
+    return 300; // Default to Pakistan Standard Time (UTC+5) on Vercel UTC containers when offset wasn't stored
+  }
+  return serverOffset;
+}
+
+function computeScheduleTimestampMs(dateStr, timeStr, utcOffsetMinutes) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  return Date.UTC(y, m - 1, d, hh, mm, 0, 0) - (utcOffsetMinutes * 60 * 1000);
+}
+
+// Cryptographic integrity signing for quizzes synced across stateless Vercel containers
+function computeQuizSignaturePayload(quiz) {
+  return JSON.stringify({
+    id: String(quiz.id || ''),
+    access_code: String(quiz.access_code || '').trim().toUpperCase(),
+    title: String(quiz.title || ''),
+    exam_date: String(quiz.exam_date || ''),
+    start_time: String(quiz.start_time || ''),
+    end_time: String(quiz.end_time || ''),
+    duration_minutes: Number(quiz.duration_minutes || 0),
+    utc_offset_minutes: (quiz.utc_offset_minutes !== undefined && quiz.utc_offset_minutes !== null) ? Number(quiz.utc_offset_minutes) : null,
+    questions: Array.isArray(quiz.questions) ? quiz.questions : []
+  });
+}
+
+function signQuizRecord(quiz) {
+  if (!quiz || !quiz.id) return quiz;
+  quiz.integrity_sig = crypto.createHmac('sha256', OTP_SECRET)
+    .update(computeQuizSignaturePayload(quiz))
+    .digest('base64url');
+  return quiz;
+}
+
+function verifyQuizSignature(quiz) {
+  if (!quiz || !quiz.id || typeof quiz.integrity_sig !== 'string') return false;
+  const expected = crypto.createHmac('sha256', OTP_SECRET)
+    .update(computeQuizSignaturePayload(quiz))
+    .digest('base64url');
+  try {
+    const a = Buffer.from(quiz.integrity_sig);
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch (e) {
+    return false;
+  }
+}
+
 // Sanitize SMTP password by trimming surrounding whitespace while preserving internal spacing (essential for 16-character Google App Passwords like 'abcd efgh ijkl mnop')
 function sanitizeSmtpPass(pass) {
   if (typeof pass !== 'string') return '';
@@ -1015,7 +1075,9 @@ async function requestListener(req, res) {
     const accessCodeParam = parsedUrl.searchParams.get('access_code');
     if (accessCodeParam) {
       const code = accessCodeParam.trim().toUpperCase();
-      const matched = (db.quizzes || []).filter(q => q.access_code && String(q.access_code).trim().toUpperCase() === code);
+      const matched = (db.quizzes || [])
+        .filter(q => q.access_code && String(q.access_code).trim().toUpperCase() === code)
+        .map(q => signQuizRecord({ ...q }));
       return sendJSON(res, 200, { success: true, quizzes: matched });
     }
     return sendJSON(res, 200, { success: true, quizzes: db.quizzes });
@@ -1024,7 +1086,7 @@ async function requestListener(req, res) {
   // 2b. Verify Exam Access Code & Retrieve Specific Teacher's Assessment
   if (req.method === 'POST' && (pathname === '/api/quiz/verify-access-code' || pathname === '/api/quiz/unlock')) {
     try {
-      const { access_code, student_id } = await parseJSONBody(req);
+      const { access_code, student_id, client_tz_offset_minutes, fallback_quiz } = await parseJSONBody(req);
       const code = String(access_code || "").trim().toUpperCase();
       if (!code) {
         return sendJSON(res, 400, {
@@ -1035,9 +1097,31 @@ async function requestListener(req, res) {
 
       const db = readDB();
       // Find matching quiz by access_code (case-insensitive)
-      const matchedQuiz = (db.quizzes || []).find(q =>
+      let matchedQuiz = (db.quizzes || []).find(q =>
         q.access_code && String(q.access_code).trim().toUpperCase() === code
       );
+
+      // Reconcile from cryptographically signed fallback_quiz if this stateless container lacks it or has an older copy
+      if (fallback_quiz && typeof fallback_quiz === 'object') {
+        const fqCode = String(fallback_quiz.access_code || "").trim().toUpperCase();
+        const fqId = String(fallback_quiz.id || "").trim();
+        const isExcluded = Array.isArray(db.excluded_quizzes) && db.excluded_quizzes.some(x => String(x).trim() === fqId);
+        if (fqCode === code && fqId && !isExcluded && verifyQuizSignature(fallback_quiz)) {
+          const fqTs = new Date(fallback_quiz.updated_at || fallback_quiz.created_at || 0).getTime();
+          const curTs = matchedQuiz ? new Date(matchedQuiz.updated_at || matchedQuiz.created_at || 0).getTime() : -1;
+          if (!matchedQuiz || fqTs > curTs) {
+            matchedQuiz = { ...fallback_quiz };
+            if (!db.quizzes) db.quizzes = [];
+            const exIdx = db.quizzes.findIndex(q => q.id === fqId);
+            if (exIdx >= 0) {
+              db.quizzes[exIdx] = matchedQuiz;
+            } else {
+              db.quizzes.unshift(matchedQuiz);
+            }
+            writeDB(db);
+          }
+        }
+      }
 
       if (!matchedQuiz) {
         return sendJSON(res, 404, {
@@ -1051,14 +1135,14 @@ async function requestListener(req, res) {
 
       // Check scheduled testing window if configured
       if (matchedQuiz.start_time && matchedQuiz.end_time) {
-        const now = new Date();
-        const examDateStr = matchedQuiz.exam_date || now.toLocaleDateString('en-CA');
-        const [sy, sm, sd] = examDateStr.split('-').map(Number);
-        const [sh, smin] = matchedQuiz.start_time.split(':').map(Number);
-        const [eh, emin] = matchedQuiz.end_time.split(':').map(Number);
+        const nowMs = Date.now();
+        const utcOffsetMinutes = resolveScheduleUtcOffsetMinutes(matchedQuiz, client_tz_offset_minutes);
+        const localNow = new Date(nowMs + utcOffsetMinutes * 60000);
+        const defaultDateStr = `${localNow.getUTCFullYear()}-${String(localNow.getUTCMonth() + 1).padStart(2, '0')}-${String(localNow.getUTCDate()).padStart(2, '0')}`;
+        const examDateStr = (matchedQuiz.exam_date && String(matchedQuiz.exam_date).trim()) || defaultDateStr;
 
-        const startTimestamp = new Date(sy, sm - 1, sd, sh, smin, 0, 0);
-        const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
+        const startMs = computeScheduleTimestampMs(examDateStr, matchedQuiz.start_time, utcOffsetMinutes);
+        const endMs = computeScheduleTimestampMs(examDateStr, matchedQuiz.end_time, utcOffsetMinutes);
 
         const formatTime12 = (tStr) => {
           if (!tStr) return '';
@@ -1071,7 +1155,7 @@ async function requestListener(req, res) {
         const formatDatePretty = (dStr) => {
           if (!dStr) return '';
           const [y, m, d] = dStr.split('-').map(Number);
-          return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
         };
 
         const sFormatted = formatTime12(matchedQuiz.start_time);
@@ -1079,8 +1163,8 @@ async function requestListener(req, res) {
         const dFormatted = formatDatePretty(examDateStr);
 
         // Case 1: Early attempt (before start time)
-        if (now.getTime() < startTimestamp.getTime()) {
-          const diffMs = startTimestamp.getTime() - now.getTime();
+        if (nowMs < startMs) {
+          const diffMs = startMs - nowMs;
           const minsUntil = Math.ceil(diffMs / 60000);
           return sendJSON(res, 403, {
             success: false,
@@ -1088,24 +1172,26 @@ async function requestListener(req, res) {
             message: `⚠️ Examination Window Not Started: "${matchedQuiz.title}" is scheduled for ${dFormatted} from ${sFormatted} to ${eFormatted}. The exam opens in ${minsUntil} minute(s). Access is strictly locked until ${sFormatted}.`,
             scheduled_date: examDateStr,
             start_time: matchedQuiz.start_time,
-            end_time: matchedQuiz.end_time
+            end_time: matchedQuiz.end_time,
+            utc_offset_minutes: utcOffsetMinutes
           });
         }
 
         // Case 2: Expired attempt (after end time)
-        if (now.getTime() > endTimestamp.getTime()) {
+        if (nowMs > endMs) {
           return sendJSON(res, 403, {
             success: false,
             schedule_status: 'EXPIRED',
             message: `⛔ Examination Window Concluded: The testing window for "${matchedQuiz.title}" closed at ${eFormatted} on ${dFormatted}. Submissions and new attempts are strictly closed.`,
             scheduled_date: examDateStr,
             start_time: matchedQuiz.start_time,
-            end_time: matchedQuiz.end_time
+            end_time: matchedQuiz.end_time,
+            utc_offset_minutes: utcOffsetMinutes
           });
         }
 
         // Case 3: Within active window
-        const remainingSecondsInWindow = Math.floor((endTimestamp.getTime() - now.getTime()) / 1000);
+        const remainingSecondsInWindow = Math.floor((endMs - nowMs) / 1000);
         const allocatedSeconds = (matchedQuiz.duration_minutes || 30) * 60;
         const effectiveSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
         const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
@@ -1162,6 +1248,9 @@ async function requestListener(req, res) {
               start_formatted: sFormatted,
               end_formatted: eFormatted,
               date_formatted: dFormatted,
+              start_timestamp_ms: startMs,
+              end_timestamp_ms: endMs,
+              utc_offset_minutes: utcOffsetMinutes,
               remaining_seconds: remainingSecondsInWindow
             },
             total_marks: totalMarks,
@@ -1256,6 +1345,11 @@ async function requestListener(req, res) {
         }
       }
 
+      const serverOffset = -new Date().getTimezoneOffset();
+      const resolvedTzOffset = (typeof data.utc_offset_minutes === 'number' && !isNaN(data.utc_offset_minutes))
+        ? data.utc_offset_minutes
+        : ((process.env.VERCEL && serverOffset === 0) ? 300 : serverOffset);
+
       const newQuiz = {
         id: data.id || `QUIZ-${Date.now().toString().slice(-6)}`,
         title: data.title,
@@ -1270,6 +1364,7 @@ async function requestListener(req, res) {
         exam_date: examDate,
         start_time: startTime,
         end_time: endTime,
+        utc_offset_minutes: resolvedTzOffset,
         grace_period_minutes: 0, // Zero grace period (Immediate Auto-Submit on timer expiry)
         instructions: data.instructions || "Strict exam lock active. Late submissions will be flagged.",
         questions: data.questions || [],
@@ -1282,6 +1377,7 @@ async function requestListener(req, res) {
         newQuiz.created_at = db.quizzes[existingIdx].created_at;
       }
       newQuiz.updated_at = new Date().toISOString();
+      signQuizRecord(newQuiz);
 
       if (existingIdx >= 0) {
         db.quizzes[existingIdx] = newQuiz;
@@ -1819,6 +1915,7 @@ async function requestListener(req, res) {
 
       targetQuiz.questions = questions || [];
       targetQuiz.updated_at = new Date().toISOString();
+      signQuizRecord(targetQuiz);
 
       // Un-exclude quiz if previously tombstoned
       if (Array.isArray(db.excluded_quizzes)) {
@@ -3874,10 +3971,10 @@ async function requestListener(req, res) {
             const existingTs = new Date(db.quizzes[idx].updated_at || db.quizzes[idx].created_at || 0).getTime();
             const incomingTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
-              db.quizzes[idx] = { ...db.quizzes[idx], ...cq };
+              db.quizzes[idx] = signQuizRecord({ ...db.quizzes[idx], ...cq });
             }
           } else {
-            db.quizzes.unshift(cq);
+            db.quizzes.unshift(signQuizRecord({ ...cq }));
           }
         });
       }

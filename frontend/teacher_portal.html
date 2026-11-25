@@ -5498,6 +5498,7 @@ int main() {
         exam_date: examDate,
         start_time: examStartTime,
         end_time: examEndTime,
+        utc_offset_minutes: -new Date().getTimezoneOffset(),
         instructions,
         teacher_name: currentTeacher ? (currentTeacher.full_name || currentTeacher.username) : undefined,
         teacher_username: currentTeacher?.username || undefined,
@@ -5540,6 +5541,12 @@ int main() {
             renderClassExamsRoster();
           }
           renderMetrics();
+
+          // Warm-replicate saved signed quiz to sibling serverless instances quickly
+          setTimeout(() => {
+            lastReconcileAttemptTs = 0;
+            reconcileServerStateIfNeeded({ quizzes: [], labs: [], classes: [], lab_subjects: [] });
+          }, 450);
         } else {
           alert(data.message || 'Error saving exam');
         }
@@ -5698,6 +5705,10 @@ int main() {
           renderMetrics();
           renderQuestions();
           if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
+          setTimeout(() => {
+            lastReconcileAttemptTs = 0;
+            reconcileServerStateIfNeeded({ quizzes: [], labs: [], classes: [], lab_subjects: [] });
+          }, 400);
         } else {
           alert(data.message || 'Error updating questions');
         }
@@ -5725,6 +5736,9 @@ int main() {
         if (data.success) {
           currentQuiz.questions = questions;
           currentQuiz.updated_at = new Date().toISOString();
+          if (data.quiz) {
+            currentQuiz = { ...currentQuiz, ...data.quiz, questions };
+          }
           persistCustomQuiz(currentQuiz);
           showToast('Question removed.');
           renderMetrics();
@@ -6471,6 +6485,7 @@ int main() {
         exam_date: '',
         start_time: '',
         end_time: '',
+        utc_offset_minutes: -new Date().getTimezoneOffset(),
         questions: []
       };
       try {

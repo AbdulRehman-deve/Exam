@@ -6493,19 +6493,64 @@ int main() {
       }
 
       try {
-        const res = await fetch('/api/quiz/verify-access-code', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            access_code: code,
-            student_id: studentSession ? studentSession.student_id : undefined
-          })
-        });
-        let data = {};
+        const clientTzOffsetMinutes = -new Date().getTimezoneOffset();
+
+        // Check if current origin has an instructor-saved signed quiz matching this access key
+        let localSignedQuiz = null;
         try {
-          data = await res.json();
-        } catch (e) {
-          data = { success: false, message: 'Server responded with status ' + res.status };
+          const customQuizzes = JSON.parse(localStorage.getItem('nigraan_custom_quizzes') || '[]');
+          const excludedQuizzes = JSON.parse(localStorage.getItem('nigraan_excluded_quizzes') || '[]');
+          const exSet = new Set(Array.isArray(excludedQuizzes) ? excludedQuizzes.map(id => String(id).trim()) : []);
+          if (Array.isArray(customQuizzes)) {
+            localSignedQuiz = customQuizzes.find(q =>
+              q && q.access_code && String(q.access_code).trim().toUpperCase() === code &&
+              !exSet.has(String(q.id || '').trim())
+            ) || null;
+          }
+        } catch (e) {}
+
+        const callVerify = async (fallbackQuiz) => {
+          const r = await fetch(`/api/quiz/verify-access-code?t=${Date.now()}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            cache: 'no-store',
+            body: JSON.stringify({
+              access_code: code,
+              student_id: studentSession ? studentSession.student_id : undefined,
+              client_tz_offset_minutes: clientTzOffsetMinutes,
+              fallback_quiz: fallbackQuiz || undefined
+            })
+          });
+          let parsed = {};
+          try {
+            parsed = await r.json();
+          } catch (e) {
+            parsed = { success: false, message: 'Server responded with status ' + r.status };
+          }
+          return { res: r, data: parsed };
+        };
+
+        let { res, data } = await callVerify(localSignedQuiz);
+
+        // If running across multi-instance serverless lambdas and this instance returned 404,
+        // probe sibling warm container via /api/quizzes before reporting Key Not Found
+        if (res.status === 404 && !data.schedule_status) {
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+              const probeRes = await fetch(`/api/quizzes?access_code=${encodeURIComponent(code)}&retry=${attempt}&t=${Date.now()}`, { cache: 'no-store' });
+              if (probeRes.ok) {
+                const probeData = await probeRes.json();
+                const siblingQuiz = probeData && Array.isArray(probeData.quizzes) ? probeData.quizzes[0] : null;
+                if (siblingQuiz) {
+                  const retryResult = await callVerify(siblingQuiz);
+                  res = retryResult.res;
+                  data = retryResult.data;
+                  break;
+                }
+              }
+            } catch (e) {}
+            await new Promise(resolve => setTimeout(resolve, 180));
+          }
         }
 
         if (data.success && data.quiz) {
@@ -7965,18 +8010,21 @@ int main() {
 
       // Check scheduled testing window cutoff at moment of launch
       if (currentQuiz.end_time) {
-        const now = new Date();
-        const examDateStr = currentQuiz.exam_date || now.toLocaleDateString('en-CA');
-        const [sy, sm, sd] = examDateStr.split('-').map(Number);
-        const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
-        const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
+        const nowMs = Date.now();
+        let endTimestampMs = currentQuiz.scheduled_window && currentQuiz.scheduled_window.end_timestamp_ms;
+        if (!endTimestampMs) {
+          const examDateStr = currentQuiz.exam_date || new Date(nowMs).toLocaleDateString('en-CA');
+          const [sy, sm, sd] = examDateStr.split('-').map(Number);
+          const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
+          endTimestampMs = new Date(sy, sm - 1, sd, eh, emin, 0, 0).getTime();
+        }
 
-        if (now.getTime() > endTimestamp.getTime()) {
+        if (nowMs > endTimestampMs) {
           alert('⛔ The scheduled testing window for this exam has already closed. Submissions and new attempts are blocked.');
           return;
         }
 
-        const remainingSecondsInWindow = Math.floor((endTimestamp.getTime() - now.getTime()) / 1000);
+        const remainingSecondsInWindow = Math.floor((endTimestampMs - nowMs) / 1000);
         const allocatedSeconds = (currentQuiz.duration_minutes || 30) * 60;
         examDurationSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
       }
@@ -8099,12 +8147,15 @@ int main() {
 
         // Check if strict scheduled window has reached its end time cutoff
         if (currentQuiz && currentQuiz.end_time) {
-          const now = new Date();
-          const examDateStr = currentQuiz.exam_date || now.toLocaleDateString('en-CA');
-          const [sy, sm, sd] = examDateStr.split('-').map(Number);
-          const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
-          const endTimestamp = new Date(sy, sm - 1, sd, eh, emin, 0, 0);
-          if (now.getTime() >= endTimestamp.getTime()) {
+          const nowMs = Date.now();
+          let endTimestampMs = currentQuiz.scheduled_window && currentQuiz.scheduled_window.end_timestamp_ms;
+          if (!endTimestampMs) {
+            const examDateStr = currentQuiz.exam_date || new Date(nowMs).toLocaleDateString('en-CA');
+            const [sy, sm, sd] = examDateStr.split('-').map(Number);
+            const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
+            endTimestampMs = new Date(sy, sm - 1, sd, eh, emin, 0, 0).getTime();
+          }
+          if (nowMs >= endTimestampMs) {
             clearInterval(countdownInterval);
             autoSubmitOnTimerExpiry();
             return;
