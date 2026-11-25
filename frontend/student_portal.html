@@ -646,12 +646,17 @@
                 📚 Course Subjects Assessment Records
               </h4>
               <p style="font-size: 0.82rem; color: var(--text-muted); margin: 2px 0 0 0;">
-                Click any subject card to filter and inspect its quizzes and lab evaluations.
+                Select <strong>All Subjects</strong> to view separate subject-wise dossiers, or click any subject folder to see its completed quizzes and labs.
               </p>
             </div>
-            <span id="studentHistorySubjectCountBadge" class="brand-badge" style="font-size: 0.72rem; padding: 4px 10px; border-radius: 9999px;">
-              3 Enrolled Subjects
-            </span>
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <button type="button" id="btnHistAllSubjectsTop" class="history-all-btn active" onclick="setHistorySubjectFilter('all', true)">
+                🌐 All Subjects (Subject-Wise)
+              </button>
+              <span id="studentHistorySubjectCountBadge" class="brand-badge" style="font-size: 0.72rem; padding: 4px 10px; border-radius: 9999px;">
+                0 Course Subjects
+              </span>
+            </div>
           </div>
 
           <div class="history-subjects-grid" id="historySubjectsGrid">
@@ -660,7 +665,7 @@
         </div>
 
         <!-- Filter & Search Controls Bar -->
-        <div class="history-filter-bar">
+        <div id="historyRecordsAnchor" class="history-filter-bar">
           <div class="history-subject-chips" id="historySubjectChips">
             <!-- Populated dynamically via renderHistorySubjectFilterChips() -->
           </div>
@@ -688,7 +693,13 @@
           </div>
         </div>
 
-        <!-- History Records Table Container -->
+        <!-- Active Subject Dossier Banner -->
+        <div id="historyActiveSubjectBanner" class="history-active-banner" style="display: none;"></div>
+
+        <!-- Subject-Wise Grouped Assessment Records Container (Shown when All Subjects is active) -->
+        <div id="studentHistoryGroupedContainer" class="history-grouped-container" style="display: none;"></div>
+
+        <!-- Single-Subject Filtered History Records Table Container -->
         <div id="studentHistoryContainer" class="history-table-container" style="display: none;">
           <table class="history-table">
             <thead>
@@ -6704,6 +6715,19 @@ int main() {
     let activeHistoryTypeFilter = 'all';
     let historySearchQuery = '';
 
+    function normalizeCourseCodeClient(rawCode, classSection) {
+      let code = String(rawCode || '').trim();
+      if (!code) return '';
+      const parenMatch = code.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (parenMatch) {
+        const inner = parenMatch[2].trim();
+        if (!classSection || inner.toUpperCase() === String(classSection).trim().toUpperCase() || /^[A-Z]{2,}[-\s]*\d+/i.test(inner)) {
+          code = parenMatch[1].trim();
+        }
+      }
+      return code.toUpperCase();
+    }
+
     // Fetch and display Student Past Quiz / Assessment History & Subject Breakdowns
     async function loadStudentExamHistory() {
       if (!studentSession) return;
@@ -6713,7 +6737,9 @@ int main() {
       const badgeCount = document.getElementById('historyBadgeCount');
 
       try {
-        const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}`);
+        const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}&t=${Date.now()}`, {
+          cache: 'no-store'
+        });
         let data = {};
         try {
           data = await res.json();
@@ -6723,9 +6749,16 @@ int main() {
 
         if (data.success && Array.isArray(data.history)) {
           studentHistoryRecords = data.history;
-          studentSubjectSummaries = data.subject_summaries || [];
+          studentSubjectSummaries = Array.isArray(data.subject_summaries) ? data.subject_summaries : [];
 
           if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+
+          // Ensure active filter remains valid if subjects list changed
+          if (activeHistorySubjectFilter !== 'all') {
+            const normTarget = normalizeCourseCodeClient(activeHistorySubjectFilter);
+            const stillExists = studentSubjectSummaries.some(s => normalizeCourseCodeClient(s.code) === normTarget);
+            if (!stillExists) activeHistorySubjectFilter = 'all';
+          }
 
           // Render Statistics
           renderHistoryStats(data.stats, studentHistoryRecords);
@@ -6739,7 +6772,7 @@ int main() {
           // Render Subject Filter Chips
           renderHistorySubjectFilterChips(studentSubjectSummaries);
 
-          // Render Filtered Table
+          // Render Filtered / Grouped Assessment Records
           filterAndRenderHistoryRecords();
 
           // If an active quiz was already rendered, re-sync button with submission status
@@ -6782,13 +6815,21 @@ int main() {
       }
     }
 
-    // Render Subject-Wise Course Dossiers Grid
+    // Render Subject-Wise Course Dossiers Grid (Top All Subjects Card + Individual Subject Folders)
     function renderHistorySubjectCards(summaries) {
       const grid = document.getElementById('historySubjectsGrid');
       const countBadge = document.getElementById('studentHistorySubjectCountBadge');
+      const topAllBtn = document.getElementById('btnHistAllSubjectsTop');
       if (!grid) return;
 
       const subjects = summaries || [];
+      const normActive = normalizeCourseCodeClient(activeHistorySubjectFilter);
+      const isAllActive = activeHistorySubjectFilter === 'all';
+
+      if (topAllBtn) {
+        topAllBtn.classList.toggle('active', isAllActive);
+      }
+
       if (countBadge) {
         countBadge.innerText = `${subjects.length} ${subjects.length === 1 ? 'Course Subject' : 'Course Subjects'}`;
       }
@@ -6796,17 +6837,59 @@ int main() {
       if (subjects.length === 0) {
         grid.innerHTML = `
           <div style="grid-column: 1 / -1; text-align: center; padding: 2rem 1rem; background: var(--bg-surface); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md); color: var(--text-muted);">
-            No course subjects found for your profile.
+            No course subjects found for your profile yet.
           </div>
         `;
         return;
       }
 
-      grid.innerHTML = subjects.map(subj => {
-        const sCode = (subj.code || '').toUpperCase();
-        const isActive = activeHistorySubjectFilter.toUpperCase() === sCode;
+      const totalQuizzesAll = subjects.reduce((sum, s) => sum + (Number(s.student_quizzes_completed) || 0), 0);
+      const totalLabsAll = subjects.reduce((sum, s) => sum + (Number(s.student_labs_completed) || 0), 0);
+      const totalRecordsAll = totalQuizzesAll + totalLabsAll;
 
-        // Marks display
+      const allSubjectsOverviewCard = `
+        <div class="history-subject-card history-subject-card-all ${isAllActive ? 'active' : ''}" onclick="setHistorySubjectFilter('all', true)">
+          <div>
+            <div class="history-subject-top">
+              <div class="history-subject-icon">🌐</div>
+              <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+                <span class="subject-code-badge" style="font-size: 0.72rem;">ALL SUBJECTS</span>
+                <span class="score-pill ${totalRecordsAll > 0 ? 'score-grade-a' : 'score-pending'}" style="font-weight: 700;">
+                  ${subjects.length} ${subjects.length === 1 ? 'Subject' : 'Subjects'}
+                </span>
+              </div>
+            </div>
+
+            <div class="history-subject-title">All Subjects (Subject-Wise View)</div>
+            <div class="history-subject-dept">📂 Organized separately by each subject</div>
+
+            <div class="history-metrics-row">
+              <div class="history-metric-box">
+                <span class="history-metric-lbl">📝 Quizzes Completed</span>
+                <span class="history-metric-val">${totalQuizzesAll}</span>
+              </div>
+              <div class="history-metric-box">
+                <span class="history-metric-lbl">💻 Lab Evaluations</span>
+                <span class="history-metric-val">${totalLabsAll}</span>
+              </div>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; padding: 4px 2px; color: var(--text-secondary); margin-bottom: 0.85rem;">
+              <span>📊 Grouped by Subject</span>
+              <span style="color: var(--primary-light); font-weight: 600;">${totalRecordsAll} Total Records</span>
+            </div>
+          </div>
+
+          <button type="button" class="btn ${isAllActive ? 'btn-primary' : 'btn-outline'} btn-sm" style="width: 100%; justify-content: center; font-size: 0.78rem;" onclick="event.stopPropagation(); setHistorySubjectFilter('all', true)">
+            ${isAllActive ? '✓ Showing All Subjects Subject-Wise' : '🌐 View All Subject-Wise Dossiers →'}
+          </button>
+        </div>
+      `;
+
+      const subjectCardsHtml = subjects.map(subj => {
+        const sCode = normalizeCourseCodeClient(subj.code);
+        const isActive = !isAllActive && normActive === sCode;
+
         let gradeClass = 'score-grade-c';
         if (subj.grade === 'A') gradeClass = 'score-grade-a';
         else if (subj.grade === 'B') gradeClass = 'score-grade-b';
@@ -6820,8 +6903,15 @@ int main() {
           ? `${subj.marks_obtained} / ${subj.total_marks} Marks`
           : '0 Assessed Marks';
 
+        const recentItems = [...(subj.quizzes || []), ...(subj.labs || [])].slice(0, 2);
+        const previewHtml = recentItems.length > 0
+          ? `<div class="history-subject-preview-list">${recentItems.map(item =>
+              `<span class="history-subject-preview-tag" title="${escapeHtml(item.quiz_title || 'Assessment')}">${item.assessment_type === 'lab' ? '💻' : '📝'} ${escapeHtml(item.quiz_title || 'Assessment')}</span>`
+            ).join('')}</div>`
+          : '';
+
         return `
-          <div class="history-subject-card ${isActive ? 'active' : ''}" onclick="setHistorySubjectFilter('${escapeHtml(subj.code)}')">
+          <div class="history-subject-card ${isActive ? 'active' : ''}" onclick="setHistorySubjectFilter('${escapeHtml(subj.code)}', true)">
             <div>
               <div class="history-subject-top">
                 <div class="history-subject-icon">${escapeHtml(subj.icon || '📚')}</div>
@@ -6836,18 +6926,20 @@ int main() {
 
               <div class="history-metrics-row">
                 <div class="history-metric-box">
-                  <span class="history-metric-lbl">📝 Quizzes</span>
+                  <span class="history-metric-lbl">📝 Quizzes Given</span>
                   <span class="history-metric-val">
-                    ${subj.student_quizzes_completed} <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/ ${subj.total_quizzes_conducted} Done</span>
+                    ${subj.student_quizzes_completed} <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/ ${subj.total_quizzes_conducted} Conducted</span>
                   </span>
                 </div>
                 <div class="history-metric-box">
                   <span class="history-metric-lbl">💻 Lab Evaluations</span>
                   <span class="history-metric-val">
-                    ${subj.student_labs_completed} <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/ ${subj.total_labs_conducted} Done</span>
+                    ${subj.student_labs_completed} <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/ ${subj.total_labs_conducted} Conducted</span>
                   </span>
                 </div>
               </div>
+
+              ${previewHtml}
 
               <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; padding: 4px 2px; color: var(--text-secondary); margin-bottom: 0.85rem;">
                 <span>🎯 <strong>${marksSummary}</strong></span>
@@ -6855,12 +6947,14 @@ int main() {
               </div>
             </div>
 
-            <button type="button" class="btn ${isActive ? 'btn-primary' : 'btn-outline'} btn-sm" style="width: 100%; justify-content: center; font-size: 0.78rem;" onclick="event.stopPropagation(); setHistorySubjectFilter('${escapeHtml(subj.code)}')">
-              ${isActive ? '✓ Showing This Subject' : '🔍 Filter Subject Records →'}
+            <button type="button" class="btn ${isActive ? 'btn-primary' : 'btn-outline'} btn-sm" style="width: 100%; justify-content: center; font-size: 0.78rem;" onclick="event.stopPropagation(); setHistorySubjectFilter('${escapeHtml(subj.code)}', true)">
+              ${isActive ? '✓ Showing This Subject' : '🔍 View Subject Quizzes & Labs →'}
             </button>
           </div>
         `;
       }).join('');
+
+      grid.innerHTML = allSubjectsOverviewCard + subjectCardsHtml;
     }
 
     // Render Enrolled Subjects in Tab 1 (Take Exam Gate)
@@ -6879,7 +6973,7 @@ int main() {
         const hasCompleted = completedCount > 0;
         const subjectIcon = (subj.icon === '🗄️' || (!subj.icon && subj.code === 'CS-401')) ? '🤖' : (subj.icon || '📚');
         return `
-          <div class="gate-course-card" onclick="switchBriefingTab('history'); setHistorySubjectFilter('${escapeHtml(subj.code)}');" title="Click to view academic dossier for ${escapeHtml(subj.code)}">
+          <div class="gate-course-card" onclick="switchBriefingTab('history'); setHistorySubjectFilter('${escapeHtml(subj.code)}', true);" title="Click to view academic dossier for ${escapeHtml(subj.code)}">
             <div>
               <div class="gate-course-card-top">
                 <div class="gate-course-icon-badge">
@@ -6922,6 +7016,7 @@ int main() {
       if (!container) return;
 
       const totalAll = studentHistoryRecords.length;
+      const normActive = normalizeCourseCodeClient(activeHistorySubjectFilter);
       let html = `
         <button type="button" class="history-subject-chip ${activeHistorySubjectFilter === 'all' ? 'active' : ''}" onclick="setHistorySubjectFilter('all')">
           🌐 All Subjects (${totalAll})
@@ -6929,12 +7024,13 @@ int main() {
       `;
 
       (summaries || []).forEach(subj => {
-        const sCode = (subj.code || '').toUpperCase();
-        const isActive = activeHistorySubjectFilter.toUpperCase() === sCode;
+        const sCode = normalizeCourseCodeClient(subj.code);
+        const isActive = activeHistorySubjectFilter !== 'all' && normActive === sCode;
         const count = subj.student_assessments_completed || 0;
+        const label = (subj.name && subj.name.toUpperCase() !== sCode) ? `${subj.name} (${subj.code})` : subj.code;
         html += `
           <button type="button" class="history-subject-chip ${isActive ? 'active' : ''}" onclick="setHistorySubjectFilter('${escapeHtml(subj.code)}')">
-            ${escapeHtml(subj.icon || '📚')} ${escapeHtml(subj.code)} (${count})
+            ${escapeHtml(subj.icon || '📚')} ${escapeHtml(label)} (${count})
           </button>
         `;
       });
@@ -6943,11 +7039,18 @@ int main() {
     }
 
     // Set Subject Filter
-    function setHistorySubjectFilter(code) {
+    function setHistorySubjectFilter(code, scrollIntoView = false) {
       activeHistorySubjectFilter = (code || 'all').trim();
       renderHistorySubjectCards(studentSubjectSummaries);
       renderHistorySubjectFilterChips(studentSubjectSummaries);
       filterAndRenderHistoryRecords();
+
+      if (scrollIntoView) {
+        const anchor = document.getElementById('historyRecordsAnchor');
+        if (anchor && typeof anchor.scrollIntoView === 'function') {
+          anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
     }
 
     // Set Assessment Type Filter
@@ -6966,19 +7069,123 @@ int main() {
       filterAndRenderHistoryRecords();
     }
 
-    // Filter Records and Render Table
+    // Build shared table header markup
+    const HISTORY_TABLE_HEAD_HTML = `
+      <thead>
+        <tr>
+          <th>Assessment & Course</th>
+          <th>Type & Instructor</th>
+          <th>Date Taken</th>
+          <th>Score & Marks</th>
+          <th>Submission Status</th>
+          <th>Proctoring Audit</th>
+          <th>Instructor Remarks</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+    `;
+
+    // Build shared table row HTML for both single-subject and subject-wise grouped views
+    function buildHistoryTableRowHtml(rec) {
+      let scoreDisplay = `<span class="score-pill score-pending">Pending</span>`;
+      if (rec.score !== null && rec.score !== undefined && !isNaN(rec.score)) {
+        const marks = Number(rec.score);
+        const total = Number(rec.total_exam_marks) || 0;
+        const pct = total > 0 ? Math.round((marks / total) * 100) : 0;
+        let gradeClass = 'score-grade-c';
+        if (pct >= 85) gradeClass = 'score-grade-a';
+        else if (pct >= 70) gradeClass = 'score-grade-b';
+        else if (pct < 50) gradeClass = 'score-grade-f';
+
+        scoreDisplay = `
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span style="font-weight: 700; color: var(--text-main); font-family: var(--font-code); font-size: 0.95rem;">${marks}/${total}</span>
+            <span class="score-pill ${gradeClass}">${pct}%</span>
+          </div>
+        `;
+      }
+
+      const isLab = rec.assessment_type === 'lab';
+      const typeBadge = isLab
+        ? `<span class="status-badge badge-lab">💻 Lab Evaluation</span>`
+        : `<span class="status-badge badge-quiz">📝 Quiz / Exam</span>`;
+
+      let statusBadge = '';
+      if (rec.submission_status === 'ON_TIME' || rec.status === 'SUBMITTED') {
+        statusBadge = `<span class="status-badge badge-ontime">🟢 Submitted On-Time</span>`;
+      } else if (rec.submission_status === 'AUTO_SUBMITTED') {
+        statusBadge = `<span class="status-badge badge-auto">⏱️ Auto-Submitted (00:00)</span>`;
+      } else {
+        statusBadge = `<span class="status-badge badge-late">⚠️ ${escapeHtml(rec.submission_status || 'Late Submission')}</span>`;
+      }
+
+      const vCount = Number(rec.violations_count) || 0;
+      const violationBadge = vCount === 0
+        ? `<span class="status-badge badge-clean">🛡️ Clean (0)</span>`
+        : `<span class="status-badge badge-flag">⚠️ ${vCount} Incident(s)</span>`;
+
+      const dateStr = rec.submitted_at
+        ? new Date(rec.submitted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : 'N/A';
+
+      const feedbackStr = rec.teacher_feedback
+        ? `<div style="font-size: 0.8rem; color: var(--text-secondary); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(rec.teacher_feedback)}">💬 "${escapeHtml(rec.teacher_feedback)}"</div>`
+        : `<span style="font-size: 0.78rem; color: var(--text-muted); font-style: italic;">No instructor remarks yet</span>`;
+
+      return `
+        <tr>
+          <td>
+            <div style="font-weight: 700; color: var(--text-main); font-size: 0.9rem;">${escapeHtml(rec.quiz_title || 'Assessment')}</div>
+            <div style="font-size: 0.75rem; color: var(--primary-light); font-family: var(--font-code); margin-top: 2px;">
+              ${escapeHtml(rec.course_code || 'CS-201')} • ${escapeHtml(rec.subject_name || '')}
+            </div>
+          </td>
+          <td>
+            <div style="margin-bottom: 3px;">${typeBadge}</div>
+            <div style="font-weight: 600; color: var(--text-secondary); font-size: 0.82rem;">${escapeHtml(rec.teacher_name || 'Course Faculty')}</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(rec.class_section || 'BSCS-4A')}</div>
+          </td>
+          <td style="font-size: 0.82rem; color: var(--text-muted); white-space: nowrap;">
+            📅 ${dateStr}
+          </td>
+          <td>
+            ${scoreDisplay}
+          </td>
+          <td>
+            ${statusBadge}
+          </td>
+          <td>
+            ${violationBadge}
+          </td>
+          <td>
+            ${feedbackStr}
+          </td>
+          <td>
+            <button type="button" class="btn btn-outline btn-sm" onclick="openSubmissionModal('${escapeHtml(rec.id)}')" title="View Full Submission Dossier">
+              🔍 Details
+            </button>
+          </td>
+        </tr>
+      `;
+    }
+
+    // Filter Records and Render Either Subject-Wise Grouped Dossiers ("All") or Specific Subject Table
     function filterAndRenderHistoryRecords() {
       const container = document.getElementById('studentHistoryContainer');
+      const groupedContainer = document.getElementById('studentHistoryGroupedContainer');
+      const activeBanner = document.getElementById('historyActiveSubjectBanner');
       const emptyState = document.getElementById('studentHistoryEmptyState');
       const emptyTitle = document.getElementById('historyEmptyTitle');
       const emptyDesc = document.getElementById('historyEmptyDesc');
 
       let filtered = [...studentHistoryRecords];
+      const normTarget = activeHistorySubjectFilter !== 'all'
+        ? normalizeCourseCodeClient(activeHistorySubjectFilter)
+        : '';
 
-      // 1. Subject filter
-      if (activeHistorySubjectFilter !== 'all') {
-        const target = activeHistorySubjectFilter.toUpperCase();
-        filtered = filtered.filter(r => (r.course_code || '').toUpperCase().includes(target));
+      // 1. Subject filter (exact normalized course code match)
+      if (normTarget) {
+        filtered = filtered.filter(r => normalizeCourseCodeClient(r.course_code, r.class_section) === normTarget);
       }
 
       // 2. Type filter
@@ -6993,30 +7200,121 @@ int main() {
         filtered = filtered.filter(r => {
           const title = (r.quiz_title || '').toLowerCase();
           const code = (r.course_code || '').toLowerCase();
+          const subjName = (r.subject_name || '').toLowerCase();
           const teacher = (r.teacher_name || '').toLowerCase();
           const status = (r.submission_status || '').toLowerCase();
           const remarks = (r.teacher_feedback || '').toLowerCase();
           return title.includes(historySearchQuery) ||
                  code.includes(historySearchQuery) ||
+                 subjName.includes(historySearchQuery) ||
                  teacher.includes(historySearchQuery) ||
                  status.includes(historySearchQuery) ||
                  remarks.includes(historySearchQuery);
         });
       }
 
+      // Render Active Subject / Mode Banner
+      if (activeBanner) {
+        if (!normTarget) {
+          const quizzesInFilter = filtered.filter(r => r.assessment_type === 'quiz').length;
+          const labsInFilter = filtered.filter(r => r.assessment_type === 'lab').length;
+          activeBanner.style.display = studentSubjectSummaries.length > 0 || filtered.length > 0 ? 'flex' : 'none';
+          activeBanner.innerHTML = `
+            <div>
+              <div style="font-family: var(--font-heading); font-size: 1.05rem; font-weight: 700; color: var(--text-main);">
+                🌐 All Subjects — Subject-Wise Assessment Breakdown
+              </div>
+              <div class="history-active-banner-meta">
+                <span class="history-subj-kpi-pill">📚 ${studentSubjectSummaries.length} Course Subjects</span>
+                <span class="history-subj-kpi-pill">📝 ${quizzesInFilter} Quizzes</span>
+                <span class="history-subj-kpi-pill">💻 ${labsInFilter} Lab Evaluations</span>
+              </div>
+            </div>
+            <div style="font-size: 0.78rem; color: var(--text-muted);">
+              Each subject below shows its own quizzes and lab records separately.
+            </div>
+          `;
+        } else {
+          const activeSubj = studentSubjectSummaries.find(s => normalizeCourseCodeClient(s.code) === normTarget) || {
+            code: activeHistorySubjectFilter,
+            name: activeHistorySubjectFilter,
+            icon: '📚',
+            total_quizzes_conducted: 0,
+            total_labs_conducted: 0,
+            marks_obtained: 0,
+            total_marks: 0,
+            percentage: null,
+            grade: 'Pending'
+          };
+          const subjQuizzesDone = filtered.filter(r => r.assessment_type === 'quiz').length;
+          const subjLabsDone = filtered.filter(r => r.assessment_type === 'lab').length;
+          const scoreLabel = activeSubj.total_marks > 0
+            ? `${activeSubj.marks_obtained}/${activeSubj.total_marks} Marks (${activeSubj.percentage ?? 0}%)`
+            : 'Pending Grading';
+          activeBanner.style.display = 'flex';
+          activeBanner.innerHTML = `
+            <div>
+              <div style="font-family: var(--font-heading); font-size: 1.08rem; font-weight: 700; color: var(--text-main);">
+                ${escapeHtml(activeSubj.icon || '📚')} ${escapeHtml(activeSubj.code)} — ${escapeHtml(activeSubj.name)}
+              </div>
+              <div class="history-active-banner-meta">
+                <span class="history-subj-kpi-pill">📝 ${subjQuizzesDone} ${subjQuizzesDone === 1 ? 'Quiz Given' : 'Quizzes Given'}</span>
+                <span class="history-subj-kpi-pill">💻 ${subjLabsDone} ${subjLabsDone === 1 ? 'Lab Evaluation' : 'Lab Evaluations'}</span>
+                <span class="history-subj-kpi-pill">🎯 ${scoreLabel}</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="setHistorySubjectFilter('all')">
+              🌐 Show All Subjects
+            </button>
+          `;
+        }
+      }
+
+      // Branch 1: All Subjects -> Subject-Wise Grouped Dossier Cards
+      if (!normTarget) {
+        if (container) container.style.display = 'none';
+
+        const isFilteringRecords = Boolean(historySearchQuery) || activeHistoryTypeFilter !== 'all';
+        const groups = buildSubjectGroupedRecords(filtered, !isFilteringRecords);
+
+        if (groups.length === 0) {
+          if (groupedContainer) groupedContainer.style.display = 'none';
+          if (emptyState) {
+            emptyState.style.display = 'block';
+            if (emptyTitle) emptyTitle.innerText = 'No Matching Assessment Records Found';
+            if (emptyDesc) {
+              emptyDesc.innerHTML = isFilteringRecords
+                ? `No quizzes or lab evaluations matched your current search or type filter.<br><button type="button" class="btn btn-outline btn-sm" onclick="setHistorySubjectFilter('all'); setHistoryTypeFilter('all'); document.getElementById('historySearchInput').value=''; onHistorySearchInput('');" style="margin-top: 0.5rem;">Reset All Filters</button>`
+                : `You have not submitted any examinations or lab evaluations on this portal yet. Switch to the <strong>Take Exam</strong> tab to enter your teacher's access key and begin your test.`;
+            }
+          }
+          return;
+        }
+
+        if (emptyState) emptyState.style.display = 'none';
+        if (groupedContainer) {
+          groupedContainer.style.display = 'flex';
+          renderGroupedSubjectHistory(groupedContainer, groups);
+        }
+        return;
+      }
+
+      // Branch 2: Single Subject -> Dedicated Subject Records Table
+      if (groupedContainer) groupedContainer.style.display = 'none';
+
       if (filtered.length === 0) {
         if (container) container.style.display = 'none';
         if (emptyState) {
+          const activeSubj = studentSubjectSummaries.find(s => normalizeCourseCodeClient(s.code) === normTarget);
+          const subjLabel = activeSubj && activeSubj.name && activeSubj.name.toUpperCase() !== normTarget
+            ? `${activeSubj.name} (${activeSubj.code})`
+            : activeHistorySubjectFilter;
           emptyState.style.display = 'block';
           if (emptyTitle) {
-            emptyTitle.innerText = activeHistorySubjectFilter !== 'all'
-              ? `No Records Found for ${activeHistorySubjectFilter}`
-              : `No Past Assessment Records Found`;
+            emptyTitle.innerText = `No Completed Records Found for ${subjLabel}`;
           }
           if (emptyDesc) {
-            emptyDesc.innerHTML = activeHistorySubjectFilter !== 'all'
-              ? `You have not completed any quizzes or lab evaluations for <strong>${escapeHtml(activeHistorySubjectFilter)}</strong> under current filters.<br><button type="button" class="btn btn-outline btn-sm" onclick="setHistorySubjectFilter('all'); setHistoryTypeFilter('all');" style="margin-top: 0.5rem;">Reset All Filters</button>`
-              : `You have not submitted any examinations or lab evaluations on this portal yet. Switch to the <strong>Take Exam</strong> tab to enter your teacher's access key and begin your test.`;
+            emptyDesc.innerHTML = `You have not completed any quizzes or lab evaluations in <strong>${escapeHtml(subjLabel)}</strong> under current filters.<br><button type="button" class="btn btn-outline btn-sm" onclick="setHistorySubjectFilter('all'); setHistoryTypeFilter('all');" style="margin-top: 0.5rem;">🌐 View All Subjects</button>`;
           }
         }
       } else {
@@ -7028,98 +7326,128 @@ int main() {
       }
     }
 
+    // Group filtered assessment records subject-by-subject preserving subject summary order
+    function buildSubjectGroupedRecords(records, includeEmptySubjects) {
+      const groupedMap = new Map();
+
+      (studentSubjectSummaries || []).forEach(subj => {
+        const sCode = normalizeCourseCodeClient(subj.code);
+        if (!sCode) return;
+        groupedMap.set(sCode, {
+          subject: subj,
+          records: []
+        });
+      });
+
+      (records || []).forEach(rec => {
+        const rCode = normalizeCourseCodeClient(rec.course_code, rec.class_section) || 'OTHER';
+        if (!groupedMap.has(rCode)) {
+          groupedMap.set(rCode, {
+            subject: {
+              code: rec.course_code || rCode,
+              name: rec.subject_name || rec.course_code || rCode,
+              department: rec.department || 'Computer Science',
+              icon: rec.subject_icon || '📚',
+              total_quizzes_conducted: 0,
+              total_labs_conducted: 0,
+              marks_obtained: 0,
+              total_marks: 0,
+              percentage: null,
+              grade: 'Pending'
+            },
+            records: []
+          });
+        }
+        groupedMap.get(rCode).records.push(rec);
+      });
+
+      const list = Array.from(groupedMap.values());
+      return includeEmptySubjects ? list : list.filter(g => g.records.length > 0);
+    }
+
+    // Render Separate Subject-Wise Containers inside #studentHistoryGroupedContainer
+    function renderGroupedSubjectHistory(groupedContainer, groups) {
+      groupedContainer.innerHTML = groups.map(group => {
+        const subj = group.subject;
+        const recs = group.records;
+        const quizCount = recs.filter(r => r.assessment_type === 'quiz').length;
+        const labCount = recs.filter(r => r.assessment_type === 'lab').length;
+
+        let obtained = 0;
+        let possible = 0;
+        recs.forEach(r => {
+          if (r.score !== null && r.score !== undefined && !isNaN(r.score)) {
+            obtained += Number(r.score);
+            possible += Number(r.total_exam_marks) || 0;
+          }
+        });
+        const pct = possible > 0 ? Math.round((obtained / possible) * 100) : null;
+        let gradeClass = 'score-pending';
+        if (pct !== null) {
+          if (pct >= 85) gradeClass = 'score-grade-a';
+          else if (pct >= 70) gradeClass = 'score-grade-b';
+          else if (pct >= 50) gradeClass = 'score-grade-c';
+          else gradeClass = 'score-grade-f';
+        }
+        const marksBadge = pct !== null
+          ? `<span class="score-pill ${gradeClass}">${obtained}/${possible} Marks (${pct}%)</span>`
+          : `<span class="score-pill score-pending">${recs.length > 0 ? 'Pending Grading' : 'No Submissions Yet'}</span>`;
+
+        const bodyHtml = recs.length > 0
+          ? `
+            <div class="history-table-container">
+              <table class="history-table">
+                ${HISTORY_TABLE_HEAD_HTML}
+                <tbody>
+                  ${recs.map(buildHistoryTableRowHtml).join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+          : `
+            <div class="history-subject-group-empty">
+              <span>No quizzes or lab evaluations submitted in <strong>${escapeHtml(subj.name || subj.code)}</strong> yet.</span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="switchBriefingTab('gate')">🎯 Take Exam</button>
+            </div>
+          `;
+
+        return `
+          <div class="history-subject-group-card" data-subject-code="${escapeHtml(subj.code)}">
+            <div class="history-subject-group-header">
+              <div class="history-subject-group-title-wrap">
+                <div class="history-subject-icon">${escapeHtml(subj.icon || '📚')}</div>
+                <div>
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span class="subject-code-badge" style="font-size: 0.72rem;">${escapeHtml(subj.code)}</span>
+                    <strong style="font-family: var(--font-heading); font-size: 1.02rem; color: var(--text-main);">${escapeHtml(subj.name || subj.code)}</strong>
+                  </div>
+                  <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 2px;">
+                    🏛️ ${escapeHtml(subj.department || 'Computer Science')} • ${subj.total_quizzes_conducted || 0} Conducted Quizzes • ${subj.total_labs_conducted || 0} Conducted Labs
+                  </div>
+                </div>
+              </div>
+
+              <div class="history-subject-group-stats">
+                <span class="history-subj-kpi-pill">📝 ${quizCount} ${quizCount === 1 ? 'Quiz' : 'Quizzes'}</span>
+                <span class="history-subj-kpi-pill">💻 ${labCount} ${labCount === 1 ? 'Lab' : 'Labs'}</span>
+                ${marksBadge}
+                <button type="button" class="btn btn-outline btn-sm" style="font-size: 0.76rem;" onclick="setHistorySubjectFilter('${escapeHtml(subj.code)}', true)">
+                  Focus Subject →
+                </button>
+              </div>
+            </div>
+            ${bodyHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
     // Render Student Past Records Table
     function renderHistoryTable(records) {
       const tbody = document.getElementById('studentHistoryTableBody');
       if (!tbody) return;
 
-      tbody.innerHTML = records.map(rec => {
-        // Score Badge
-        let scoreDisplay = `<span class="score-pill score-pending">Pending</span>`;
-        if (rec.score !== null && rec.score !== undefined && !isNaN(rec.score)) {
-          const marks = Number(rec.score);
-          const total = Number(rec.total_exam_marks) || 0;
-          const pct = total > 0 ? Math.round((marks / total) * 100) : 0;
-          let gradeClass = 'score-grade-c';
-          if (pct >= 85) gradeClass = 'score-grade-a';
-          else if (pct >= 70) gradeClass = 'score-grade-b';
-          else if (pct < 50) gradeClass = 'score-grade-f';
-
-          scoreDisplay = `
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <span style="font-weight: 700; color: var(--text-main); font-family: var(--font-code); font-size: 0.95rem;">${marks}/${total}</span>
-              <span class="score-pill ${gradeClass}">${pct}%</span>
-            </div>
-          `;
-        }
-
-        // Type Badge
-        const isLab = rec.assessment_type === 'lab';
-        const typeBadge = isLab
-          ? `<span class="status-badge badge-lab">💻 Lab Evaluation</span>`
-          : `<span class="status-badge badge-quiz">📝 Quiz / Exam</span>`;
-
-        // Status Badge
-        let statusBadge = '';
-        if (rec.submission_status === 'ON_TIME' || rec.status === 'SUBMITTED') {
-          statusBadge = `<span class="status-badge badge-ontime">🟢 Submitted On-Time</span>`;
-        } else if (rec.submission_status === 'AUTO_SUBMITTED') {
-          statusBadge = `<span class="status-badge badge-auto">⏱️ Auto-Submitted (00:00)</span>`;
-        } else {
-          statusBadge = `<span class="status-badge badge-late">⚠️ ${escapeHtml(rec.submission_status || 'Late Submission')}</span>`;
-        }
-
-        // Violations Badge
-        const vCount = Number(rec.violations_count) || 0;
-        const violationBadge = vCount === 0
-          ? `<span class="status-badge badge-clean">🛡️ Clean (0)</span>`
-          : `<span class="status-badge badge-flag">⚠️ ${vCount} Incident(s)</span>`;
-
-        // Date Format
-        const dateStr = rec.submitted_at
-          ? new Date(rec.submitted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-          : 'N/A';
-
-        const feedbackStr = rec.teacher_feedback
-          ? `<div style="font-size: 0.8rem; color: var(--text-secondary); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(rec.teacher_feedback)}">💬 "${escapeHtml(rec.teacher_feedback)}"</div>`
-          : `<span style="font-size: 0.78rem; color: var(--text-muted); font-style: italic;">No instructor remarks yet</span>`;
-
-        return `
-          <tr>
-            <td>
-              <div style="font-weight: 700; color: var(--text-main); font-size: 0.9rem;">${escapeHtml(rec.quiz_title || 'Assessment')}</div>
-              <div style="font-size: 0.75rem; color: var(--primary-light); font-family: var(--font-code); margin-top: 2px;">
-                ${escapeHtml(rec.course_code || 'CS-201')} • ${escapeHtml(rec.subject_name || '')}
-              </div>
-            </td>
-            <td>
-              <div style="margin-bottom: 3px;">${typeBadge}</div>
-              <div style="font-weight: 600; color: var(--text-secondary); font-size: 0.82rem;">${escapeHtml(rec.teacher_name || 'Course Faculty')}</div>
-              <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(rec.class_section || 'BSCS-4A')}</div>
-            </td>
-            <td style="font-size: 0.82rem; color: var(--text-muted); white-space: nowrap;">
-              📅 ${dateStr}
-            </td>
-            <td>
-              ${scoreDisplay}
-            </td>
-            <td>
-              ${statusBadge}
-            </td>
-            <td>
-              ${violationBadge}
-            </td>
-            <td>
-              ${feedbackStr}
-            </td>
-            <td>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openSubmissionModal('${escapeHtml(rec.id)}')" title="View Full Submission Dossier">
-                🔍 Details
-              </button>
-            </td>
-          </tr>
-        `;
-      }).join('');
+      tbody.innerHTML = (records || []).map(buildHistoryTableRowHtml).join('');
     }
 
     let currentViewedSubmission = null;

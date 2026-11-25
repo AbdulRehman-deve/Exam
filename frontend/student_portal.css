@@ -4574,6 +4574,180 @@
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
+.history-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 1px solid var(--border-highlight);
+  background: rgba(99, 102, 241, 0.12);
+  color: var(--primary-light);
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.history-all-btn:hover {
+  background: rgba(99, 102, 241, 0.22);
+  transform: translateY(-1px);
+}
+
+.history-all-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  box-shadow: 0 3px 12px var(--primary-glow);
+}
+
+.history-subject-card-all {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(6, 182, 212, 0.08));
+  border-color: var(--border-highlight);
+}
+
+.history-subject-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 0.8rem;
+}
+
+.history-subject-preview-tag {
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-active-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.11), rgba(15, 19, 31, 0.75));
+  border: 1px solid var(--border-highlight);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.history-active-banner-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.history-subj-kpi-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+}
+
+.history-grouped-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.history-subject-group-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.history-subject-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.95rem 1.25rem;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.history-subject-group-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.history-subject-group-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-subject-group-card .history-table-container {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: 0;
+}
+
+.history-subject-group-empty {
+  padding: 1.15rem 1.25rem;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+[data-theme="light"] .history-subject-card.active {
+  background: #eef2ff;
+  border-color: #4f46e5;
+}
+
+[data-theme="light"] .history-subject-card-all {
+  background: linear-gradient(135deg, #eef2ff, #ecfeff);
+  border-color: #818cf8;
+}
+
+[data-theme="light"] .history-active-banner {
+  background: linear-gradient(135deg, #eef2ff, #f8fafc);
+  border-color: #a5b4fc;
+}
+
+[data-theme="light"] .history-subject-group-header {
+  background: #f8fafc;
+}
+
+[data-theme="light"] .badge-quiz {
+  background: #e0e7ff;
+  color: #3730a3;
+  border-color: #c7d2fe;
+}
+
+[data-theme="light"] .badge-lab {
+  background: #cffafe;
+  color: #155e75;
+  border-color: #a5f3fc;
+}
+
 /* ==========================================================================
    ADAPTIVE RESPONSIVE ENGINE: MOBILE & LAPTOP SEPARATION
    Guarantees clean, non-conflicting layout between mobile and desktop/laptop

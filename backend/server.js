@@ -3244,7 +3244,6 @@ async function requestListener(req, res) {
 
       const effectiveId = normId || (studentObj.student_id ? studentObj.student_id.toUpperCase() : "");
       const effectiveEmail = normEmail || (studentObj.email ? studentObj.email.toLowerCase() : "");
-      const effectiveSection = (studentObj.section || "BSCS-3A").trim();
 
       // Helper to match student
       const isStudentMatch = (sId, sEmail) => {
@@ -3253,15 +3252,59 @@ async function requestListener(req, res) {
         return idMatch || emailMatch;
       };
 
+      const userEnrollments = (db.student_enrollments || []).filter(e =>
+        isStudentMatch(e.student_id, e.email)
+      );
+
+      const studentSections = new Set();
+      if (studentObj.section && String(studentObj.section).trim()) {
+        studentSections.add(String(studentObj.section).trim().toUpperCase());
+      }
+      userEnrollments.forEach(e => {
+        const sec = (e.class_name || e.section || '').trim().toUpperCase();
+        if (sec) studentSections.add(sec);
+      });
+
+      const effectiveSection = (studentObj.section || [...studentSections][0] || "BSCS-3A").trim();
+
+      const deriveSubjectName = (explicitName, title, code) => {
+        if (explicitName && String(explicitName).trim()) return String(explicitName).trim();
+        const t = String(title || '').trim();
+        if (!t) return code || "Course Subject";
+        const prefixed = t.match(/^[A-Z]{2,}[-\s]?\d+\s*[:\-]\s*(.+)$/i);
+        if (prefixed && prefixed[1]) {
+          const cleaned = prefixed[1].replace(/\s+Assessment$/i, '').trim();
+          if (cleaned) return cleaned;
+        }
+        return t;
+      };
+
+      const findSubjectMeta = (courseCode, rawSubjectId, section) => {
+        const matchedSubject = (db.lab_subjects || []).find(s =>
+          (rawSubjectId && (s.id === rawSubjectId || s.subject_id === rawSubjectId)) ||
+          (s.code && normalizeBaseCourseCode(s.code, section) === courseCode)
+        );
+        const matchedEnrollment = userEnrollments.find(e =>
+          (rawSubjectId && e.subject_id === rawSubjectId) ||
+          ((e.subject_code || e.course_code) && normalizeBaseCourseCode(e.subject_code || e.course_code, e.class_name || e.section) === courseCode)
+        );
+        return { matchedSubject, matchedEnrollment };
+      };
+
       // 1. Collect Quiz Submissions
       const quizRecords = (db.submissions || []).filter(sub => {
         return isStudentMatch(sub.student_id, sub.student_email || sub.email);
       }).map(sub => {
         const quiz = (db.quizzes || []).find(q => q.id === sub.quiz_id) || {};
         const totalExamMarks = (quiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0) || (sub.total_marks || 50);
-        const courseCode = (quiz.course_code || sub.course_code || "CS-201").split(' ')[0].trim();
-        const matchedSubject = (db.lab_subjects || []).find(s => s.code && s.code.toUpperCase() === courseCode.toUpperCase());
-        const subjectName = matchedSubject ? matchedSubject.name : (quiz.title || "Course Subject");
+        const rawQuizSec = sub.class_section || sub.section || quiz.class_section || studentObj.section || effectiveSection;
+        const courseCode = normalizeBaseCourseCode(quiz.course_code || sub.course_code || "CS-201", rawQuizSec);
+        const { matchedSubject, matchedEnrollment } = findSubjectMeta(courseCode, quiz.subject_id || sub.subject_id, rawQuizSec);
+        const subjectName = deriveSubjectName(
+          (matchedSubject && matchedSubject.name) || (matchedEnrollment && matchedEnrollment.subject_name) || sub.subject_name || quiz.subject_name,
+          quiz.title || sub.quiz_title,
+          courseCode
+        );
 
         return {
           ...sub,
@@ -3270,13 +3313,14 @@ async function requestListener(req, res) {
           access_code: sub.access_code || quiz.access_code || "",
           student_name: sub.student_name || studentObj.full_name || "Student",
           student_email: sub.student_email || studentObj.email || effectiveEmail,
-          department: sub.department || studentObj.department || "Computer Science",
+          department: sub.department || (matchedSubject && matchedSubject.department) || (matchedEnrollment && matchedEnrollment.department) || studentObj.department || "Computer Science",
           quiz_title: quiz.title || sub.quiz_title || sub.quiz_id || "Assessment",
           course_code: courseCode,
+          subject_id: (matchedSubject && matchedSubject.id) || (matchedEnrollment && matchedEnrollment.subject_id) || quiz.subject_id || `SUBJ-${courseCode}`,
           subject_name: subjectName,
-          subject_icon: matchedSubject ? matchedSubject.icon : "📚",
+          subject_icon: (matchedSubject && matchedSubject.icon) || "📚",
           quiz_type: quiz.quiz_type || sub.quiz_type || "Exam",
-          class_section: sub.class_section || studentObj.section || quiz.class_section || effectiveSection,
+          class_section: rawQuizSec,
           teacher_name: quiz.teacher_name || sub.teacher_name || "Course Instructor",
           total_exam_marks: totalExamMarks,
           total_questions: (quiz.questions || []).length,
@@ -3293,12 +3337,14 @@ async function requestListener(req, res) {
         return isStudentMatch(lsub.student_id, lsub.student_email || lsub.email);
       }).map(lsub => {
         const lab = (db.labs || []).find(l => l.id === lsub.lab_id) || {};
-        const courseCode = (lab.course_code || lsub.course_code || "CS-201").split(' ')[0].trim();
-        const matchedSubject = (db.lab_subjects || []).find(s =>
-          (s.code && s.code.toUpperCase() === courseCode.toUpperCase()) ||
-          (lab.subject_id && (s.id === lab.subject_id || s.subject_id === lab.subject_id))
+        const rawLabSec = lsub.class_section || lsub.section || lab.class_section || studentObj.section || effectiveSection;
+        const courseCode = normalizeBaseCourseCode(lab.course_code || lsub.course_code || "CS-201", rawLabSec);
+        const { matchedSubject, matchedEnrollment } = findSubjectMeta(courseCode, lab.subject_id || lsub.subject_id, rawLabSec);
+        const subjectName = deriveSubjectName(
+          (matchedSubject && matchedSubject.name) || (matchedEnrollment && matchedEnrollment.subject_name) || lsub.subject_name || lab.subject_name,
+          lab.title || lsub.lab_title || "Programming Practical",
+          courseCode
         );
-        const subjectName = matchedSubject ? matchedSubject.name : "Programming Practical";
         const totalMarks = lab.total_marks || lsub.total_marks || 10;
         const score = (lsub.score !== undefined && lsub.score !== null)
           ? lsub.score
@@ -3313,13 +3359,14 @@ async function requestListener(req, res) {
           student_id: lsub.student_id || effectiveId,
           student_name: lsub.student_name || studentObj.full_name || "Student",
           student_email: effectiveEmail,
-          department: studentObj.department || "Computer Science",
+          department: (matchedSubject && matchedSubject.department) || (matchedEnrollment && matchedEnrollment.department) || studentObj.department || "Computer Science",
           quiz_title: lab.title || lsub.lab_title || (lab.lab_number ? `${lab.lab_number} Evaluation` : "Lab Practical"),
           course_code: courseCode,
+          subject_id: (matchedSubject && matchedSubject.id) || (matchedEnrollment && matchedEnrollment.subject_id) || lab.subject_id || `SUBJ-${courseCode}`,
           subject_name: subjectName,
-          subject_icon: matchedSubject ? matchedSubject.icon : "💻",
+          subject_icon: (matchedSubject && matchedSubject.icon) || "💻",
           quiz_type: lab.lab_number || lsub.lab_number || "Lab Evaluation",
-          class_section: lsub.class_section || lab.class_section || effectiveSection,
+          class_section: rawLabSec,
           teacher_name: lab.teacher_name || "Lab Instructor",
           total_exam_marks: totalMarks,
           total_questions: lab.questions ? lab.questions.length : Object.keys(lsub.questions_progress || {}).length,
@@ -3340,62 +3387,144 @@ async function requestListener(req, res) {
         return timeB - timeA;
       });
 
-      // 3. Compute Subject-Wise Summaries
+      // 3. Compute Subject-Wise Summaries (Enrollments -> Lab Subjects -> History -> Section Assessments)
       const subjectsMap = new Map();
-      (db.lab_subjects || []).forEach(s => {
-        const c = (s.code || '').toUpperCase();
-        subjectsMap.set(c, {
-          id: s.id || `SUBJ-${c}`,
-          code: s.code,
-          name: s.name,
-          department: s.department || "Computer Science",
-          icon: s.icon || "📚",
-          description: s.description || ""
-        });
-      });
+      const upsertSubjectEntry = (rawCode, meta = {}) => {
+        const normCode = normalizeBaseCourseCode(rawCode, meta.section || effectiveSection);
+        if (!normCode) return;
+        const existing = subjectsMap.get(normCode);
+        if (!existing) {
+          subjectsMap.set(normCode, {
+            id: meta.id || `SUBJ-${normCode}`,
+            code: normCode,
+            name: (meta.name && meta.name !== normCode) ? meta.name : (meta.name || normCode),
+            department: meta.department || studentObj.department || "Computer Science",
+            icon: meta.icon || "📚",
+            description: meta.description || ""
+          });
+        } else {
+          if (meta.id && existing.id.startsWith('SUBJ-') && !String(meta.id).startsWith('SUBJ-')) {
+            existing.id = meta.id;
+          }
+          if (meta.name && meta.name !== normCode && (existing.name === normCode || existing.name === 'Programming Practical' || existing.name === 'Course Subject')) {
+            existing.name = meta.name;
+          }
+          if (meta.department && existing.department === 'Computer Science') {
+            existing.department = meta.department;
+          }
+          if (meta.icon && existing.icon === '📚') {
+            existing.icon = meta.icon;
+          }
+        }
+      };
 
-      // Also ensure any subject code in history is in the map
-      allHistory.forEach(rec => {
-        const c = (rec.course_code || '').toUpperCase();
-        if (c && !subjectsMap.has(c)) {
-          subjectsMap.set(c, {
-            id: `SUBJ-${c}`,
-            code: rec.course_code,
-            name: rec.subject_name || rec.course_code,
-            department: "Computer Science",
-            icon: "📚",
-            description: ""
+      // 3a. Explicit enrollments for this student
+      userEnrollments.forEach(enr => {
+        const code = enr.subject_code || enr.course_code || enr.subject_id || '';
+        if (code) {
+          upsertSubjectEntry(code, {
+            id: enr.subject_id,
+            name: enr.subject_name,
+            department: enr.department,
+            section: enr.class_name || enr.section
           });
         }
       });
 
-      const subjectSummaries = Array.from(subjectsMap.values()).map(subj => {
-        const sCode = (subj.code || '').toUpperCase();
+      // 3b. Matching lab_subjects for student's section(s) or explicit enrollments
+      (db.lab_subjects || []).forEach(s => {
+        const sCode = normalizeBaseCourseCode(s.code, effectiveSection);
+        const sClasses = Array.isArray(s.classes) ? s.classes.map(c => (c.name || '').trim().toUpperCase()).filter(Boolean) : [];
+        const sSection = (s.class_name || s.section || '').trim().toUpperCase();
+        const isEnrolledSubj = userEnrollments.some(e =>
+          (s.id && e.subject_id === s.id) ||
+          normalizeBaseCourseCode(e.subject_code || e.course_code, e.class_name || e.section) === sCode
+        );
+        const sectionMatches = studentSections.size > 0
+          ? (sClasses.some(cn => studentSections.has(cn)) || (sSection && studentSections.has(sSection)))
+          : (sClasses.length === 0 || sClasses.includes(effectiveSection.toUpperCase()));
 
-        // Quizzes conducted for this subject
+        if (isEnrolledSubj || sectionMatches || subjectsMap.has(sCode)) {
+          upsertSubjectEntry(s.code, {
+            id: s.id || `SUBJ-${sCode}`,
+            name: s.name,
+            department: s.department,
+            icon: s.icon,
+            description: s.description
+          });
+        }
+      });
+
+      // 3c. Subjects derived from student's own completed records
+      allHistory.forEach(rec => {
+        upsertSubjectEntry(rec.course_code, {
+          id: rec.subject_id,
+          name: rec.subject_name,
+          department: rec.department,
+          icon: rec.subject_icon || (rec.assessment_type === 'lab' ? '💻' : '📚'),
+          section: rec.class_section
+        });
+      });
+
+      // 3d. Subjects from quizzes/labs scheduled for the student's known section(s)
+      if (studentSections.size > 0) {
+        (db.quizzes || []).forEach(q => {
+          const qSec = (q.class_section || q.section || '').trim().toUpperCase();
+          if (qSec && studentSections.has(qSec) && q.course_code) {
+            const normQ = normalizeBaseCourseCode(q.course_code, qSec);
+            upsertSubjectEntry(normQ, {
+              id: q.subject_id,
+              name: deriveSubjectName(q.subject_name, q.title, normQ),
+              section: qSec
+            });
+          }
+        });
+        (db.labs || []).forEach(l => {
+          const lSec = (l.class_section || l.section || '').trim().toUpperCase();
+          if (lSec && studentSections.has(lSec) && l.course_code) {
+            const normL = normalizeBaseCourseCode(l.course_code, lSec);
+            upsertSubjectEntry(normL, {
+              id: l.subject_id,
+              name: deriveSubjectName(l.subject_name, l.title, normL),
+              icon: "💻",
+              section: lSec
+            });
+          }
+        });
+      }
+
+      const subjectSummaries = Array.from(subjectsMap.values()).map(subj => {
+        const sCode = normalizeBaseCourseCode(subj.code, effectiveSection);
+
+        // Quizzes conducted for this subject (matching normalized course code + student sections)
         const totalQuizzesConducted = (db.quizzes || []).filter(q => {
-          const qCode = (q.course_code || '').toUpperCase();
-          const qTitle = (q.title || '').toUpperCase();
-          const codeMatch = qCode.includes(sCode) || sCode.includes(qCode) || qTitle.includes(sCode);
+          const qSec = (q.class_section || q.section || '').trim().toUpperCase();
+          const qCode = normalizeBaseCourseCode(q.course_code || '', qSec);
+          const codeMatch = (qCode === sCode) || (q.subject_id && subj.id && String(q.subject_id) === String(subj.id));
           if (!codeMatch) return false;
-          const qSec = (q.class_section || q.section || '').toUpperCase();
-          if (effectiveSection && qSec && qSec !== effectiveSection.toUpperCase()) return false;
+          if (studentSections.size > 0 && qSec && !studentSections.has(qSec)) return false;
+          if (studentSections.size === 0 && effectiveSection && qSec && qSec !== effectiveSection.toUpperCase()) return false;
           return true;
         }).length;
 
         // Labs conducted for this subject
         const totalLabsConducted = (db.labs || []).filter(l => {
-          const lCode = (l.course_code || '').toUpperCase();
-          const codeMatch = lCode.includes(sCode) || sCode.includes(lCode) || (l.subject_id && String(l.subject_id) === String(subj.id));
+          const lSec = (l.class_section || l.section || '').trim().toUpperCase();
+          const lCode = normalizeBaseCourseCode(l.course_code || '', lSec);
+          const codeMatch = (lCode === sCode) || (l.subject_id && subj.id && String(l.subject_id) === String(subj.id));
           if (!codeMatch) return false;
-          const lSec = (l.class_section || l.section || '').toUpperCase();
-          if (effectiveSection && lSec && lSec !== effectiveSection.toUpperCase()) return false;
+          if (studentSections.size > 0 && lSec && !studentSections.has(lSec)) return false;
+          if (studentSections.size === 0 && effectiveSection && lSec && lSec !== effectiveSection.toUpperCase()) return false;
           return true;
         }).length;
 
         // Student's completed items in this subject
-        const subjQuizzes = quizRecords.filter(r => (r.course_code || '').toUpperCase() === sCode);
-        const subjLabs = labRecords.filter(r => (r.course_code || '').toUpperCase() === sCode);
+        const subjQuizzes = quizRecords
+          .filter(r => normalizeBaseCourseCode(r.course_code, r.class_section) === sCode)
+          .sort((a, b) => (new Date(b.submitted_at).getTime() || 0) - (new Date(a.submitted_at).getTime() || 0));
+        const subjLabs = labRecords
+          .filter(r => normalizeBaseCourseCode(r.course_code, r.class_section) === sCode)
+          .sort((a, b) => (new Date(b.submitted_at).getTime() || 0) - (new Date(a.submitted_at).getTime() || 0));
 
         let marksObtained = 0;
         let totalMarks = 0;
@@ -3419,6 +3548,7 @@ async function requestListener(req, res) {
         }
 
         return {
+          id: subj.id,
           code: subj.code,
           name: subj.name,
           department: subj.department,
@@ -3437,6 +3567,11 @@ async function requestListener(req, res) {
           quizzes: subjQuizzes,
           labs: subjLabs
         };
+      }).sort((a, b) => {
+        if ((b.student_assessments_completed || 0) !== (a.student_assessments_completed || 0)) {
+          return (b.student_assessments_completed || 0) - (a.student_assessments_completed || 0);
+        }
+        return String(a.name || a.code).localeCompare(String(b.name || b.code));
       });
 
       // 4. Overall Student Academic Stats
@@ -3463,13 +3598,15 @@ async function requestListener(req, res) {
         total_marks_obtained: totalScoreAll,
         total_marks_possible: totalMarksAll,
         average_score_pct: avgPct,
-        clean_integrity_pct: cleanPct
+        clean_integrity_pct: cleanPct,
+        enrolled_subjects_count: subjectSummaries.length
       };
 
       return sendJSON(res, 200, {
         success: true,
         student_id: effectiveId || effectiveEmail,
         total_records: allHistory.length,
+        enrolled_subjects_count: subjectSummaries.length,
         stats: stats,
         subject_summaries: subjectSummaries,
         history: allHistory
