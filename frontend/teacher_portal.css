@@ -2773,6 +2773,323 @@
     }
 
     /* ========================================================================== */
+    /* SUBMISSIONS & GRADING: EXECUTIVE VISUALIZATIONS & ASSESSMENT CARDS         */
+    /* ========================================================================== */
+    .sub-analytics-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .sub-kpi-tile {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 1.05rem 1.2rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.65rem;
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    [data-theme="light"] .sub-kpi-tile {
+      background: #ffffff;
+      border-color: #e2e8f0;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    .sub-kpi-tile::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--primary-light), var(--accent-cyan));
+      opacity: 0.85;
+    }
+
+    .sub-kpi-tile.kpi-emerald::before {
+      background: linear-gradient(90deg, #10b981, #34d399);
+    }
+
+    .sub-kpi-tile.kpi-amber::before {
+      background: linear-gradient(90deg, #f59e0b, #fbbf24);
+    }
+
+    .sub-kpi-tile.kpi-cyan::before {
+      background: linear-gradient(90deg, #06b6d4, #38bdf8);
+    }
+
+    .sub-kpi-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-highlight);
+      box-shadow: var(--shadow-md);
+    }
+
+    .sub-kpi-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .sub-kpi-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .sub-kpi-value {
+      font-family: var(--font-heading);
+      font-size: 1.65rem;
+      font-weight: 800;
+      color: var(--text-main);
+      line-height: 1.15;
+    }
+
+    .sub-kpi-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      font-weight: 500;
+    }
+
+    .sub-kpi-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      flex-shrink: 0;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+    }
+
+    .sub-kpi-icon.emerald {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.28);
+    }
+
+    .sub-kpi-icon.amber {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+
+    .sub-kpi-icon.cyan {
+      background: rgba(6, 182, 212, 0.12);
+      border-color: rgba(6, 182, 212, 0.28);
+    }
+
+    /* Progress Bar & Gauge Component */
+    .sub-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+    }
+
+    .sub-progress-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .sub-progress-track {
+      height: 7px;
+      width: 100%;
+      background: rgba(148, 163, 184, 0.16);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    [data-theme="light"] .sub-progress-track {
+      background: #e2e8f0;
+    }
+
+    .sub-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary-light), var(--accent-cyan));
+      transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .sub-progress-fill.emerald {
+      background: linear-gradient(90deg, #10b981, #34d399);
+    }
+
+    .sub-progress-fill.amber {
+      background: linear-gradient(90deg, #f59e0b, #fbbf24);
+    }
+
+    .sub-progress-fill.rose {
+      background: linear-gradient(90deg, #ef4444, #f87171);
+    }
+
+    /* Score & Grade Distribution Segmented Bar */
+    .sub-dist-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 0.9rem 1.1rem;
+      margin-bottom: 1rem;
+    }
+
+    .sub-dist-bar {
+      display: flex;
+      height: 10px;
+      width: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(148, 163, 184, 0.15);
+      margin: 0.55rem 0;
+      gap: 2px;
+    }
+
+    .sub-dist-seg {
+      height: 100%;
+      transition: width 0.4s ease;
+    }
+
+    .sub-dist-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .sub-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sub-legend-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Level 3: Assessment Card */
+    .sub-assessment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .sub-assessment-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-left: 4px solid var(--primary-light);
+      border-radius: 14px;
+      padding: 1.15rem 1.35rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1.15rem;
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .sub-assessment-card.is-lab {
+      border-left-color: #10b981;
+    }
+
+    [data-theme="light"] .sub-assessment-card {
+      background: #ffffff;
+      border-color: #e2e8f0;
+      border-left-width: 4px;
+      border-left-color: var(--primary-light);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    [data-theme="light"] .sub-assessment-card.is-lab {
+      border-left-color: #10b981;
+    }
+
+    .sub-assessment-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary-light);
+      box-shadow: var(--shadow-md);
+    }
+
+    .sub-assessment-telemetry {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .sub-mini-stat-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 0.5rem 0.85rem;
+      min-width: 115px;
+    }
+
+    [data-theme="light"] .sub-mini-stat-box {
+      background: #f8fafc;
+      border-color: #e2e8f0;
+    }
+
+    /* Level 4 Table Avatar & Score Cell */
+    .sub-student-cell {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .sub-student-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--accent-purple));
+      color: #ffffff;
+      font-size: 0.74rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .sub-score-visual {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 120px;
+    }
+
+    .sub-grade-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      font-family: var(--font-heading);
+    }
+
+    /* ========================================================================== */
     /* ROSTER TABLE PAGINATION (10 STUDENTS PER PAGE)                             */
     /* ========================================================================== */
     .roster-pagination-wrapper {
