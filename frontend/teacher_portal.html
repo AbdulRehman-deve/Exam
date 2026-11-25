@@ -1291,13 +1291,10 @@
                     </h2>
                   </div>
                   <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;" id="classQbHeroSubtitle">
-                    Dedicated question repository for this class and section. Grouped by academic topic, auto-synced with practical labs.
+                    Dedicated question repository for this class and section. Automatically synced in real time whenever questions are added in Practical Labs or Exams.
                   </p>
                 </div>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-                  <button class="btn btn-outline btn-sm" onclick="syncClassQuestionBankFromLabs()" title="Auto-sync and harvest questions from this class's practical labs" style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600;">
-                    <span>🔄</span> Auto-Sync From Class Labs
-                  </button>
                   <button class="btn btn-primary btn-sm" onclick="openClassQuestionBankModal('add')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600;">
                     <span>➕</span> Add Question to this Class Bank
                   </button>
@@ -3401,28 +3398,50 @@ int main() {
           }
           if (data.success && data.teacher) {
             const emailKey = (data.teacher.email || username).toLowerCase();
-            const cachedPhoto = currentTeacher?.profile_picture ||
-              data.teacher.profile_picture ||
-              data.teacher.avatar ||
+            const userKey = (data.teacher.username || username || '').toLowerCase();
+            const srvPhoto = (data.teacher.profile_picture && data.teacher.profile_picture.startsWith('data:image/'))
+              ? data.teacher.profile_picture
+              : (data.teacher.avatar && data.teacher.avatar.startsWith('data:image/') ? data.teacher.avatar : '');
+            const locPhoto = getCachedTeacherAvatarFromLocal(data.teacher) ||
               localStorage.getItem('teacher_avatar_' + emailKey) ||
+              (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : '') ||
               localStorage.getItem('teacher_avatar_master') || '';
+            const removedAt = (emailKey && localStorage.getItem('teacher_avatar_removed_' + emailKey)) ||
+                              localStorage.getItem('teacher_avatar_removed_master') || '';
+            const srvTs = new Date(data.teacher.photo_updated_at || data.teacher.updated_at || 0).getTime();
+            const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || 0).getTime();
+            const wasRemoved = removedAt && new Date(removedAt).getTime() > srvTs;
+
+            let cachedPhoto = '';
+            if (!wasRemoved) {
+              cachedPhoto = (srvPhoto && srvTs >= locTs) ? srvPhoto : (locPhoto || srvPhoto || '');
+            }
 
             currentTeacher = {
               username: data.teacher.username,
               full_name: data.teacher.name || data.teacher.full_name,
               email: data.teacher.email,
               department: data.teacher.department,
+              designation: data.teacher.designation || '',
+              phone: data.teacher.phone || '',
               role: data.teacher.role || 'Instructor / Examiner',
+              updated_at: data.teacher.updated_at || '',
+              photo_updated_at: data.teacher.photo_updated_at || '',
               profile_picture: cachedPhoto,
               avatar: cachedPhoto
             };
             if (cachedPhoto) {
-              try {
-                localStorage.setItem('teacher_avatar_' + emailKey, cachedPhoto);
-                localStorage.setItem('teacher_avatar_master', cachedPhoto);
-              } catch(e) {}
+              await persistTeacherAvatarEverywhere(currentTeacher, cachedPhoto);
+            } else {
+              const idbRec = !wasRemoved ? await restoreTeacherAvatarFromIndexedDB(currentTeacher) : null;
+              if (idbRec && idbRec.value) {
+                currentTeacher.profile_picture = idbRec.value;
+                currentTeacher.avatar = idbRec.value;
+                await persistTeacherAvatarEverywhere(currentTeacher, idbRec.value);
+              } else {
+                try { localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher)); } catch(e) {}
+              }
             }
-            localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
             if (window.location.search) {
               window.history.replaceState({}, document.title, window.location.pathname);
             }
@@ -3642,6 +3661,133 @@ int main() {
       return clean.slice(0, 2).toUpperCase() || 'FC';
     }
 
+    // IndexedDB persistent avatar fallback store (immune to localStorage 5MB quota limits)
+    const NigraanAvatarStore = {
+      dbPromise: null,
+      open() {
+        if (this.dbPromise) return this.dbPromise;
+        this.dbPromise = new Promise((resolve) => {
+          try {
+            if (!window.indexedDB) return resolve(null);
+            const req = indexedDB.open('nigraan_faculty_assets', 1);
+            req.onupgradeneeded = (e) => {
+              const idb = e.target.result;
+              if (!idb.objectStoreNames.contains('avatars')) {
+                idb.createObjectStore('avatars', { keyPath: 'key' });
+              }
+            };
+            req.onsuccess = (e) => resolve(e.target.result);
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+        return this.dbPromise;
+      },
+      async set(key, value, updatedAt) {
+        const idb = await this.open();
+        if (!idb) return false;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction('avatars', 'readwrite');
+            tx.objectStore('avatars').put({ key, value, updated_at: updatedAt || new Date().toISOString() });
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (e) { resolve(false); }
+        });
+      },
+      async get(key) {
+        const idb = await this.open();
+        if (!idb) return null;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction('avatars', 'readonly');
+            const req = tx.objectStore('avatars').get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+      },
+      async remove(key) {
+        const idb = await this.open();
+        if (!idb) return false;
+        return new Promise((resolve) => {
+          try {
+            const tx = idb.transaction('avatars', 'readwrite');
+            tx.objectStore('avatars').delete(key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (e) { resolve(false); }
+        });
+      }
+    };
+
+    function getCachedTeacherAvatarFromLocal(t) {
+      const emailKey = (t?.email || '').trim().toLowerCase();
+      const userKey = (t?.username || '').trim().toLowerCase();
+      const candidates = [
+        t?.profile_picture,
+        t?.avatar,
+        emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : '',
+        userKey ? localStorage.getItem('teacher_avatar_' + userKey) : '',
+        localStorage.getItem('teacher_avatar_master')
+      ];
+      return candidates.find(v => typeof v === 'string' && v.startsWith('data:image/')) || '';
+    }
+
+    async function persistTeacherAvatarEverywhere(t, dataUrl) {
+      const emailKey = (t?.email || '').trim().toLowerCase();
+      const userKey = (t?.username || '').trim().toLowerCase();
+      const nowIso = new Date().toISOString();
+      try {
+        if (emailKey) {
+          localStorage.setItem('teacher_avatar_' + emailKey, dataUrl);
+          localStorage.removeItem('teacher_avatar_removed_' + emailKey);
+        }
+        if (userKey) {
+          localStorage.setItem('teacher_avatar_' + userKey, dataUrl);
+          localStorage.removeItem('teacher_avatar_removed_' + userKey);
+        }
+        localStorage.setItem('teacher_avatar_master', dataUrl);
+        localStorage.setItem('teacher_avatar_updated_at', nowIso);
+        localStorage.removeItem('teacher_avatar_removed_master');
+      } catch (e) {}
+
+      if (t) {
+        t.profile_picture = dataUrl;
+        t.avatar = dataUrl;
+        t.photo_updated_at = nowIso;
+        t.updated_at = nowIso;
+        try {
+          localStorage.setItem('nigraan_teacher', JSON.stringify(t));
+        } catch (e) {
+          // If localStorage full due to quizzes/labs, save slimmed nigraan_teacher and rely on IndexedDB
+          try {
+            const slim = { ...t };
+            localStorage.setItem('nigraan_teacher', JSON.stringify(slim));
+          } catch (e2) {}
+        }
+      }
+
+      if (emailKey) await NigraanAvatarStore.set('teacher_avatar_' + emailKey, dataUrl, nowIso);
+      if (userKey) await NigraanAvatarStore.set('teacher_avatar_' + userKey, dataUrl, nowIso);
+      await NigraanAvatarStore.set('teacher_avatar_master', dataUrl, nowIso);
+    }
+
+    async function restoreTeacherAvatarFromIndexedDB(t) {
+      const emailKey = (t?.email || '').trim().toLowerCase();
+      const userKey = (t?.username || '').trim().toLowerCase();
+      const keys = [];
+      if (emailKey) keys.push('teacher_avatar_' + emailKey);
+      if (userKey && userKey !== emailKey) keys.push('teacher_avatar_' + userKey);
+      keys.push('teacher_avatar_master');
+      for (const k of keys) {
+        const rec = await NigraanAvatarStore.get(k);
+        if (rec && typeof rec.value === 'string' && rec.value.startsWith('data:image/')) {
+          return rec;
+        }
+      }
+      return null;
+    }
+
     function handleAvatarImgError(img, initials, emailKey) {
       if (!img) return;
       const cached = (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
@@ -3663,19 +3809,13 @@ int main() {
       const dept = t.department || 'Faculty';
 
       const emailKey = (t.email || t.username || '').toLowerCase();
-      const userKey = (t.username || '').toLowerCase();
-      let photo = t.profile_picture || t.avatar || '';
-
-      // Check localStorage for reliable persistent base64 avatar
-      if (!photo || !photo.startsWith('data:image/')) {
-        const cached = (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
-                       (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : null) ||
-                       localStorage.getItem('teacher_avatar_master') || '';
-        if (cached && cached.startsWith('data:image/')) {
-          photo = cached;
-          t.profile_picture = cached;
-          t.avatar = cached;
-        }
+      let photo = getCachedTeacherAvatarFromLocal(t);
+      if (photo && !t.profile_picture) {
+        t.profile_picture = photo;
+        t.avatar = photo;
+      }
+      if (!photo && t.profile_picture && typeof t.profile_picture === 'string' && t.profile_picture.trim()) {
+        photo = t.profile_picture;
       }
 
       const avatarEl = document.getElementById('facultyAvatar');
@@ -3691,12 +3831,27 @@ int main() {
       }
       if (nameEl) nameEl.innerText = name;
       if (deptEl) deptEl.innerText = dept;
+
+      if (!photo) {
+        restoreTeacherAvatarFromIndexedDB(t).then(rec => {
+          if (rec && rec.value && currentTeacher) {
+            const removedTs = localStorage.getItem('teacher_avatar_removed_' + emailKey) || localStorage.getItem('teacher_avatar_removed_master') || '';
+            if (!removedTs || new Date(rec.updated_at || 0) > new Date(removedTs)) {
+              currentTeacher.profile_picture = rec.value;
+              currentTeacher.avatar = rec.value;
+              const el = document.getElementById('facultyAvatar');
+              if (el) el.innerHTML = `<img src="${rec.value}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" />`;
+            }
+          }
+        });
+      }
     }
 
     let pendingTeacherPhoto = undefined;
 
     function handleTeacherPhotoSelect(event) {
-      const file = event.target.files && event.target.files[0];
+      const fileInput = event.target;
+      const file = fileInput.files && fileInput.files[0];
       if (!file) return;
       if (!file.type.startsWith('image/')) {
         showToast('Please select a valid image file (PNG, JPG, or WEBP).', '⚠️');
@@ -3712,7 +3867,7 @@ int main() {
         const img = new Image();
         img.onload = async function() {
           const canvas = document.createElement('canvas');
-          const maxDim = 320;
+          const maxDim = 256;
           let width = img.width;
           let height = img.height;
           if (width > height) {
@@ -3730,7 +3885,7 @@ int main() {
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
           pendingTeacherPhoto = dataUrl;
 
@@ -3743,83 +3898,85 @@ int main() {
             profHeroAvatar.innerHTML = `<img src="${dataUrl}" alt="Profile Picture" style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;" />`;
           }
 
-          // 3. Update currentTeacher and top navbar avatar immediately
+          // 3. Persist immediately in memory, localStorage, and IndexedDB
+          await persistTeacherAvatarEverywhere(currentTeacher, dataUrl);
           if (currentTeacher) {
-            currentTeacher.profile_picture = dataUrl;
-            currentTeacher.avatar = dataUrl;
             syncFacultyHeaderUI(currentTeacher);
           }
 
-          // 4. Permanently store in localStorage across all key variations
-          const emailKey = (currentTeacher?.email || currentTeacher?.username || 'admin').toLowerCase();
-          const userKey = (currentTeacher?.username || '').toLowerCase();
-          try {
-            if (emailKey) localStorage.setItem('teacher_avatar_' + emailKey, dataUrl);
-            if (userKey) localStorage.setItem('teacher_avatar_' + userKey, dataUrl);
-            localStorage.setItem('teacher_avatar_master', dataUrl);
-            if (currentTeacher) {
-              localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
-            }
-          } catch (storageErr) {
-            console.warn('LocalStorage avatar caching warning:', storageErr);
-          }
-
-          // 5. Automatically upload & persist to backend server storage
+          // 4. Sequentially persist to backend authoritative profile endpoint (no parallel write race)
           const targetId = currentTeacher?.username || currentTeacher?.email || 'admin';
           const uploadPayload = {
             user_type: 'teacher',
             user_id: targetId,
             username: targetId,
             email: currentTeacher?.email || '',
-            full_name: currentTeacher?.full_name || currentTeacher?.name || 'Faculty Instructor',
-            department: currentTeacher?.department || 'Computer Science & Engineering',
-            image: dataUrl,
+            full_name: currentTeacher?.full_name || currentTeacher?.name || '',
+            department: currentTeacher?.department || '',
+            designation: currentTeacher?.designation || '',
+            phone: currentTeacher?.phone || '',
             profile_picture: dataUrl
           };
 
+          let backendSaved = false;
           try {
-            fetch('/api/upload/profile-picture', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(uploadPayload)
-            }).catch(() => {});
-
             const res = await fetch('/api/teacher/profile/update', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              cache: 'no-store',
               body: JSON.stringify(uploadPayload)
             });
-            const data = await res.json();
-            if (data && data.success && data.teacher) {
-              const saved = data.teacher.profile_picture || dataUrl;
-              currentTeacher.profile_picture = saved;
-              currentTeacher.avatar = saved;
-              try {
-                localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
-              } catch (e) {}
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data && data.success && data.teacher) {
+              backendSaved = true;
+              const saved = (data.teacher.profile_picture && data.teacher.profile_picture.startsWith('data:image/'))
+                ? data.teacher.profile_picture
+                : dataUrl;
+              await persistTeacherAvatarEverywhere(currentTeacher, saved);
+              if (data.teacher.updated_at && currentTeacher) {
+                currentTeacher.updated_at = data.teacher.updated_at;
+                try { localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher)); } catch (e) {}
+              }
             }
           } catch (err) {
             console.warn('Teacher profile picture backend sync warning:', err);
           }
 
-          showToast('Profile picture permanently saved!', '📷');
+          // Allow re-selecting same file if desired later
+          if (fileInput) fileInput.value = '';
+          showToast(backendSaved ? 'Profile picture permanently saved!' : 'Profile picture cached locally (retrying sync).', '📷');
         };
         img.src = e.target.result;
       };
       reader.readAsDataURL(file);
     }
 
-    function removeTeacherPhoto() {
+    async function removeTeacherPhoto() {
       pendingTeacherPhoto = '';
+      const nowIso = new Date().toISOString();
       if (currentTeacher) {
         currentTeacher.profile_picture = '';
         currentTeacher.avatar = '';
+        currentTeacher.photo_updated_at = nowIso;
+        currentTeacher.updated_at = nowIso;
+        const emailKey = (currentTeacher.email || '').trim().toLowerCase();
+        const userKey = (currentTeacher.username || '').trim().toLowerCase();
         try {
-          if (currentTeacher.email) localStorage.removeItem('teacher_avatar_' + currentTeacher.email.toLowerCase());
-          if (currentTeacher.username) localStorage.removeItem('teacher_avatar_' + currentTeacher.username.toLowerCase());
+          if (emailKey) {
+            localStorage.removeItem('teacher_avatar_' + emailKey);
+            localStorage.setItem('teacher_avatar_removed_' + emailKey, nowIso);
+          }
+          if (userKey) {
+            localStorage.removeItem('teacher_avatar_' + userKey);
+            localStorage.setItem('teacher_avatar_removed_' + userKey, nowIso);
+          }
           localStorage.removeItem('teacher_avatar_master');
+          localStorage.setItem('teacher_avatar_removed_master', nowIso);
           localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
         } catch(e) {}
+        if (emailKey) await NigraanAvatarStore.remove('teacher_avatar_' + emailKey);
+        if (userKey) await NigraanAvatarStore.remove('teacher_avatar_' + userKey);
+        await NigraanAvatarStore.remove('teacher_avatar_master');
       }
       const fileInput = document.getElementById('editTeacherPhotoInput');
       if (fileInput) fileInput.value = '';
@@ -3830,23 +3987,20 @@ int main() {
       syncFacultyHeaderUI(currentTeacher);
 
       const targetId = currentTeacher?.username || currentTeacher?.email || 'admin';
-      fetch('/api/upload/profile-picture', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_type: 'teacher', user_id: targetId })
-      }).catch(() => {});
-
-      fetch('/api/teacher/profile/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: targetId,
-          email: currentTeacher?.email || '',
-          full_name: currentTeacher?.full_name || 'Faculty Instructor',
-          department: currentTeacher?.department || 'Faculty',
-          profile_picture: ''
-        })
-      }).catch(() => {});
+      try {
+        await fetch('/api/teacher/profile/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            username: targetId,
+            email: currentTeacher?.email || '',
+            full_name: currentTeacher?.full_name || '',
+            department: currentTeacher?.department || '',
+            profile_picture: ''
+          })
+        });
+      } catch (e) {}
 
       showToast('Profile picture removed.', '🗑️');
     }
@@ -3879,10 +4033,7 @@ int main() {
       if (editStatus) editStatus.style.display = 'none';
 
       if (tabKey === 'edit' && currentTeacher) {
-        const emailKey = (currentTeacher.email || currentTeacher.username || '').toLowerCase();
-        const photo = currentTeacher.profile_picture ||
-          localStorage.getItem('teacher_avatar_' + emailKey) ||
-          localStorage.getItem('teacher_avatar_master') || undefined;
+        const photo = getCachedTeacherAvatarFromLocal(currentTeacher) || undefined;
         pendingTeacherPhoto = photo;
         updateEditAvatarPreview(photo);
 
@@ -3911,51 +4062,65 @@ int main() {
       try {
         const email = currentTeacher?.email || '';
         const username = currentTeacher?.username || '';
-        const res = await fetch(`/api/teacher/profile?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}`);
+        const res = await fetch(`/api/teacher/profile?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.teacher) {
             const t = data.teacher;
-            const emailKey = (t.email || t.username || '').toLowerCase();
-            const userKey = (t.username || '').toLowerCase();
-            const cachedPhoto = currentTeacher?.profile_picture ||
-              (emailKey ? localStorage.getItem('teacher_avatar_' + emailKey) : null) ||
-              (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : null) ||
-              localStorage.getItem('teacher_avatar_master') || '';
+            const emailKey = (t.email || email || username || '').toLowerCase();
+            const userKey = (t.username || username || '').toLowerCase();
 
-            const bestPhoto = (cachedPhoto && cachedPhoto.startsWith('data:image/'))
-              ? cachedPhoto
-              : (t.profile_picture || cachedPhoto || '');
+            let localPhoto = getCachedTeacherAvatarFromLocal(currentTeacher || t);
+            if (!localPhoto) {
+              const idbRec = await restoreTeacherAvatarFromIndexedDB(currentTeacher || t);
+              if (idbRec && idbRec.value) localPhoto = idbRec.value;
+            }
 
-            if (!t.profile_picture && bestPhoto) {
+            const removedAt = (emailKey && localStorage.getItem('teacher_avatar_removed_' + emailKey)) ||
+                              (userKey && localStorage.getItem('teacher_avatar_removed_' + userKey)) ||
+                              localStorage.getItem('teacher_avatar_removed_master') || '';
+            const serverPhotoTs = new Date(t.photo_updated_at || t.updated_at || 0).getTime();
+            const localPhotoTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || 0).getTime();
+            const wasRecentlyRemoved = removedAt && new Date(removedAt).getTime() > serverPhotoTs;
+
+            const serverHasDataPhoto = typeof t.profile_picture === 'string' && t.profile_picture.startsWith('data:image/');
+            let bestPhoto = '';
+            if (wasRecentlyRemoved) {
+              bestPhoto = '';
+            } else if (localPhoto && (!serverHasDataPhoto || localPhotoTs >= serverPhotoTs)) {
+              bestPhoto = localPhoto;
+            } else if (serverHasDataPhoto) {
+              bestPhoto = t.profile_picture;
+            } else if (localPhoto) {
+              bestPhoto = localPhoto;
+            } else if (t.profile_picture && !t.profile_picture.startsWith('/uploads/')) {
+              bestPhoto = t.profile_picture;
+            }
+
+            if (bestPhoto && !serverHasDataPhoto) {
               t.profile_picture = bestPhoto;
               t.avatar = bestPhoto;
-              // Self-heal server record in background
+              // Self-heal cold serverless container / MongoDB record in background
               fetch('/api/teacher/profile/update', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                cache: 'no-store',
                 body: JSON.stringify({
-                  username: t.username,
-                  email: t.email,
+                  username: t.username || username,
+                  email: t.email || email,
                   full_name: t.full_name,
                   department: t.department,
                   profile_picture: bestPhoto
                 })
               }).catch(() => {});
             } else if (bestPhoto && bestPhoto.startsWith('data:image/')) {
-              try {
-                if (t.email) localStorage.setItem('teacher_avatar_' + t.email.toLowerCase(), bestPhoto);
-                if (t.username) localStorage.setItem('teacher_avatar_' + t.username.toLowerCase(), bestPhoto);
-                localStorage.setItem('teacher_avatar_master', bestPhoto);
-              } catch(e) {}
+              await persistTeacherAvatarEverywhere(t, bestPhoto);
             }
 
             currentTeacher = Object.assign({}, currentTeacher, t);
-            if (bestPhoto) {
-              currentTeacher.profile_picture = bestPhoto;
-              currentTeacher.avatar = bestPhoto;
-            }
-            localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+            currentTeacher.profile_picture = bestPhoto;
+            currentTeacher.avatar = bestPhoto;
+            try { localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher)); } catch (e) {}
             syncFacultyHeaderUI(currentTeacher);
 
             const initials = getInitials(t.full_name);
@@ -4172,7 +4337,9 @@ int main() {
       if (!currentTeacher) return;
       const pollStartTime = Date.now();
       try {
-        const res = await fetch(`/api/teacher/dashboard-data?t=${pollStartTime}`, { cache: 'no-store' });
+        const tEmail = encodeURIComponent(currentTeacher.email || '');
+        const tUser = encodeURIComponent(currentTeacher.username || '');
+        const res = await fetch(`/api/teacher/dashboard-data?teacher_email=${tEmail}&teacher_username=${tUser}&t=${pollStartTime}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to fetch data');
         const data = await res.json();
 
@@ -4193,6 +4360,22 @@ int main() {
           if (typeof applyQuizAndLabPersistence === 'function') {
             applyQuizAndLabPersistence();
           }
+          if (Array.isArray(data.question_bank)) {
+            questionBankData = data.question_bank;
+            if (typeof applyQuestionBankPersistence === 'function') {
+              applyQuestionBankPersistence();
+            }
+          }
+          if (data.teacher_profile && currentTeacher) {
+            const tp = data.teacher_profile;
+            const localPhoto = getCachedTeacherAvatarFromLocal(currentTeacher);
+            const srvPhoto = (tp.profile_picture && tp.profile_picture.startsWith('data:image/')) ? tp.profile_picture : '';
+            const srvTs = new Date(tp.photo_updated_at || tp.updated_at || 0).getTime();
+            const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || 0).getTime();
+            if (srvPhoto && (!localPhoto || srvTs > locTs)) {
+              persistTeacherAvatarEverywhere(currentTeacher, srvPhoto).then(() => syncFacultyHeaderUI(currentTeacher));
+            }
+          }
           if (data.lab_submissions) {
             allLabSubmissions = data.lab_submissions;
             if (currentLabClass && (!currentLabSubmissions || currentLabSubmissions.length === 0)) {
@@ -4203,17 +4386,19 @@ int main() {
             activeLabId = labsList[0].id;
           }
 
-          // Preload Institutional Question Bank in background
-          fetch('/api/question-bank?limit=all')
-            .then(r => r.json())
-            .then(qbRes => {
-              if (qbRes && qbRes.success) {
-                questionBankData = qbRes.questions || [];
-                questionBankTopics = qbRes.topics || [];
-                refreshQuestionBankCount();
-              }
-            })
-            .catch(() => {});
+          if (!Array.isArray(data.question_bank)) {
+            fetch('/api/question-bank?limit=all', { cache: 'no-store' })
+              .then(r => r.json())
+              .then(qbRes => {
+                if (qbRes && qbRes.success) {
+                  questionBankData = qbRes.questions || [];
+                  questionBankTopics = qbRes.topics || [];
+                  if (typeof applyQuestionBankPersistence === 'function') applyQuestionBankPersistence();
+                  refreshQuestionBankCount();
+                }
+              })
+              .catch(() => {});
+          }
 
           if (!currentQuiz) {
             if (allQuizzesList && allQuizzesList.length > 0) {
@@ -5538,6 +5723,9 @@ int main() {
             renderClassExamsRoster();
           }
           renderMetrics();
+          if (typeof refreshGlobalAndClassQuestionBank === 'function') {
+            refreshGlobalAndClassQuestionBank();
+          }
 
           // Warm-replicate saved signed quiz to sibling serverless instances quickly
           setTimeout(() => {
@@ -5686,6 +5874,10 @@ int main() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             quiz_id: currentQuiz?.id || 'QUIZ-CS201',
+            course_code: currentQuiz?.course_code || currentExamSubject?.code || '',
+            class_section: currentQuiz?.class_section || currentExamClass?.name || '',
+            title: currentQuiz?.title || '',
+            teacher_name: currentQuiz?.teacher_name || currentTeacher?.full_name || '',
             questions
           })
         });
@@ -5698,10 +5890,13 @@ int main() {
           }
           persistCustomQuiz(currentQuiz);
           closeModal('questionModal');
-          showToast('Question successfully added & marks recalculated!');
+          showToast('Question added & automatically synced to Question Bank!');
           renderMetrics();
           renderQuestions();
           if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
+          if (typeof refreshGlobalAndClassQuestionBank === 'function') {
+            refreshGlobalAndClassQuestionBank();
+          }
           setTimeout(() => {
             lastReconcileAttemptTs = 0;
             reconcileServerStateIfNeeded({ quizzes: [], labs: [], classes: [], lab_subjects: [] });
@@ -9181,6 +9376,96 @@ int main() {
       });
     }
 
+    function persistCustomQuestionBankEntry(entryObj) {
+      if (!entryObj || !entryObj.id) return;
+      lastTeacherMutationTs = Date.now();
+      const copy = JSON.parse(JSON.stringify(entryObj));
+      copy.updated_at = copy.updated_at || new Date().toISOString();
+
+      let excluded = readLocalJsonArray('nigraan_excluded_question_bank');
+      excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
+      writeLocalJsonArray('nigraan_excluded_question_bank', excluded);
+
+      let custom = readLocalJsonArray('nigraan_custom_question_bank');
+      const idx = custom.findIndex(q => String(q.id).trim() === String(copy.id).trim());
+      if (idx >= 0) {
+        custom[idx] = { ...custom[idx], ...copy };
+      } else {
+        custom.unshift(copy);
+      }
+      writeLocalJsonArray('nigraan_custom_question_bank', custom);
+
+      if (!Array.isArray(questionBankData)) questionBankData = [];
+      const memIdx = questionBankData.findIndex(q => String(q.id).trim() === String(copy.id).trim());
+      if (memIdx >= 0) {
+        questionBankData[memIdx] = { ...questionBankData[memIdx], ...copy };
+      } else {
+        questionBankData.unshift(copy);
+      }
+    }
+
+    function tombstoneDeletedQuestionBankEntry(qId) {
+      if (!qId) return;
+      lastTeacherMutationTs = Date.now();
+      const targetId = String(qId).trim();
+
+      let excluded = readLocalJsonArray('nigraan_excluded_question_bank');
+      if (!excluded.includes(targetId)) {
+        excluded.push(targetId);
+        writeLocalJsonArray('nigraan_excluded_question_bank', excluded);
+      }
+
+      let custom = readLocalJsonArray('nigraan_custom_question_bank');
+      custom = custom.filter(q => String(q.id || '').trim() !== targetId);
+      writeLocalJsonArray('nigraan_custom_question_bank', custom);
+
+      if (Array.isArray(questionBankData)) {
+        questionBankData = questionBankData.filter(q => String(q.id || '').trim() !== targetId);
+      }
+    }
+
+    function applyQuestionBankPersistence() {
+      const exQbSet = new Set(readLocalJsonArray('nigraan_excluded_question_bank').map(id => String(id).trim()));
+      const customQb = readLocalJsonArray('nigraan_custom_question_bank');
+      if (!Array.isArray(questionBankData)) questionBankData = [];
+      questionBankData = questionBankData.filter(q => q && !exQbSet.has(String(q.id || '').trim()));
+      customQb.forEach(cq => {
+        if (!cq || !cq.id || exQbSet.has(String(cq.id).trim())) return;
+        const idx = questionBankData.findIndex(sq => String(sq.id).trim() === String(cq.id).trim());
+        if (idx >= 0) {
+          const sq = questionBankData[idx];
+          const sqTs = new Date(sq.updated_at || sq.created_at || 0).getTime();
+          const cqTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
+          if (cqTs >= sqTs) {
+            questionBankData[idx] = { ...sq, ...cq };
+          }
+        } else {
+          questionBankData.push(cq);
+        }
+      });
+    }
+
+    async function refreshGlobalAndClassQuestionBank() {
+      try {
+        const res = await fetch('/api/question-bank?limit=all&t=' + Date.now(), { cache: 'no-store' });
+        if (res.ok) {
+          const qbRes = await res.json();
+          if (qbRes && qbRes.success) {
+            questionBankData = qbRes.questions || [];
+            questionBankTopics = qbRes.topics || [];
+            applyQuestionBankPersistence();
+            refreshQuestionBankCount();
+            await refreshClassQBCount();
+            if (currentLabView === 'subjects' && typeof renderLabSubjects === 'function') {
+              renderLabSubjects();
+            } else if (currentLabView === 'workspace' && currentClassSubView === 'questionBank' && typeof renderClassQuestionBank === 'function') {
+              await renderClassQuestionBank(true);
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
     async function reconcileServerStateIfNeeded(serverData) {
       if (!currentTeacher || !serverData || isReconcilingState) return;
       if (Date.now() - lastReconcileAttemptTs < 3000) return;
@@ -9193,15 +9478,19 @@ int main() {
       const excludedQuizzes = readLocalJsonArray('nigraan_excluded_quizzes');
       const customLabs = readLocalJsonArray('nigraan_custom_labs');
       const excludedLabs = readLocalJsonArray('nigraan_excluded_labs');
+      const customQuestionBank = readLocalJsonArray('nigraan_custom_question_bank');
+      const excludedQuestionBank = readLocalJsonArray('nigraan_excluded_question_bank');
 
       const sQuizMap = new Map((serverData.quizzes || []).map(q => [q.id, q]));
       const sLabMap = new Map((serverData.labs || []).map(l => [l.id, l]));
       const sClassSet = new Set((serverData.classes || []).map(c => String(c.name || '').trim().toUpperCase()));
       const sSubjSet = new Set((serverData.lab_subjects || []).map(s => String(s.code || '').trim().toUpperCase()));
+      const sQbMap = new Map((serverData.question_bank || []).map(q => [String(q.id), q]));
       const exClassSet = new Set(excludedClasses.map(c => String(c).trim().toUpperCase()));
       const exSubjSet = new Set(excludedSubjects.map(s => String(s).trim().toUpperCase()));
       const exQuizSet = new Set(excludedQuizzes.map(q => String(q).trim()));
       const exLabSet = new Set(excludedLabs.map(l => String(l).trim()));
+      const exQbSet = new Set(excludedQuestionBank.map(q => String(q).trim()));
 
       let needsSync = false;
 
@@ -9229,6 +9518,15 @@ int main() {
       }
       if (!needsSync && excludedLabs.some(id => sLabMap.has(String(id).trim()))) needsSync = true;
 
+      // Check missing/older Question Bank entries or tombstones
+      if (!needsSync && Array.isArray(serverData.question_bank)) {
+        for (const cqb of customQuestionBank) {
+          if (!cqb || !cqb.id || exQbSet.has(String(cqb.id).trim())) continue;
+          if (!sQbMap.has(String(cqb.id).trim())) { needsSync = true; break; }
+        }
+        if (!needsSync && excludedQuestionBank.some(id => sQbMap.has(String(id).trim()))) needsSync = true;
+      }
+
       // Check missing classes or tombstoned classes still returned
       if (!needsSync && customClasses.some(cc => cc && cc.name && !exClassSet.has(String(cc.name).trim().toUpperCase()) && !sClassSet.has(String(cc.name).trim().toUpperCase()))) {
         needsSync = true;
@@ -9245,6 +9543,29 @@ int main() {
         needsSync = true;
       }
 
+      // Check if server instance lacks teacher profile picture present locally
+      let syncTeacherProfile = null;
+      const localPhoto = getCachedTeacherAvatarFromLocal(currentTeacher);
+      if (localPhoto) {
+        const srvPhoto = serverData.teacher_profile?.profile_picture || '';
+        const srvTs = new Date(serverData.teacher_profile?.photo_updated_at || serverData.teacher_profile?.updated_at || 0).getTime();
+        const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || currentTeacher.photo_updated_at || 0).getTime();
+        if (!srvPhoto || (!srvPhoto.startsWith('data:image/')) || (locTs > srvTs + 500 && srvPhoto !== localPhoto)) {
+          needsSync = true;
+          syncTeacherProfile = {
+            username: currentTeacher.username,
+            email: currentTeacher.email,
+            full_name: currentTeacher.full_name,
+            department: currentTeacher.department,
+            designation: currentTeacher.designation || '',
+            phone: currentTeacher.phone || '',
+            profile_picture: localPhoto,
+            updated_at: currentTeacher.updated_at || new Date().toISOString(),
+            photo_updated_at: currentTeacher.photo_updated_at || localStorage.getItem('teacher_avatar_updated_at') || new Date().toISOString()
+          };
+        }
+      }
+
       if (!needsSync) return;
 
       isReconcilingState = true;
@@ -9253,6 +9574,7 @@ int main() {
         await fetch('/api/teacher/sync-state', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
           body: JSON.stringify({
             custom_classes: customClasses,
             excluded_classes: excludedClasses,
@@ -9261,7 +9583,10 @@ int main() {
             custom_quizzes: customQuizzes,
             excluded_quizzes: excludedQuizzes,
             custom_labs: customLabs,
-            excluded_labs: excludedLabs
+            excluded_labs: excludedLabs,
+            custom_question_bank: customQuestionBank,
+            excluded_question_bank: excludedQuestionBank,
+            teacher_profile: syncTeacherProfile
           })
         });
       } catch (e) {
@@ -10661,6 +10986,9 @@ int main() {
           } else {
             showLabView('workspace');
           }
+          if (typeof refreshGlobalAndClassQuestionBank === 'function') {
+            refreshGlobalAndClassQuestionBank();
+          }
         } else {
           alert(data.message || 'Error saving lab');
         }
@@ -10822,10 +11150,14 @@ int main() {
           persistCustomLab(data.lab);
           applyQuizAndLabPersistence();
           closeModal('labQuestionModal');
-          showToast(data.message || 'Lab question saved!');
+          showToast(data.message || 'Lab question added & automatically synced to Question Bank!');
           renderMetrics();
           renderLabsSection();
-          refreshClassQBCount();
+          if (typeof refreshGlobalAndClassQuestionBank === 'function') {
+            refreshGlobalAndClassQuestionBank();
+          } else {
+            refreshClassQBCount();
+          }
         } else {
           alert(data.message || 'Error saving question to lab');
         }
@@ -12563,15 +12895,12 @@ int main() {
           <div class="card" style="text-align: center; padding: 3.5rem 1.5rem; border: 1px dashed var(--border-subtle); background: var(--bg-surface);">
             <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">📚</div>
             <h3 style="font-size: 1.15rem; color: var(--text-main); margin-bottom: 0.5rem;">No Questions in ${escapeHtml(currentLabClass.name)} Question Bank</h3>
-            <p style="color: var(--text-muted); max-width: 500px; margin: 0 auto 1.25rem; font-size: 0.88rem;">
-              You can manually add questions directly to this class's bank, or auto-sync questions from all practical labs of ${escapeHtml(currentLabClass.name)}.
+            <p style="color: var(--text-muted); max-width: 520px; margin: 0 auto 1.25rem; font-size: 0.88rem;">
+              Any question you add in Practical Labs or Exams for ${escapeHtml(currentLabClass.name)} is automatically stored here, or you can add questions manually anytime.
             </p>
             <div style="display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap;">
               <button class="btn btn-primary btn-sm" onclick="openClassQuestionBankModal('add')">
                 ➕ Add Question to ${escapeHtml(currentLabClass.name)} Bank
-              </button>
-              <button class="btn btn-outline btn-sm" onclick="syncClassQuestionBankFromLabs()">
-                🔄 Auto-Sync From Class Labs
               </button>
             </div>
           </div>
@@ -12819,6 +13148,7 @@ int main() {
 
     async function deleteClassQuestionBankEntry(qId) {
       if (!await nigraanConfirm('Are you sure you want to delete this question from the Question Bank?')) return;
+      tombstoneDeletedQuestionBankEntry(qId);
       try {
         const res = await fetch('/api/question-bank/delete', {
           method: 'POST',
@@ -12828,7 +13158,7 @@ int main() {
         const data = await res.json();
         if (data.success) {
           showToast('Question deleted from Question Bank.');
-          await renderClassQuestionBank(true);
+          await refreshGlobalAndClassQuestionBank();
           renderLabClasses();
         } else {
           alert(data.message || 'Error deleting question');
@@ -13091,15 +13421,12 @@ int main() {
           <div class="card" style="text-align: center; padding: 3.5rem 1.5rem; border: 1px dashed var(--border-subtle); background: var(--bg-surface);">
             <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">📚</div>
             <h3 style="font-size: 1.15rem; color: var(--text-main); margin-bottom: 0.5rem;">No Questions Found in Question Bank</h3>
-            <p style="color: var(--text-muted); max-width: 500px; margin: 0 auto 1.25rem; font-size: 0.88rem;">
-              No questions matched your current filter criteria. You can add questions manually or auto-harvest from existing labs & quizzes.
+            <p style="color: var(--text-muted); max-width: 520px; margin: 0 auto 1.25rem; font-size: 0.88rem;">
+              No questions matched your filter. Questions entered in Practical Labs or Exams are automatically stored here, or you can add one manually.
             </p>
             <div style="display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap;">
               <button class="btn btn-primary btn-sm" onclick="openQuestionBankModal('add')">
                 ➕ Add Question to Bank
-              </button>
-              <button class="btn btn-outline btn-sm" onclick="syncQuestionBankFromExisting()">
-                🔄 Auto-Sync Assets
               </button>
             </div>
           </div>
@@ -13371,11 +13698,18 @@ int main() {
         if (btn) btn.disabled = false;
 
         if (data.success) {
+          if (data.question) {
+            persistCustomQuestionBankEntry(data.question);
+          }
           closeModal('modalQuestionBankEntry');
           showToast(qId ? 'Question updated in Bank!' : 'Question added to Bank!');
+          await refreshGlobalAndClassQuestionBank();
           await loadQuestionBank(true);
-          await renderClassQuestionBank(true);
           renderLabClasses();
+          setTimeout(() => {
+            lastReconcileAttemptTs = 0;
+            reconcileServerStateIfNeeded({ quizzes: [], labs: [], classes: [], lab_subjects: [], question_bank: [] });
+          }, 350);
         } else {
           alert(data.message || 'Error saving question to Question Bank');
         }
@@ -13388,6 +13722,7 @@ int main() {
 
     async function deleteQuestionBankEntry(qId) {
       if (!await nigraanConfirm('Are you sure you want to remove this question from the Question Bank?')) return;
+      tombstoneDeletedQuestionBankEntry(qId);
 
       try {
         const res = await fetch('/api/question-bank/delete', {
@@ -13398,7 +13733,9 @@ int main() {
         const data = await res.json();
         if (data.success) {
           showToast('Question deleted from Question Bank!');
+          await refreshGlobalAndClassQuestionBank();
           await loadQuestionBank(true);
+          renderLabClasses();
         } else {
           alert(data.message || 'Error deleting question');
         }

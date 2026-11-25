@@ -90,37 +90,66 @@ async function runTests() {
   assert.ok(foundQ, 'Saved question must appear in class question bank query');
   console.log('✓ Question found in class question bank query');
 
-  // 4. Verify that saving a lab does NOT automatically inject questions into Question Bank
-  const countBefore = getQB.body.total;
-  const tempLabId = 'test_nosync_lab_' + Date.now();
-  await request('POST', '/api/labs/save', {
+  // 4. Verify saving a lab question and an exam question BOTH automatically sync into that class's Question Bank (no manual sync click needed)
+  const tempLabId = 'test_autosync_lab_' + Date.now();
+  const labStmt = 'AutoSyncLabStatement_' + Date.now() + ': Implement B+ Tree search in C++.';
+  const labSaveRes = await request('POST', '/api/labs/save', {
     id: tempLabId,
-    title: 'Lab Without Auto Sync',
+    title: 'Lab With Automatic Question Bank Sync',
     course_code: 'CS-401',
     class_section: 'BSAI-5B',
     teacher_name: 'Test Faculty',
     questions: [
       {
         id: 99991,
-        title: 'Isolated Lab Problem',
+        title: 'B+ Tree Practical Problem',
         type: 'coding',
         marks: 10,
-        statement: 'This statement must NOT go to Question Bank automatically.'
+        statement: labStmt
       }
     ]
   });
+  assert.strictEqual(labSaveRes.status, 200);
+
+  const tempQuizId = 'test_autosync_quiz_' + Date.now();
+  const examStmt = 'AutoSyncExamStatement_' + Date.now() + ': Explain ACID properties in database transactions.';
+  await request('POST', '/api/quiz/save', {
+    id: tempQuizId,
+    title: 'Quiz With Auto QB Sync',
+    course_code: 'CS-401 (BSAI-5B)',
+    class_section: 'BSAI-5B',
+    duration_minutes: 45,
+    questions: []
+  });
+  const quizQRes = await request('POST', '/api/quiz/questions/update', {
+    quiz_id: tempQuizId,
+    questions: [
+      {
+        id: 88881,
+        type: 'theory',
+        marks: 8,
+        question: examStmt
+      }
+    ]
+  });
+  assert.strictEqual(quizQRes.status, 200);
 
   const getQBAfter = await request('GET', '/api/question-bank?course_code=CS-401&class_section=BSAI-5B');
-  const countAfter = getQBAfter.body.total;
-  assert.strictEqual(countAfter, countBefore, 'Saving a lab task must NOT auto-pollute the Question Bank!');
-  console.log('✓ Confirmed: Saving a lab does NOT automatically inject random tasks into Question Bank');
+  const labFound = (getQBAfter.body.questions || []).find(q => q.statement === labStmt);
+  const examFound = (getQBAfter.body.questions || []).find(q => q.statement === examStmt);
+  assert.ok(labFound, 'Saving a lab question must automatically store it in that class Question Bank!');
+  assert.ok(examFound, 'Saving an exam question must automatically store it in that class Question Bank!');
+  console.log('✓ Confirmed: Lab and Exam questions automatically sync into class Question Bank without clicking Auto-Sync');
 
-  // Clean up the temp lab
+  // Clean up temp lab, quiz, and synced QB entries
   await request('POST', '/api/labs/delete', { id: tempLabId });
+  await request('POST', '/api/quiz/delete', { id: tempQuizId });
+  if (labFound) await request('POST', '/api/question-bank/delete', { id: labFound.id });
+  if (examFound) await request('POST', '/api/question-bank/delete', { id: examFound.id });
 
-  // Clean up the created test question
+  // Clean up the created manual test question
   await request('POST', '/api/question-bank/delete', { id: createdQ.id });
-  console.log('✓ Cleaned up test question and lab');
+  console.log('✓ Cleaned up test question, lab, and quiz');
 
   // 5. Verify no MCQs in Question Bank
   const allQBRes = await request('GET', '/api/question-bank?limit=all');

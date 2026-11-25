@@ -282,7 +282,11 @@ async function autoStoreToMongoDB(data) {
     // 4. Teachers
     if (Array.isArray(data.teachers) && data.teachers.length > 0) {
       const ops = data.teachers.map(t => ({
-        updateOne: { filter: { username: (t.username || '').toLowerCase() }, update: { $set: t }, upsert: true }
+        updateOne: {
+          filter: t.username ? { username: String(t.username).toLowerCase() } : { email: String(t.email || '').toLowerCase() },
+          update: { $set: t },
+          upsert: true
+        }
       }));
       if (ops.length > 0) await db.collection('teachers').bulkWrite(ops, { ordered: false }).catch(() => {});
     }
@@ -330,6 +334,8 @@ async function autoStoreToMongoDB(data) {
           excluded_subjects: data.excluded_subjects || [],
           excluded_quizzes: data.excluded_quizzes || [],
           excluded_labs: data.excluded_labs || [],
+          excluded_question_bank: data.excluded_question_bank || [],
+          excluded_question_bank_keys: data.excluded_question_bank_keys || [],
           notifications: data.notifications || [],
           student_read_notifications: data.student_read_notifications || {},
           updated_at: new Date().toISOString()
@@ -351,6 +357,9 @@ async function autoStoreToMongoDB(data) {
           { code: { $in: data.excluded_subjects } }
         ]
       }).catch(() => {});
+    }
+    if (Array.isArray(data.excluded_question_bank) && data.excluded_question_bank.length > 0) {
+      await db.collection('questionbanks').deleteMany({ id: { $in: data.excluded_question_bank } }).catch(() => {});
     }
   } catch (err) {
     // Non-fatal background sync
@@ -376,7 +385,7 @@ async function ensureMongoHydrated() {
     const mdb = await getMongoDb();
     if (!mdb) return;
     const localData = readDB();
-    const [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, sysMeta] = await Promise.all([
+    const [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, sysMeta] = await Promise.all([
       mdb.collection('quizzes').find({}).toArray().catch(() => []),
       mdb.collection('labs').find({}).toArray().catch(() => []),
       mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
@@ -384,10 +393,11 @@ async function ensureMongoHydrated() {
       mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
       mdb.collection('students').find({}).toArray().catch(() => []),
       mdb.collection('teachers').find({}).toArray().catch(() => []),
+      mdb.collection('questionbanks').find({}).toArray().catch(() => []),
       mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
     ]);
 
-    const mergeByKey = (baseArr, incomingArr, keyFn) => {
+    const mergeByKey = (baseArr, incomingArr, keyFn, resolveTie) => {
       const map = new Map();
       (baseArr || []).forEach(item => {
         const k = keyFn(item);
@@ -404,7 +414,10 @@ async function ensureMongoHydrated() {
         } else {
           const exTime = new Date(existing.updated_at || existing.created_at || 0).getTime();
           const inTime = new Date(clean.updated_at || clean.created_at || 0).getTime();
-          if (inTime >= exTime) map.set(k, { ...existing, ...clean });
+          if (inTime >= exTime) {
+            const merged = resolveTie ? resolveTie(existing, clean, exTime, inTime) : { ...existing, ...clean };
+            map.set(k, merged);
+          }
         }
       });
       return Array.from(map.values());
@@ -416,6 +429,8 @@ async function ensureMongoHydrated() {
       localData.excluded_subjects = Array.from(new Set([...(localData.excluded_subjects || []), ...(sysMeta.excluded_subjects || [])]));
       localData.excluded_quizzes = Array.from(new Set([...(localData.excluded_quizzes || []), ...(sysMeta.excluded_quizzes || [])]));
       localData.excluded_labs = Array.from(new Set([...(localData.excluded_labs || []), ...(sysMeta.excluded_labs || [])]));
+      localData.excluded_question_bank = Array.from(new Set([...(localData.excluded_question_bank || []), ...(sysMeta.excluded_question_bank || [])]));
+      localData.excluded_question_bank_keys = Array.from(new Set([...(localData.excluded_question_bank_keys || []), ...(sysMeta.excluded_question_bank_keys || [])]));
       localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
       localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
     }
@@ -426,7 +441,25 @@ async function ensureMongoHydrated() {
     if (submissions.length > 0) localData.submissions = mergeByKey(localData.submissions, submissions, s => String(s.id || ''));
     if (labSubmissions.length > 0) localData.lab_submissions = mergeByKey(localData.lab_submissions, labSubmissions, s => String(s.id || ''));
     if (students.length > 0) localData.students = mergeByKey(localData.students, students, s => String(s.student_id || s.id || '').toUpperCase());
-    if (teachers.length > 0) localData.teachers = mergeByKey(localData.teachers, teachers, t => String(t.username || t.email || '').toLowerCase());
+    if (teachers.length > 0) {
+      localData.teachers = mergeByKey(localData.teachers, teachers, t => String(t.username || t.email || '').toLowerCase(), (existing, clean, exTime, inTime) => {
+        const merged = { ...existing, ...clean };
+        const exPhoto = existing.profile_picture || existing.avatar || '';
+        const inPhoto = clean.profile_picture || clean.avatar || '';
+        const cleanExplicitlyCleared = Boolean(clean.photo_updated_at && !inPhoto && new Date(clean.photo_updated_at).getTime() >= exTime);
+        if (!inPhoto && exPhoto && !cleanExplicitlyCleared) {
+          merged.profile_picture = exPhoto;
+          merged.avatar = exPhoto;
+          merged.avatar_url = exPhoto;
+        }
+        return merged;
+      });
+    }
+    if (questionBanks.length > 0) {
+      const exQbSet = new Set((localData.excluded_question_bank || []).map(id => String(id).trim()));
+      localData.question_bank = mergeByKey(localData.question_bank || [], questionBanks, qb => String(qb.id || ''))
+        .filter(qb => !exQbSet.has(String(qb.id || '').trim()));
+    }
 
     const resolved = path.resolve(DB_FILE);
     const dir = path.dirname(resolved);
@@ -437,7 +470,7 @@ async function ensureMongoHydrated() {
   }
 }
 
-function writeDB(data) {
+function writeDB(data, options = {}) {
   try {
     const serialized = JSON.stringify(data, null, 2);
     const written = new Set();
@@ -457,7 +490,9 @@ function writeDB(data) {
     }
 
     // Real-time automatic background synchronization to MongoDB
-    autoStoreToMongoDB(data).catch(() => {});
+    if (!options.skipBackgroundMongo) {
+      autoStoreToMongoDB(data).catch(() => {});
+    }
 
     // Automatic real-time auto-store to PostgreSQL backend
     if (pgDb && typeof pgDb.syncLatest === 'function') {
@@ -469,6 +504,18 @@ function writeDB(data) {
     console.error("Error writing database file:", err);
     return false;
   }
+}
+
+// Await MongoDB sync cleanly before ending serverless HTTP responses
+async function flushWriteDB(data) {
+  const ok = writeDB(data, { skipBackgroundMongo: true });
+  try {
+    await Promise.race([
+      autoStoreToMongoDB(data),
+      new Promise(resolve => setTimeout(resolve, 2500))
+    ]);
+  } catch (e) {}
+  return ok;
 }
 
 // Automatically prune stale active sessions where heartbeat stopped (e.g. candidate closed tab/browser)
@@ -632,6 +679,245 @@ function verifyQuizSignature(quiz) {
   } catch (e) {
     return false;
   }
+}
+
+// ============================================================================
+// Automatic Class & Subject Question Bank Sync + Teacher Profile Helpers
+// ============================================================================
+function normalizeBaseCourseCode(rawCode, classSection) {
+  let code = String(rawCode || '').trim();
+  if (!code) return 'CS-301';
+  const parenMatch = code.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if (parenMatch) {
+    const inner = parenMatch[2].trim();
+    if (!classSection || inner.toUpperCase() === String(classSection).trim().toUpperCase() || /^[A-Z]{2,}[-\s]*\d+/i.test(inner)) {
+      code = parenMatch[1].trim();
+    }
+  }
+  return code.toUpperCase();
+}
+
+function resolveClassSectionForBank(rawClass, rawCode) {
+  let cls = String(rawClass || '').trim();
+  if (!cls && rawCode) {
+    const parenMatch = String(rawCode).match(/\(([^)]+)\)\s*$/);
+    if (parenMatch) cls = parenMatch[1].trim();
+  }
+  return (cls || 'BSCS-4A').toUpperCase();
+}
+
+function detectTopicForBank(q, fallbackTopic) {
+  if (q && q.topic && String(q.topic).trim() && String(q.topic).trim() !== 'General Topics') {
+    return String(q.topic).trim();
+  }
+  const text = `${(q && q.title) || ''} ${(q && (q.statement || q.question)) || ''}`.toLowerCase();
+  if (/array|pointer|2d|matrix|string/i.test(text)) return 'Arrays & Pointers';
+  if (/linked\s*list|node|singly|doubly|circular/i.test(text)) return 'Linked Lists';
+  if (/stack|queue|postfix|prefix|infix|fifo|lifo/i.test(text)) return 'Stacks & Queues';
+  if (/tree|bst|binary|avl|heap|traversal/i.test(text)) return 'Trees & BST';
+  if (/graph|bfs|dfs|dijkstra|shortest|adjacency/i.test(text)) return 'Graphs & Networks';
+  if (/oop|class|object|inherit|polymorph|encapsul|operator/i.test(text)) return 'OOP & Classes';
+  if (/sort|search|merge|quick|bubble|binary\s*search/i.test(text)) return 'Searching & Sorting';
+  if (/recurs|backtrack|dynamic\s*prog|fibonacci/i.test(text)) return 'Recursion & Backtracking';
+  if (/sql|database|schema|table|join|normal|3nf|er\s*diagram/i.test(text)) return 'Database Design';
+  if (fallbackTopic && String(fallbackTopic).trim()) return String(fallbackTopic).trim();
+  return 'General Topics';
+}
+
+function buildQuestionExclusionKey(courseCode, classSection, statement) {
+  return `${normalizeBaseCourseCode(courseCode, classSection)}::${resolveClassSectionForBank(classSection, courseCode)}::${String(statement || '').trim().toLowerCase()}`;
+}
+
+function syncQuestionToBankRecord(db, opts = {}) {
+  const q = opts.question;
+  if (!q) return false;
+  const stmt = String(q.statement || q.question || '').trim();
+  if (!stmt) return false;
+
+  if (!Array.isArray(db.question_bank)) db.question_bank = [];
+  if (!Array.isArray(db.excluded_question_bank)) db.excluded_question_bank = [];
+  if (!Array.isArray(db.excluded_question_bank_keys)) db.excluded_question_bank_keys = [];
+
+  const classSection = resolveClassSectionForBank(opts.class_section || q.class_section, opts.course_code || q.course_code);
+  const courseCode = normalizeBaseCourseCode(opts.course_code || q.course_code, classSection);
+  const exKey = buildQuestionExclusionKey(courseCode, classSection, stmt);
+
+  // Skip manually deleted questions during passive background sweep, but allow explicit saves
+  if (opts.respectExclusions && db.excluded_question_bank_keys.includes(exKey)) {
+    return false;
+  }
+
+  const rawType = String(q.type || 'coding').toLowerCase();
+  const normalizedType = rawType === 'mcq' ? 'theory' : rawType;
+  const topic = detectTopicForBank(q, opts.fallback_topic);
+  const cleanTitle = String(q.title || '').trim() ||
+    (opts.subject_name ? `${String(opts.subject_name).trim().slice(0, 32)} — ${stmt.slice(0, 44)}${stmt.length > 44 ? '...' : ''}` : stmt.slice(0, 60));
+  const parsedMarks = (q.marks !== undefined && q.marks !== null && q.marks !== '' && !isNaN(parseInt(q.marks, 10)))
+    ? Math.max(0, parseInt(q.marks, 10))
+    : 10;
+  const sourceQId = (q.id !== undefined && q.id !== null) ? String(q.id) : '';
+  const sourceId = opts.source_id ? String(opts.source_id) : '';
+
+  const existingIdx = db.question_bank.findIndex(x => {
+    const xClass = resolveClassSectionForBank(x.class_section, x.course_code);
+    const xCourse = normalizeBaseCourseCode(x.course_code, xClass);
+    if (xClass !== classSection || xCourse !== courseCode) return false;
+    if (sourceQId && x.source_q_id && String(x.source_q_id) === sourceQId && (!sourceId || String(x.source_id || '') === sourceId)) {
+      return true;
+    }
+    return String(x.statement || '').trim().toLowerCase() === stmt.toLowerCase();
+  });
+
+  if (!opts.respectExclusions && db.excluded_question_bank_keys.length > 0) {
+    db.excluded_question_bank_keys = db.excluded_question_bank_keys.filter(k => k !== exKey);
+  }
+
+  if (existingIdx >= 0) {
+    const existing = db.question_bank[existingIdx];
+    const updated = {
+      ...existing,
+      course_code: courseCode,
+      class_section: classSection,
+      subject_name: String(opts.subject_name || existing.subject_name || '').trim(),
+      teacher_name: String(opts.teacher_name || existing.teacher_name || 'Faculty Instructor').trim(),
+      topic: existing.source === 'manual' ? (existing.topic || topic) : topic,
+      title: cleanTitle || existing.title,
+      type: normalizedType,
+      statement: stmt,
+      marks: parsedMarks,
+      starter_code: q.starter_code !== undefined ? q.starter_code : (existing.starter_code || ''),
+      hints: String(q.hints || q.starter_text || existing.hints || '').trim(),
+      options: Array.isArray(q.options) ? q.options : (existing.options || []),
+      correct_index: parseInt(q.correct_index, 10) || existing.correct_index || 0,
+      source: existing.source === 'manual' ? 'manual' : (opts.source || existing.source || 'auto_sync'),
+      source_id: sourceId || existing.source_id || '',
+      source_q_id: sourceQId || existing.source_q_id || '',
+      updated_at: new Date().toISOString()
+    };
+    const changed = JSON.stringify(existing) !== JSON.stringify(updated);
+    db.question_bank[existingIdx] = updated;
+    return changed;
+  }
+
+  const newEntry = {
+    id: `QB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+    course_code: courseCode,
+    class_section: classSection,
+    subject_name: String(opts.subject_name || '').trim(),
+    teacher_name: String(opts.teacher_name || 'Faculty Instructor').trim(),
+    topic,
+    title: cleanTitle,
+    type: normalizedType,
+    statement: stmt,
+    marks: parsedMarks,
+    starter_code: q.starter_code || '',
+    hints: String(q.hints || q.starter_text || '').trim(),
+    options: Array.isArray(q.options) ? q.options : [],
+    correct_index: parseInt(q.correct_index, 10) || 0,
+    source: opts.source || 'auto_sync',
+    source_id: sourceId,
+    source_q_id: sourceQId,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  db.question_bank.push(newEntry);
+  return true;
+}
+
+function syncAssessmentQuestionsToBank(db, item, sourceType, opts = {}) {
+  if (!db || !item || !Array.isArray(item.questions) || item.questions.length === 0) return 0;
+  let syncedCount = 0;
+  const fallbackTopic = sourceType === 'lab_auto'
+    ? (item.lab_number || item.title || 'Lab Practical')
+    : (item.quiz_type || item.title || 'Exam Question');
+
+  item.questions.forEach(q => {
+    const changed = syncQuestionToBankRecord(db, {
+      question: q,
+      course_code: item.course_code,
+      class_section: item.class_section || item.section,
+      subject_name: item.subject_name || item.title,
+      teacher_name: item.teacher_name,
+      source: sourceType,
+      source_id: item.id,
+      fallback_topic: fallbackTopic,
+      respectExclusions: Boolean(opts.respectExclusions)
+    });
+    if (changed) syncedCount++;
+  });
+  return syncedCount;
+}
+
+function ensureAllAssetsSyncedToQuestionBank(db) {
+  if (!db) return 0;
+  let totalSynced = 0;
+  (db.labs || []).forEach(lab => {
+    totalSynced += syncAssessmentQuestionsToBank(db, lab, 'lab_auto', { respectExclusions: true });
+  });
+  (db.quizzes || []).forEach(quiz => {
+    totalSynced += syncAssessmentQuestionsToBank(db, quiz, 'quiz_auto', { respectExclusions: true });
+  });
+  return totalSynced;
+}
+
+function scoreTeacherMatch(t) {
+  const photo = t.profile_picture || t.avatar || t.avatar_url || '';
+  const hasDataPhoto = typeof photo === 'string' && photo.startsWith('data:image/') ? 2 : (photo ? 1 : 0);
+  const ts = new Date(t.photo_updated_at || t.updated_at || t.created_at || 0).getTime();
+  return hasDataPhoto * 1e14 + ts;
+}
+
+function findBestTeacherRecord(teachers, { email, username } = {}) {
+  const list = Array.isArray(teachers) ? teachers : [];
+  const qEmail = String(email || '').trim().toLowerCase();
+  const qUser = String(username || '').trim().toLowerCase();
+  const qTerm = qEmail || qUser;
+
+  const matches = list.filter(t => {
+    const tEmail = (t.email || '').trim().toLowerCase();
+    const tUser = (t.username || '').trim().toLowerCase();
+    const tId = (t.id || '').toString().trim().toLowerCase();
+    const tTchId = (t.teacher_id || '').toString().trim().toLowerCase();
+    const tName = (t.full_name || '').trim().toLowerCase();
+
+    if (qEmail && tEmail === qEmail) return true;
+    if (qUser && (tUser === qUser || tId === qUser || tTchId === qUser || tEmail === qUser || tName === qUser)) return true;
+    if (qEmail && tUser === qEmail) return true;
+    if (qTerm && tEmail && tEmail.split('@')[0] === qTerm) return true;
+    return false;
+  });
+
+  if (matches.length > 0) {
+    matches.sort((a, b) => scoreTeacherMatch(b) - scoreTeacherMatch(a));
+    return matches[0];
+  }
+  if (qTerm) {
+    const partial = list.filter(t => t.full_name && t.full_name.toLowerCase().includes(qTerm));
+    if (partial.length > 0) {
+      partial.sort((a, b) => scoreTeacherMatch(b) - scoreTeacherMatch(a));
+      return partial[0];
+    }
+  }
+  return null;
+}
+
+function applyTeacherPhotoUpdate(db, teacher, profilePic, timestampIso) {
+  if (!db || !teacher || profilePic === undefined) return;
+  const nowIso = timestampIso || new Date().toISOString();
+  const emailLow = (teacher.email || '').trim().toLowerCase();
+  const userLow = (teacher.username || '').trim().toLowerCase();
+  const targets = (db.teachers || []).filter(t =>
+    t === teacher ||
+    (emailLow && t.email && t.email.trim().toLowerCase() === emailLow) ||
+    (userLow && t.username && t.username.trim().toLowerCase() === userLow)
+  );
+  targets.forEach(t => {
+    t.profile_picture = profilePic;
+    t.avatar = profilePic;
+    t.avatar_url = profilePic;
+    t.photo_updated_at = nowIso;
+    t.updated_at = nowIso;
+  });
 }
 
 // Sanitize SMTP password by trimming surrounding whitespace while preserving internal spacing (essential for 16-character Google App Passwords like 'abcd efgh ijkl mnop')
@@ -1390,7 +1676,10 @@ async function requestListener(req, res) {
         db.excluded_quizzes = db.excluded_quizzes.filter(qid => String(qid).trim() !== String(newQuiz.id).trim());
       }
 
-      writeDB(db);
+      // Automatically sync all exam questions into that class & subject's Question Bank
+      syncAssessmentQuestionsToBank(db, newQuiz, 'quiz_auto');
+
+      await flushWriteDB(db);
       if (pgDb && typeof pgDb.saveQuiz === 'function') {
         pgDb.saveQuiz(newQuiz).catch(e => console.warn("⚠️ [PostgreSQL] Quiz auto-store warning:", e.message));
       }
@@ -1497,10 +1786,7 @@ async function requestListener(req, res) {
 
       if (!db.teachers) db.teachers = [];
 
-      const duplicate = db.teachers.find(t =>
-        (t.email && t.email.toLowerCase() === normEmail) ||
-        (t.username && t.username.toLowerCase() === normUsername)
-      );
+      const duplicate = findBestTeacherRecord(db.teachers, { email: normEmail, username: effectiveUsername || normEmail });
 
       if (duplicate) {
         const inputPass = password.trim();
@@ -1514,25 +1800,27 @@ async function requestListener(req, res) {
           if (full_name) duplicate.full_name = full_name.trim();
           if (effectiveDept) duplicate.department = effectiveDept;
           if (phone) duplicate.phone = phone.trim();
+          duplicate.updated_at = new Date().toISOString();
 
           // Sync across any duplicate teacher entries
           if (db.teachers) {
             db.teachers.forEach(t => {
-              if ((t.email && t.email.toLowerCase() === normEmail) || (t.username && t.username.toLowerCase() === normUsername)) {
+              if ((t.email && t.email.toLowerCase() === normEmail) || (effectiveUsername && t.username && t.username.toLowerCase() === effectiveUsername.toLowerCase())) {
                 t.password = inputPass;
                 if (full_name) t.full_name = full_name.trim();
                 if (effectiveDept) t.department = effectiveDept;
                 if (phone) t.phone = phone.trim();
+                t.updated_at = duplicate.updated_at;
               }
             });
           }
-          writeDB(db);
+          await flushWriteDB(db);
 
           return sendJSON(res, 200, {
             success: true,
             message: "Instructor account verified and authenticated successfully!",
             teacher: {
-              username: duplicate.username || normUsername,
+              username: duplicate.username || effectiveUsername,
               full_name: duplicate.full_name,
               email: duplicate.email || normEmail,
               department: duplicate.department || effectiveDept,
@@ -1540,6 +1828,7 @@ async function requestListener(req, res) {
               phone: duplicate.phone || "",
               profile_picture: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
               avatar: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
+              updated_at: duplicate.updated_at || duplicate.created_at || "",
               role: duplicate.role || "Instructor / Examiner"
             }
           });
@@ -1552,6 +1841,7 @@ async function requestListener(req, res) {
         });
       }
 
+      const regNowIso = new Date().toISOString();
       const newTeacher = {
         id: `TCH-${Date.now()}`,
         teacher_id: `TCH-${Date.now()}`,
@@ -1563,13 +1853,15 @@ async function requestListener(req, res) {
         designation: (body.designation || '').trim(),
         profile_picture: (body.profile_picture || body.avatar || ''),
         avatar: (body.profile_picture || body.avatar || ''),
+        avatar_url: (body.profile_picture || body.avatar || ''),
         role: "Instructor / Examiner",
         password: password.trim(),
-        created_at: new Date().toISOString()
+        created_at: regNowIso,
+        updated_at: regNowIso
       };
 
       db.teachers.push(newTeacher);
-      writeDB(db);
+      await flushWriteDB(db);
 
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
@@ -1587,6 +1879,7 @@ async function requestListener(req, res) {
           phone: newTeacher.phone || "",
           profile_picture: newTeacher.profile_picture || "",
           avatar: newTeacher.avatar || "",
+          updated_at: newTeacher.updated_at,
           role: newTeacher.role
         }
       });
@@ -1611,14 +1904,7 @@ async function requestListener(req, res) {
 
       if (!db.teachers) db.teachers = [];
 
-      let teacher = db.teachers.find(t =>
-        (t.email && t.email.toLowerCase() === inputEmail) ||
-        (t.username && t.username.toLowerCase() === inputEmail) ||
-        (t.teacher_id && t.teacher_id.toLowerCase() === inputEmail) ||
-        (t.id && t.id.toLowerCase() === inputEmail) ||
-        (t.full_name && t.full_name.toLowerCase() === inputEmail) ||
-        (t.email && t.email.toLowerCase().split('@')[0] === inputEmail)
-      );
+      let teacher = findBestTeacherRecord(db.teachers, { email: inputEmail, username: inputEmail });
 
       if (!teacher && (inputEmail === 'abdulrehmanhamid107@gmail.com' || inputEmail === 'admin' || inputEmail === 'abdulrehman')) {
         teacher = {
@@ -1634,7 +1920,7 @@ async function requestListener(req, res) {
           created_at: new Date().toISOString()
         };
         db.teachers.push(teacher);
-        writeDB(db);
+        await flushWriteDB(db);
       }
 
       if (!teacher) {
@@ -1697,7 +1983,7 @@ async function requestListener(req, res) {
             }
           });
         }
-        writeDB(db);
+        await flushWriteDB(db);
       }
 
       return sendJSON(res, 200, {
@@ -1714,6 +2000,8 @@ async function requestListener(req, res) {
           phone: teacher.phone || "",
           profile_picture: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
           avatar: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          updated_at: teacher.updated_at || teacher.created_at || "",
+          photo_updated_at: teacher.photo_updated_at || "",
           role: teacher.role || "Instructor / Examiner"
         }
       });
@@ -1728,24 +2016,7 @@ async function requestListener(req, res) {
       const qEmail = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
       const qUser = (parsedUrl.searchParams.get('username') || parsedUrl.searchParams.get('teacher_id') || parsedUrl.searchParams.get('id') || "").trim().toLowerCase();
       const db = readDB();
-      let teacher = null;
-      if (qEmail) {
-        teacher = (db.teachers || []).find(t => t.email && t.email.toLowerCase() === qEmail);
-      }
-      if (!teacher && qUser) {
-        teacher = (db.teachers || []).find(t =>
-          (t.username && t.username.toLowerCase() === qUser) ||
-          (t.id && String(t.id).toLowerCase() === qUser) ||
-          (t.email && t.email.toLowerCase() === qUser) ||
-          (t.full_name && t.full_name.toLowerCase() === qUser)
-        );
-      }
-      if (!teacher && (qEmail || qUser)) {
-        const queryTerm = qEmail || qUser;
-        teacher = (db.teachers || []).find(t =>
-          t.full_name && t.full_name.toLowerCase().includes(queryTerm)
-        );
-      }
+      let teacher = (qEmail || qUser) ? findBestTeacherRecord(db.teachers, { email: qEmail, username: qUser }) : null;
       if (!teacher && !qEmail && !qUser && (db.teachers || []).length > 0) {
         teacher = db.teachers[0];
       }
@@ -1762,8 +2033,10 @@ async function requestListener(req, res) {
           department: teacher.department,
           designation: teacher.designation || "Lead Course Examiner & Proctor",
           phone: teacher.phone || "",
-          profile_picture: teacher.profile_picture || teacher.avatar || "",
-          avatar: teacher.profile_picture || teacher.avatar || "",
+          profile_picture: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          avatar: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          updated_at: teacher.updated_at || teacher.created_at || "",
+          photo_updated_at: teacher.photo_updated_at || "",
           created_at: teacher.created_at,
           exams_created: myQuizzes.length,
           total_submissions: (db.submissions || []).length
@@ -1790,14 +2063,8 @@ async function requestListener(req, res) {
       }
       const db = readDB();
       if (!db.teachers) db.teachers = [];
-      let teacher = db.teachers.find(t =>
-        (username && t.username && t.username.toLowerCase() === username) ||
-        (email && t.email && t.email.toLowerCase() === email.toLowerCase()) ||
-        (username && t.email && t.email.toLowerCase() === username) ||
-        (email && t.username && t.username.toLowerCase() === email.toLowerCase()) ||
-        (username && t.id && String(t.id).toLowerCase() === username) ||
-        (username && t.teacher_id && String(t.teacher_id).toLowerCase() === username)
-      );
+      let teacher = findBestTeacherRecord(db.teachers, { email, username });
+      const nowIso = new Date().toISOString();
       if (!teacher && (username || email)) {
         teacher = {
           id: `TCH-${Date.now()}`,
@@ -1811,7 +2078,9 @@ async function requestListener(req, res) {
           profile_picture: profilePic || '',
           avatar: profilePic || '',
           avatar_url: profilePic || '',
-          created_at: new Date().toISOString()
+          created_at: nowIso,
+          updated_at: nowIso,
+          photo_updated_at: profilePic !== undefined ? nowIso : ''
         };
         db.teachers.push(teacher);
       }
@@ -1819,29 +2088,39 @@ async function requestListener(req, res) {
         return sendJSON(res, 404, { success: false, message: "Instructor record not found." });
       }
       const oldName = teacher.full_name;
-      teacher.full_name = fullName;
+      if (fullName) teacher.full_name = fullName;
       if (email) teacher.email = email;
       if (department) teacher.department = department;
       if (body.designation !== undefined) teacher.designation = designation;
       if (body.phone !== undefined) teacher.phone = phone;
+      teacher.updated_at = nowIso;
+
+      // Sync text metadata across duplicate teacher records
+      const emailLow = (teacher.email || '').trim().toLowerCase();
+      const userLow = (teacher.username || '').trim().toLowerCase();
+      db.teachers.forEach(t => {
+        if ((emailLow && t.email && t.email.trim().toLowerCase() === emailLow) ||
+            (userLow && t.username && t.username.trim().toLowerCase() === userLow)) {
+          if (fullName) t.full_name = fullName;
+          if (email) t.email = email;
+          if (department) t.department = department;
+          if (body.designation !== undefined) t.designation = designation;
+          if (body.phone !== undefined) t.phone = phone;
+          t.updated_at = nowIso;
+        }
+      });
 
       // Handle profile picture update / upload / removal
       if (profilePic !== undefined) {
-        teacher.profile_picture = profilePic;
-        teacher.avatar = profilePic;
-        teacher.avatar_url = profilePic;
+        applyTeacherPhotoUpdate(db, teacher, profilePic, nowIso);
         if (typeof profilePic === 'string' && profilePic.startsWith('data:image/')) {
           try {
-            let storageService = null;
-            try {
-              storageService = require('./services/storageService');
-            } catch (e1) {
-              try {
-                storageService = require('./backend/services/storageService');
-              } catch (e2) {}
+            let sSvc = storageService;
+            if (!sSvc) {
+              try { sSvc = require('./services/storageService'); } catch (e1) { try { sSvc = require('./backend/services/storageService'); } catch (e2) {} }
             }
-            if (storageService && typeof storageService.saveProfilePicture === 'function') {
-              storageService.saveProfilePicture({
+            if (sSvc && typeof sSvc.saveProfilePicture === 'function') {
+              sSvc.saveProfilePicture({
                 userType: 'teacher',
                 userId: teacher.username || teacher.id || 'teacher',
                 dataOrBuffer: profilePic
@@ -1849,27 +2128,18 @@ async function requestListener(req, res) {
             }
           } catch (imgErr) {}
         }
-        // Also sync across any duplicate records for this teacher
-        if (db.teachers) {
-          db.teachers.forEach(t => {
-            if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
-                (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
-              t.profile_picture = profilePic;
-              t.avatar = profilePic;
-              t.avatar_url = profilePic;
-            }
-          });
-        }
       }
 
       // Update authored quizzes to reflect updated instructor name
-      (db.quizzes || []).forEach(q => {
-        if (q.teacher_name === oldName || q.teacher_name === username || (teacher.username && q.teacher_name === teacher.username)) {
-          q.teacher_name = fullName;
-        }
-      });
+      if (fullName) {
+        (db.quizzes || []).forEach(q => {
+          if (q.teacher_name === oldName || q.teacher_name === username || (teacher.username && q.teacher_name === teacher.username)) {
+            q.teacher_name = fullName;
+          }
+        });
+      }
 
-      writeDB(db);
+      await flushWriteDB(db);
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(teacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher profile auto-store warning:", e.message));
       }
@@ -1883,8 +2153,10 @@ async function requestListener(req, res) {
           department: teacher.department,
           designation: teacher.designation || "",
           phone: teacher.phone || "",
-          profile_picture: teacher.profile_picture || teacher.avatar || "",
-          avatar: teacher.profile_picture || teacher.avatar || ""
+          profile_picture: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          avatar: teacher.profile_picture || teacher.avatar || teacher.avatar_url || "",
+          updated_at: teacher.updated_at,
+          photo_updated_at: teacher.photo_updated_at || ""
         }
       });
     } catch (err) {
@@ -1895,22 +2167,29 @@ async function requestListener(req, res) {
   // 3e. Update Quiz Questions & Marks
   if (req.method === 'POST' && pathname === '/api/quiz/questions/update') {
     try {
-      const { quiz_id, questions } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const { quiz_id, questions, course_code, class_section, title, teacher_name } = body;
       const db = readDB();
       let targetQuiz = db.quizzes.find(q => q.id === (quiz_id || "QUIZ-CS201"));
       if (!targetQuiz) {
         targetQuiz = {
           id: quiz_id || "QUIZ-CS201",
-          title: "Examination Paper",
-          course_code: "CS-201",
+          title: title || "Examination Paper",
+          course_code: course_code || "CS-201",
           quiz_type: "Midterm Exam",
-          class_section: "BSCS-4A",
+          class_section: class_section || "BSCS-4A",
+          teacher_name: teacher_name || "Course Instructor",
           duration_minutes: 60,
           access_code: "123456",
           questions: questions || []
         };
         if (!db.quizzes) db.quizzes = [];
         db.quizzes.push(targetQuiz);
+      } else {
+        if (course_code && !targetQuiz.course_code) targetQuiz.course_code = course_code;
+        if (class_section && !targetQuiz.class_section) targetQuiz.class_section = class_section;
+        if (title && !targetQuiz.title) targetQuiz.title = title;
+        if (teacher_name && !targetQuiz.teacher_name) targetQuiz.teacher_name = teacher_name;
       }
 
       targetQuiz.questions = questions || [];
@@ -1922,7 +2201,10 @@ async function requestListener(req, res) {
         db.excluded_quizzes = db.excluded_quizzes.filter(qid => String(qid).trim() !== String(targetQuiz.id).trim());
       }
 
-      writeDB(db);
+      // Automatically sync all exam questions into that class & subject's Question Bank
+      syncAssessmentQuestionsToBank(db, targetQuiz, 'quiz_auto');
+
+      await flushWriteDB(db);
 
       const totalMarks = (targetQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
 
@@ -3417,6 +3699,7 @@ async function requestListener(req, res) {
       }
 
       const db = readDB();
+      const nowIso = new Date().toISOString();
       if (isStudent) {
         const normStudentId = targetUserId.toUpperCase();
         if (!db.students) db.students = [];
@@ -3424,7 +3707,7 @@ async function requestListener(req, res) {
         if (student) {
           student.avatar = savedUrl;
           student.profile_picture = savedUrl;
-          student.updated_at = new Date().toISOString();
+          student.updated_at = nowIso;
         } else {
           student = {
             student_id: normStudentId,
@@ -3434,7 +3717,8 @@ async function requestListener(req, res) {
             profile_picture: savedUrl,
             department: 'Computer Science',
             section: 'BSCS-4A',
-            created_at: new Date().toISOString()
+            created_at: nowIso,
+            updated_at: nowIso
           };
           db.students.push(student);
         }
@@ -3445,19 +3729,8 @@ async function requestListener(req, res) {
       } else {
         const normUsername = targetUserId.toLowerCase();
         if (!db.teachers) db.teachers = [];
-        let teacher = db.teachers.find(t =>
-          (t.username && t.username.toLowerCase() === normUsername) ||
-          (t.email && t.email.toLowerCase() === normUsername) ||
-          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername) ||
-          (t.id && String(t.id).toLowerCase() === normUsername) ||
-          (t.full_name && t.full_name.toLowerCase() === normUsername)
-        );
-        if (teacher) {
-          teacher.avatar_url = savedUrl;
-          teacher.profile_picture = savedUrl;
-          teacher.avatar = savedUrl;
-          teacher.updated_at = new Date().toISOString();
-        } else {
+        let teacher = findBestTeacherRecord(db.teachers, { email: normUsername, username: normUsername });
+        if (!teacher) {
           teacher = {
             id: `TCH-${Date.now()}`,
             teacher_id: targetUserId,
@@ -3467,20 +3740,16 @@ async function requestListener(req, res) {
             avatar_url: savedUrl,
             profile_picture: savedUrl,
             avatar: savedUrl,
-            department: 'Computer Science'
+            department: 'Computer Science',
+            created_at: nowIso,
+            updated_at: nowIso,
+            photo_updated_at: nowIso
           };
           db.teachers.push(teacher);
         }
-        db.teachers.forEach(t => {
-          if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
-              (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
-            t.profile_picture = savedUrl;
-            t.avatar = savedUrl;
-            t.avatar_url = savedUrl;
-          }
-        });
+        applyTeacherPhotoUpdate(db, teacher, savedUrl, nowIso);
       }
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,
@@ -3516,13 +3785,14 @@ async function requestListener(req, res) {
       }
 
       const db = readDB();
+      const nowIso = new Date().toISOString();
       if (isStudent) {
         const normStudentId = targetUserId.toUpperCase();
         let student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
         if (student) {
           student.avatar = '';
           student.profile_picture = '';
-          student.updated_at = new Date().toISOString();
+          student.updated_at = nowIso;
         }
         if (db.active_sessions && db.active_sessions[normStudentId]) {
           db.active_sessions[normStudentId].avatar = '';
@@ -3530,30 +3800,23 @@ async function requestListener(req, res) {
         }
       } else {
         const normUsername = targetUserId.toLowerCase();
-        let teacher = (db.teachers || []).find(t =>
-          (t.username && t.username.toLowerCase() === normUsername) ||
-          (t.email && t.email.toLowerCase() === normUsername) ||
-          (t.teacher_id && t.teacher_id.toLowerCase() === normUsername) ||
-          (t.id && String(t.id).toLowerCase() === normUsername)
-        );
+        const teacher = findBestTeacherRecord(db.teachers, { email: normUsername, username: normUsername });
         if (teacher) {
-          teacher.avatar_url = '';
-          teacher.profile_picture = '';
-          teacher.avatar = '';
-          teacher.updated_at = new Date().toISOString();
+          applyTeacherPhotoUpdate(db, teacher, '', nowIso);
+        } else {
+          (db.teachers || []).forEach(t => {
+            if ((t.email && t.email.toLowerCase() === normUsername) ||
+                (t.username && t.username.toLowerCase() === normUsername)) {
+              t.avatar_url = '';
+              t.profile_picture = '';
+              t.avatar = '';
+              t.photo_updated_at = nowIso;
+              t.updated_at = nowIso;
+            }
+          });
         }
-        (db.teachers || []).forEach(t => {
-          if ((t.email && t.email.toLowerCase() === normUsername) ||
-              (t.username && t.username.toLowerCase() === normUsername) ||
-              (teacher && t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
-              (teacher && t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
-            t.avatar_url = '';
-            t.profile_picture = '';
-            t.avatar = '';
-          }
-        });
       }
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,
@@ -3573,25 +3836,20 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: 'User ID is required.' });
       }
 
+      const db = readDB();
       let url = null;
-      if (storageService && typeof storageService.getProfilePictureUrl === 'function') {
-        url = storageService.getProfilePictureUrl({ userType, userId: targetUserId });
+      if (userType === 'student') {
+        const normStudentId = targetUserId.toUpperCase();
+        const student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (student) url = student.avatar || student.profile_picture || null;
+      } else {
+        const normUsername = targetUserId.toLowerCase();
+        const teacher = findBestTeacherRecord(db.teachers, { email: normUsername, username: normUsername });
+        if (teacher) url = teacher.profile_picture || teacher.avatar || teacher.avatar_url || null;
       }
 
-      const db = readDB();
-      if (!url) {
-        if (userType === 'student') {
-          const normStudentId = targetUserId.toUpperCase();
-          const student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
-          if (student) url = student.avatar || student.profile_picture || null;
-        } else {
-          const normUsername = targetUserId.toLowerCase();
-          const teacher = (db.teachers || []).find(t =>
-            (t.username && t.username.toLowerCase() === normUsername) ||
-            (t.teacher_id && t.teacher_id.toLowerCase() === normUsername)
-          );
-          if (teacher) url = teacher.avatar_url || teacher.profile_picture || null;
-        }
+      if (!url && storageService && typeof storageService.getProfilePictureUrl === 'function') {
+        url = storageService.getProfilePictureUrl({ userType, userId: targetUserId });
       }
 
       return sendJSON(res, 200, {
@@ -3853,8 +4111,12 @@ async function requestListener(req, res) {
   // 8. Teacher: Get Active Sessions & Submissions & Labs
   if (req.method === 'GET' && pathname === '/api/teacher/dashboard-data') {
     const db = readDB();
-    if (pruneStaleActiveSessions(db)) {
-      writeDB(db);
+    let dbModified = pruneStaleActiveSessions(db);
+    if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
+      dbModified = true;
+    }
+    if (dbModified) {
+      await flushWriteDB(db);
     }
     // Enrich active sessions with quiz & teacher metadata
     if (db.active_sessions && typeof db.active_sessions === 'object') {
@@ -3873,6 +4135,28 @@ async function requestListener(req, res) {
         }
       });
     }
+
+    const qTeacherEmail = (parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email') || '').trim().toLowerCase();
+    const qTeacherUser = (parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username') || '').trim().toLowerCase();
+    let matchedTeacherProfile = null;
+    if (qTeacherEmail || qTeacherUser) {
+      const foundT = findBestTeacherRecord(db.teachers, { email: qTeacherEmail, username: qTeacherUser });
+      if (foundT) {
+        matchedTeacherProfile = {
+          username: foundT.username,
+          full_name: foundT.full_name,
+          email: foundT.email,
+          department: foundT.department,
+          designation: foundT.designation || '',
+          phone: foundT.phone || '',
+          profile_picture: foundT.profile_picture || foundT.avatar || foundT.avatar_url || '',
+          avatar: foundT.profile_picture || foundT.avatar || foundT.avatar_url || '',
+          updated_at: foundT.updated_at || foundT.created_at || '',
+          photo_updated_at: foundT.photo_updated_at || ''
+        };
+      }
+    }
+
     return sendJSON(res, 200, {
       success: true,
       active_sessions: db.active_sessions || {},
@@ -3882,7 +4166,10 @@ async function requestListener(req, res) {
       labs: db.labs || [],
       lab_subjects: db.lab_subjects || [],
       lab_submissions: db.lab_submissions || [],
-      classes: db.classes || []
+      classes: db.classes || [],
+      question_bank: db.question_bank || [],
+      excluded_question_bank: db.excluded_question_bank || [],
+      teacher_profile: matchedTeacherProfile
     });
   }
 
@@ -3896,10 +4183,13 @@ async function requestListener(req, res) {
       if (!db.lab_subjects) db.lab_subjects = [];
       if (!db.quizzes) db.quizzes = [];
       if (!db.labs) db.labs = [];
+      if (!db.question_bank) db.question_bank = [];
+      if (!db.teachers) db.teachers = [];
       if (!db.excluded_classes) db.excluded_classes = [];
       if (!db.excluded_subjects) db.excluded_subjects = [];
       if (!db.excluded_quizzes) db.excluded_quizzes = [];
       if (!db.excluded_labs) db.excluded_labs = [];
+      if (!db.excluded_question_bank) db.excluded_question_bank = [];
 
       const appendUnique = (targetArr, items, normFn) => {
         const existingNorm = new Set((targetArr || []).map(normFn));
@@ -3917,16 +4207,19 @@ async function requestListener(req, res) {
       appendUnique(db.excluded_subjects, body.excluded_subjects, s => String(s || '').trim().toLowerCase());
       appendUnique(db.excluded_quizzes, body.excluded_quizzes, s => String(s || '').trim());
       appendUnique(db.excluded_labs, body.excluded_labs, s => String(s || '').trim());
+      appendUnique(db.excluded_question_bank, body.excluded_question_bank, s => String(s || '').trim());
 
       const exClassSet = new Set(db.excluded_classes.map(c => String(c).trim().toUpperCase()));
       const exSubjSet = new Set(db.excluded_subjects.map(s => String(s).trim().toUpperCase()));
       const exQuizSet = new Set(db.excluded_quizzes.map(q => String(q).trim()));
       const exLabSet = new Set(db.excluded_labs.map(l => String(l).trim()));
+      const exQbSet = new Set(db.excluded_question_bank.map(q => String(q).trim()));
 
       db.classes = db.classes.filter(c => !exClassSet.has(String(c.id || '').toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
       db.lab_subjects = db.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()));
       db.quizzes = db.quizzes.filter(q => !exQuizSet.has(String(q.id || '').trim()));
       db.labs = db.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
+      db.question_bank = db.question_bank.filter(qb => !exQbSet.has(String(qb.id || '').trim()));
 
       if (Array.isArray(body.custom_classes)) {
         body.custom_classes.forEach(cc => {
@@ -3972,9 +4265,12 @@ async function requestListener(req, res) {
             const incomingTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
               db.quizzes[idx] = signQuizRecord({ ...db.quizzes[idx], ...cq });
+              syncAssessmentQuestionsToBank(db, db.quizzes[idx], 'quiz_auto', { respectExclusions: true });
             }
           } else {
-            db.quizzes.unshift(signQuizRecord({ ...cq }));
+            const rec = signQuizRecord({ ...cq });
+            db.quizzes.unshift(rec);
+            syncAssessmentQuestionsToBank(db, rec, 'quiz_auto', { respectExclusions: true });
           }
         });
       }
@@ -3990,21 +4286,93 @@ async function requestListener(req, res) {
             const incomingTs = new Date(cl.updated_at || cl.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
               db.labs[idx] = { ...db.labs[idx], ...cl };
+              syncAssessmentQuestionsToBank(db, db.labs[idx], 'lab_auto', { respectExclusions: true });
             }
           } else {
             db.labs.unshift(cl);
+            syncAssessmentQuestionsToBank(db, cl, 'lab_auto', { respectExclusions: true });
           }
         });
       }
 
-      writeDB(db);
+      if (Array.isArray(body.custom_question_bank)) {
+        body.custom_question_bank.forEach(cqb => {
+          if (!cqb || !cqb.id) return;
+          const cleanId = String(cqb.id).trim();
+          if (exQbSet.has(cleanId)) return;
+          const idx = db.question_bank.findIndex(q => String(q.id).trim() === cleanId);
+          if (idx >= 0) {
+            const existingTs = new Date(db.question_bank[idx].updated_at || db.question_bank[idx].created_at || 0).getTime();
+            const incomingTs = new Date(cqb.updated_at || cqb.created_at || 0).getTime();
+            if (incomingTs >= existingTs) {
+              db.question_bank[idx] = { ...db.question_bank[idx], ...cqb };
+            }
+          } else {
+            db.question_bank.push(cqb);
+          }
+        });
+      }
+
+      ensureAllAssetsSyncedToQuestionBank(db);
+
+      // Reconcile teacher profile & avatar across stateless Vercel containers
+      let syncedTeacherOut = null;
+      if (body.teacher_profile && typeof body.teacher_profile === 'object') {
+        const tp = body.teacher_profile;
+        const tpEmail = (tp.email || '').trim().toLowerCase();
+        const tpUser = (tp.username || '').trim().toLowerCase();
+        let targetT = (tpEmail || tpUser) ? findBestTeacherRecord(db.teachers, { email: tpEmail, username: tpUser }) : null;
+        if (!targetT && (tpEmail || tpUser)) {
+          targetT = {
+            id: `TCH-${Date.now()}`,
+            teacher_id: `TCH-${Date.now()}`,
+            username: tpUser || tpEmail,
+            email: tp.email || tpUser,
+            full_name: tp.full_name || 'Faculty Instructor',
+            department: tp.department || 'Computer Science & Engineering',
+            designation: tp.designation || '',
+            phone: tp.phone || '',
+            profile_picture: tp.profile_picture || '',
+            avatar: tp.profile_picture || '',
+            avatar_url: tp.profile_picture || '',
+            created_at: new Date().toISOString(),
+            updated_at: tp.updated_at || new Date().toISOString(),
+            photo_updated_at: tp.photo_updated_at || ''
+          };
+          db.teachers.push(targetT);
+        } else if (targetT) {
+          const srvPhotoTs = new Date(targetT.photo_updated_at || targetT.updated_at || 0).getTime();
+          const incPhotoTs = new Date(tp.photo_updated_at || tp.updated_at || 0).getTime();
+          const incHasPhoto = typeof tp.profile_picture === 'string' && tp.profile_picture.startsWith('data:image/');
+          const srvHasPhoto = typeof (targetT.profile_picture || '') === 'string' && (targetT.profile_picture || '').startsWith('data:image/');
+          if (incHasPhoto && (!srvHasPhoto || incPhotoTs >= srvPhotoTs)) {
+            applyTeacherPhotoUpdate(db, targetT, tp.profile_picture, tp.photo_updated_at || tp.updated_at || new Date().toISOString());
+          }
+        }
+        if (targetT) {
+          syncedTeacherOut = {
+            username: targetT.username,
+            full_name: targetT.full_name,
+            email: targetT.email,
+            department: targetT.department,
+            profile_picture: targetT.profile_picture || targetT.avatar || '',
+            updated_at: targetT.updated_at || '',
+            photo_updated_at: targetT.photo_updated_at || ''
+          };
+        }
+      }
+
+      await flushWriteDB(db);
       return sendJSON(res, 200, {
         success: true,
         synchronized: true,
         quizzes: db.quizzes,
         labs: db.labs,
         classes: db.classes,
-        lab_subjects: db.lab_subjects
+        lab_subjects: db.lab_subjects,
+        question_bank: db.question_bank,
+        excluded_question_bank: db.excluded_question_bank,
+        teacher_profile: syncedTeacherOut
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -4666,7 +5034,10 @@ async function requestListener(req, res) {
         db.excluded_labs = db.excluded_labs.filter(lid => String(lid).trim() !== String(updatedLab.id).trim());
       }
 
-      writeDB(db);
+      // Automatically sync all lab questions into that class & subject's Question Bank
+      syncAssessmentQuestionsToBank(db, updatedLab, 'lab_auto');
+
+      await flushWriteDB(db);
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -4722,7 +5093,7 @@ async function requestListener(req, res) {
       if (cleanLabId && !db.excluded_labs.includes(cleanLabId)) {
         db.excluded_labs.push(cleanLabId);
       }
-      writeDB(db);
+      await flushWriteDB(db);
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query('DELETE FROM labs WHERE id = $1', [id])
@@ -4766,7 +5137,7 @@ async function requestListener(req, res) {
         type: question.type || 'coding',
         statement: (question.statement || "").trim(),
         starter_code: question.starter_code || "",
-        marks: parseInt(question.marks, 10) || 5,
+        marks: (question.marks !== undefined && question.marks !== null && question.marks !== '' && !isNaN(parseInt(question.marks, 10))) ? Math.max(0, parseInt(question.marks, 10)) : 5,
         hints: (question.hints || "").trim(),
         options: question.options || []
       };
@@ -4780,7 +5151,19 @@ async function requestListener(req, res) {
       targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       targetLab.updated_at = new Date().toISOString();
 
-      writeDB(db);
+      // Automatically store/update this practical question in that class & subject's Question Bank
+      syncQuestionToBankRecord(db, {
+        question: updatedQuestion,
+        course_code: targetLab.course_code,
+        class_section: targetLab.class_section,
+        subject_name: targetLab.subject_name || targetLab.title,
+        teacher_name: targetLab.teacher_name,
+        source: 'lab_auto',
+        source_id: targetLab.id,
+        fallback_topic: targetLab.lab_number || targetLab.title || 'Lab Practical'
+      });
+
+      await flushWriteDB(db);
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -4885,25 +5268,29 @@ async function requestListener(req, res) {
     try {
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
+      if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
+        await flushWriteDB(db);
+      }
 
-      const queryCourse = (parsedUrl.searchParams.get('course_code') || '').trim().toLowerCase();
+      const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
+      const queryCourse = (rawCourse && rawCourse.toLowerCase() !== 'all') ? normalizeBaseCourseCode(rawCourse).toLowerCase() : '';
       const queryClass = (parsedUrl.searchParams.get('class_section') || '').trim().toLowerCase();
       const queryTopic = (parsedUrl.searchParams.get('topic') || '').trim().toLowerCase();
       const queryType = (parsedUrl.searchParams.get('type') || '').trim().toLowerCase();
       const querySearch = (parsedUrl.searchParams.get('search') || '').trim().toLowerCase();
 
       let list = db.question_bank;
-      if (queryCourse && queryCourse !== 'all') {
-        list = list.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      if (queryCourse) {
+        list = list.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
       if (queryClass && queryClass !== 'all') {
-        list = list.filter(q => (q.class_section || '').toLowerCase() === queryClass);
+        list = list.filter(q => (q.class_section || '').trim().toLowerCase() === queryClass);
       }
       if (queryTopic && queryTopic !== 'all') {
-        list = list.filter(q => (q.topic || '').toLowerCase() === queryTopic);
+        list = list.filter(q => (q.topic || '').trim().toLowerCase() === queryTopic);
       }
       if (queryType && queryType !== 'all') {
-        list = list.filter(q => (q.type || '').toLowerCase() === queryType);
+        list = list.filter(q => (q.type || '').trim().toLowerCase() === queryType);
       }
       if (querySearch) {
         list = list.filter(q =>
@@ -4914,11 +5301,11 @@ async function requestListener(req, res) {
       }
 
       let topicSource = db.question_bank;
-      if (queryCourse && queryCourse !== 'all') {
-        topicSource = topicSource.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      if (queryCourse) {
+        topicSource = topicSource.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
       if (queryClass && queryClass !== 'all') {
-        topicSource = topicSource.filter(q => (q.class_section || '').toLowerCase() === queryClass);
+        topicSource = topicSource.filter(q => (q.class_section || '').trim().toLowerCase() === queryClass);
       }
       const topics = [...new Set(topicSource.map(q => q.topic).filter(Boolean))].sort();
 
@@ -4958,11 +5345,15 @@ async function requestListener(req, res) {
     try {
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
+      if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
+        await flushWriteDB(db);
+      }
 
-      const queryCourse = (parsedUrl.searchParams.get('course_code') || '').trim().toLowerCase();
+      const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
+      const queryCourse = (rawCourse && rawCourse.toLowerCase() !== 'all') ? normalizeBaseCourseCode(rawCourse).toLowerCase() : '';
       let list = db.question_bank;
-      if (queryCourse && queryCourse !== 'all') {
-        list = list.filter(q => (q.course_code || '').toLowerCase() === queryCourse);
+      if (queryCourse) {
+        list = list.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
 
       const topicCounts = {};
@@ -4998,35 +5389,48 @@ async function requestListener(req, res) {
       const payload = await parseJSONBody(req);
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
+      if (!db.excluded_question_bank) db.excluded_question_bank = [];
 
       const qId = payload.id || `QB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`;
       const existingIdx = db.question_bank.findIndex(q => q.id === qId);
+      const classSection = resolveClassSectionForBank(payload.class_section || 'BSCS-4A', payload.course_code);
+      const courseCode = normalizeBaseCourseCode(payload.course_code || 'CS-301', classSection);
+      const parsedMarks = (payload.marks !== undefined && payload.marks !== null && payload.marks !== '' && !isNaN(parseInt(payload.marks, 10)))
+        ? Math.max(0, parseInt(payload.marks, 10))
+        : 10;
 
       const item = {
         id: qId,
-        course_code: (payload.course_code || 'CS-301').trim(),
-        class_section: (payload.class_section || 'BSCS-4A').trim(),
+        course_code: courseCode,
+        class_section: classSection,
         subject_name: (payload.subject_name || '').trim(),
         teacher_name: (payload.teacher_name || 'Faculty Instructor').trim(),
         topic: (payload.topic || 'General Topics').trim(),
         title: (payload.title || 'Practical Task').trim(),
         type: payload.type || 'coding',
         statement: (payload.statement || payload.question || '').trim(),
-        marks: parseInt(payload.marks, 10) || 10,
+        marks: parsedMarks,
         starter_code: payload.starter_code || '',
         options: payload.options || [],
         correct_index: parseInt(payload.correct_index, 10) || 0,
         hints: (payload.hints || '').trim(),
         source: payload.source || 'manual',
+        created_at: (existingIdx >= 0 && db.question_bank[existingIdx].created_at) ? db.question_bank[existingIdx].created_at : new Date().toISOString(),
         updated_at: new Date().toISOString()
       };
+
+      db.excluded_question_bank = db.excluded_question_bank.filter(x => String(x).trim() !== String(qId).trim());
+      const exKey = buildQuestionExclusionKey(courseCode, classSection, item.statement);
+      if (Array.isArray(db.excluded_question_bank_keys)) {
+        db.excluded_question_bank_keys = db.excluded_question_bank_keys.filter(k => k !== exKey);
+      }
 
       if (existingIdx >= 0) {
         db.question_bank[existingIdx] = { ...db.question_bank[existingIdx], ...item };
       } else {
         db.question_bank.push(item);
       }
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,
@@ -5043,8 +5447,23 @@ async function requestListener(req, res) {
       const { id } = await parseJSONBody(req);
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
-      db.question_bank = db.question_bank.filter(q => q.id !== id);
-      writeDB(db);
+      if (!db.excluded_question_bank) db.excluded_question_bank = [];
+      if (!db.excluded_question_bank_keys) db.excluded_question_bank_keys = [];
+
+      const cleanId = String(id || '').trim();
+      const target = db.question_bank.find(q => String(q.id).trim() === cleanId);
+      if (target) {
+        const exKey = buildQuestionExclusionKey(target.course_code, target.class_section, target.statement);
+        if (!db.excluded_question_bank_keys.includes(exKey)) {
+          db.excluded_question_bank_keys.push(exKey);
+        }
+      }
+      if (cleanId && !db.excluded_question_bank.includes(cleanId)) {
+        db.excluded_question_bank.push(cleanId);
+      }
+
+      db.question_bank = db.question_bank.filter(q => String(q.id).trim() !== cleanId);
+      await flushWriteDB(db);
       return sendJSON(res, 200, { success: true, message: "Question removed from Question Bank!" });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
@@ -5058,52 +5477,28 @@ async function requestListener(req, res) {
       if (!db.question_bank) db.question_bank = [];
       let count = 0;
 
-      const syncOne = (q, courseCode, classSection, subjectName) => {
-        if (!q) return;
-        const stmt = (q.statement || q.question || '').trim();
-        if (!stmt) return;
-        const cCode = (courseCode || q.course_code || 'CS-301').toUpperCase().trim();
-        const cSec = (classSection || q.class_section || 'BSCS-4A').toUpperCase().trim();
-        const existing = db.question_bank.find(x => 
-          (x.course_code || '').toUpperCase().trim() === cCode &&
-          (x.statement || '').trim() === stmt
-        );
-        if (!existing) {
-          db.question_bank.push({
-            id: `QB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
-            course_code: cCode,
-            class_section: cSec,
-            subject_name: subjectName || q.subject_name || '',
-            teacher_name: q.teacher_name || 'Faculty Instructor',
-            topic: q.topic || 'General Topics',
-            title: q.title || `Task on ${q.topic || 'General'}`,
-            type: q.type || 'coding',
-            statement: stmt,
-            marks: (q.marks !== undefined && q.marks !== null) ? Number(q.marks) : 10,
-            starter_code: q.starter_code || '',
-            options: q.options || [],
-            correct_index: q.correct_index || 0,
-            hints: q.hints || '',
-            source: 'auto_sync',
-            updated_at: new Date().toISOString()
-          });
-          count++;
-        }
-      };
-
       const items = Array.isArray(payload.questions) ? payload.questions : (payload.question ? [payload.question] : []);
       if (items.length > 0) {
-        items.forEach(q => syncOne(q, payload.course_code, payload.class_section, payload.subject_name));
+        items.forEach(q => {
+          if (syncQuestionToBankRecord(db, {
+            question: q,
+            course_code: payload.course_code,
+            class_section: payload.class_section,
+            subject_name: payload.subject_name,
+            source: payload.source || 'auto_sync',
+            source_id: payload.source_id
+          })) count++;
+        });
       } else {
         (db.labs || []).forEach(lab => {
-          (lab.questions || []).forEach(q => syncOne(q, lab.course_code, lab.class_section, lab.subject_name));
+          count += syncAssessmentQuestionsToBank(db, lab, 'lab_auto');
         });
         (db.quizzes || []).forEach(quiz => {
-          (quiz.questions || []).forEach(q => syncOne(q, quiz.course_code, quiz.class_section, quiz.title));
+          count += syncAssessmentQuestionsToBank(db, quiz, 'quiz_auto');
         });
       }
-      writeDB(db);
-      return sendJSON(res, 200, { success: true, message: `Auto-sync complete. ${count} question(s) synchronized into Question Bank.`, synced_count: count });
+      await flushWriteDB(db);
+      return sendJSON(res, 200, { success: true, message: `Auto-sync complete. ${count} question(s) synchronized into Question Bank.`, synced_count: count, synced: count });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
     }
