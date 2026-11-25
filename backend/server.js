@@ -215,16 +215,23 @@ const DB_SYNC_TARGETS = [
 ];
 
 let isMongoConnecting = false;
+let mongoConnectionFailedAt = 0;
 
 async function getMongoDb() {
   try {
+    const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/nigraan';
+    if (process.env.VERCEL && (!process.env.MONGO_URI || uri.includes('localhost') || uri.includes('127.0.0.1'))) {
+      return null;
+    }
     const mongoose = require('mongoose');
     if (mongoose.connection && mongoose.connection.readyState === 1) {
       return mongoose.connection.db;
     }
     if (isMongoConnecting) return null;
+    if (mongoConnectionFailedAt && (Date.now() - mongoConnectionFailedAt < 30000)) {
+      return null;
+    }
     isMongoConnecting = true;
-    const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/nigraan';
     if (mongoose.connection.readyState === 0) {
       await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000 });
       console.log('🍃 MongoDB live synchronized for backend auto-storage');
@@ -233,6 +240,7 @@ async function getMongoDb() {
     return mongoose.connection.db;
   } catch (err) {
     isMongoConnecting = false;
+    mongoConnectionFailedAt = Date.now();
     return null;
   }
 }

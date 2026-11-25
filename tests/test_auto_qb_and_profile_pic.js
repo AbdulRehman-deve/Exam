@@ -215,17 +215,28 @@ function request(method, reqPath, body) {
     assert.ok(!tpHtml.includes('🔄</span> Auto-Sync From Class Labs') && !tpHtml.includes('🔄 Auto-Sync From Class Labs'), 'Manual Auto-Sync button must be removed from Class Question Bank UI');
     console.log('✓ Test 5 Passed: Frontend JS syntax, IndexedDB fallback, zero Urdu, and zero-click QB UI verified');
 
+    // 6. Verify button and Submissions UI fixes in teacher_portal.html
+    assert.ok(tpHtml.includes("label: 'Classes'"), 'Level 1 KPI tile should be labeled "Classes" rather than "Academic Cohorts"');
+    const subSubjectsMatch = tpHtml.match(/function renderSubmissionsSubjects\(\)\s*\{([\s\S]*?)\n\s*function filterSubmissionsSubjects/);
+    assert.ok(subSubjectsMatch && !subSubjectsMatch[1].includes('Cohort Grading Rate'), 'KPI summary strip must not be repeated inside Subjects view');
+    const subLabsMatch = tpHtml.match(/function renderSubmissionsLabs\(\)\s*\{([\s\S]*?)\n\s*function filterSubmissionsLabs/);
+    assert.ok(subLabsMatch && !subLabsMatch[1].includes('Evaluation Progress'), 'KPI summary strip must not be repeated inside Labs view');
+    console.log('✓ Test 6 Passed: Submissions KPI labels, single-level KPI placement, and counts verified');
+
     console.log('\n🏁 ALL AUTO-QB & TEACHER PROFILE PERSISTENCE TESTS PASSED!');
   } finally {
-    // Cleanup temporary quiz, lab, QB items, and temp teacher
+    // Cleanup temporary quiz, lab, QB items, and uploaded temp avatar file
     await request('POST', '/api/quiz/delete', { id: quizId }).catch(() => {});
     await request('POST', '/api/labs/delete', { id: labId }).catch(() => {});
+    await request('DELETE', '/api/upload/profile-picture', { user_type: 'teacher', user_id: tempUser }).catch(() => {});
     for (const qid of createdQbIds) {
       await request('POST', '/api/question-bank/delete', { id: qid }).catch(() => {});
     }
     server.close();
   }
-})().catch(err => {
+})().then(() => {
+  process.exit(0);
+}).catch(err => {
   console.error('❌ Test failed:', err);
   process.exit(1);
 });

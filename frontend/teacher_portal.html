@@ -7046,16 +7046,35 @@ int main() {
       const allCombinedSubs = [...teacherSubs, ...teacherLabSubs];
       const maxMarksMap = buildSubAssessmentMaxMarksMap(teacherQuizzes, teacherLabs);
 
+      const perClassStats = allClasses.map(cls => {
+        const cUpper = (cls.name || '').toUpperCase();
+        const clsSubs = allCombinedSubs.filter(s => getSubmissionSection(s).toUpperCase() === cUpper);
+        const clsMetrics = computeSubmissionMetrics(clsSubs, 50, maxMarksMap);
+        const subjCount = (cls.subjects && cls.subjects.length > 0) ? cls.subjects.length : 1;
+        const quizzesCount = teacherQuizzes.filter(q => (q.class_section || q.section || '').toUpperCase() === cUpper || (q.title && q.title.toUpperCase().includes(cUpper))).length;
+        const labsCount = teacherLabs.filter(l => (l.class_section || l.section || '').toUpperCase() === cUpper || !l.class_section).length;
+        return {
+          cls,
+          cUpper,
+          clsSubs,
+          clsMetrics,
+          subjCount,
+          totalAssessments: quizzesCount + labsCount
+        };
+      });
+
       if (analyticsEl) {
-        const totalSubjectsAll = allClasses.reduce((acc, c) => acc + ((c.subjects && c.subjects.length > 0) ? c.subjects.length : 1), 0);
-        const overallMetrics = computeSubmissionMetrics(allCombinedSubs, 50, maxMarksMap);
-        const totalConductedAssessments = teacherQuizzes.length + teacherLabs.length;
+        analyticsEl.style.display = '';
+        const totalSubjectsAll = perClassStats.reduce((acc, item) => acc + item.subjCount, 0);
+        const totalConductedAssessments = perClassStats.reduce((acc, item) => acc + item.totalAssessments, 0);
+        const classScopedSubs = perClassStats.flatMap(item => item.clsSubs);
+        const overallMetrics = computeSubmissionMetrics(classScopedSubs, 50, maxMarksMap);
 
         analyticsEl.innerHTML = [
           renderSubKpiTile({
-            label: 'Academic Cohorts',
+            label: 'Classes',
             value: allClasses.length,
-            sub: `${totalSubjectsAll} active course subjects`,
+            sub: `${totalSubjectsAll} active ${totalSubjectsAll === 1 ? 'subject' : 'subjects'}`,
             icon: '🏫'
           }),
           renderSubKpiTile({
@@ -7063,7 +7082,7 @@ int main() {
             iconClass: 'cyan',
             label: 'Submitted Papers',
             value: overallMetrics.total,
-            sub: `${totalConductedAssessments} assessments configured`,
+            sub: `${totalConductedAssessments} ${totalConductedAssessments === 1 ? 'assessment' : 'assessments'} in classes`,
             icon: '📥'
           }),
           renderSubKpiTile({
@@ -7087,32 +7106,24 @@ int main() {
         ].join('');
       }
 
-      let classes = allClasses;
+      let filteredStats = perClassStats;
       if (subClassSearchQuery) {
         const q = subClassSearchQuery.toLowerCase();
-        classes = classes.filter(c => (c.name || '').toLowerCase().includes(q) || (c.degree || '').toLowerCase().includes(q) || (c.session || '').toLowerCase().includes(q));
+        filteredStats = filteredStats.filter(({ cls }) => (cls.name || '').toLowerCase().includes(q) || (cls.degree || '').toLowerCase().includes(q) || (cls.session || '').toLowerCase().includes(q));
       }
 
-      if (classes.length === 0) {
+      if (filteredStats.length === 0) {
         grid.innerHTML = `
           <div style="grid-column: 1 / -1; text-align: center; padding: 3.5rem 1.5rem; background: var(--bg-surface); border: 1px dashed var(--border-subtle); border-radius: 16px; color: var(--text-muted);">
             <div style="font-size: 2.5rem; margin-bottom: 0.65rem;">🏫</div>
             <h4 style="color: var(--text-main); font-size: 1.05rem; margin-bottom: 0.3rem;">No Academic Classes Found</h4>
-            <p style="font-size: 0.85rem; margin: 0;">Try adjusting your class search query or configure a cohort in Exam &amp; Questions Builder.</p>
+            <p style="font-size: 0.85rem; margin: 0;">Try adjusting your class search query or configure a class in Exam &amp; Questions Builder.</p>
           </div>
         `;
         return;
       }
 
-      grid.innerHTML = classes.map(cls => {
-        const cUpper = (cls.name || '').toUpperCase();
-        const clsSubs = allCombinedSubs.filter(s => getSubmissionSection(s).toUpperCase() === cUpper);
-        const clsMetrics = computeSubmissionMetrics(clsSubs, 50, maxMarksMap);
-
-        const subjCount = (cls.subjects && cls.subjects.length > 0) ? cls.subjects.length : 1;
-        const quizzesCount = teacherQuizzes.filter(q => (q.class_section || q.section || '').toUpperCase() === cUpper || (q.title && q.title.toUpperCase().includes(cUpper))).length;
-        const labsCount = teacherLabs.filter(l => (l.class_section || l.section || '').toUpperCase() === cUpper || !l.class_section).length;
-        const totalAssessments = quizzesCount + labsCount;
+      grid.innerHTML = filteredStats.map(({ cls, clsMetrics, subjCount, totalAssessments }) => {
         const fillTone = clsMetrics.completionPct >= 80 ? 'emerald' : clsMetrics.completionPct > 0 ? 'amber' : '';
 
         return `
@@ -7152,7 +7163,7 @@ int main() {
             </div>
 
             <div class="class-card-actions">
-              <button class="btn-view-subjects" style="width: 100%; justify-content: center;">
+              <button type="button" class="btn btn-primary btn-sm btn-view-subjects" style="width: 100%; justify-content: center;">
                 Inspect Class Subjects &amp; Grading ➔
               </button>
             </div>
@@ -7185,72 +7196,17 @@ int main() {
         return;
       }
 
+      if (analyticsEl) {
+        analyticsEl.innerHTML = '';
+        analyticsEl.style.display = 'none';
+      }
+
       let allSubjects = (currentSubClass.subjects && currentSubClass.subjects.length > 0) ? currentSubClass.subjects : (labSubjectsList || []);
       if (allSubjects.length === 0) {
         allSubjects = [
           { code: 'CS-301', name: 'Data Structures & Algorithms' },
           { code: 'COC-31', name: 'Data Structures (Lab)' }
         ];
-      }
-
-      if (analyticsEl) {
-        const subjAssessmentsAll = [];
-        const seenIds = new Set();
-        allSubjects.forEach(s => {
-          getLabsAndExamsForClassSubject(currentSubClass.name, s.code, s.name).forEach(a => {
-            if (!seenIds.has(a.id)) {
-              seenIds.add(a.id);
-              subjAssessmentsAll.push(a);
-            }
-          });
-        });
-
-        const totalQuizCnt = subjAssessmentsAll.filter(a => a.type === 'quiz').length;
-        const totalLabCnt = subjAssessmentsAll.filter(a => a.type === 'lab').length;
-        const totalPapers = subjAssessmentsAll.reduce((acc, a) => acc + (a.total_submissions || 0), 0);
-        const totalGraded = subjAssessmentsAll.reduce((acc, a) => acc + (a.graded_count || 0), 0);
-        const totalViolations = subjAssessmentsAll.reduce((acc, a) => acc + (a.violations_total || 0), 0);
-        const completionPct = totalPapers > 0 ? Math.round((totalGraded / totalPapers) * 100) : 0;
-
-        const gradedItems = subjAssessmentsAll.filter(a => a.graded_count > 0);
-        const weightedAvgPct = gradedItems.length > 0
-          ? Math.round(gradedItems.reduce((acc, a) => acc + (a.avg_pct * a.graded_count), 0) / totalGraded)
-          : 0;
-
-        analyticsEl.innerHTML = [
-          renderSubKpiTile({
-            label: `${escapeHtml(currentSubClass.name)} Subjects`,
-            value: allSubjects.length,
-            sub: escapeHtml(currentSubClass.degree || 'BS Computer Science'),
-            icon: '📚'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-cyan',
-            iconClass: 'cyan',
-            label: 'Configured Assessments',
-            value: subjAssessmentsAll.length,
-            sub: `${totalQuizCnt} exams • ${totalLabCnt} practical labs`,
-            icon: '🧪'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-emerald',
-            iconClass: 'emerald',
-            label: 'Cohort Grading Rate',
-            value: `${completionPct}%`,
-            sub: `${totalGraded} of ${totalPapers} submissions graded`,
-            icon: '✅',
-            progressPct: completionPct,
-            progressTone: completionPct >= 80 ? 'emerald' : 'amber'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-amber',
-            iconClass: 'amber',
-            label: 'Cohort Avg Mastery',
-            value: totalGraded > 0 ? `${weightedAvgPct}%` : '—',
-            sub: `${totalViolations} proctoring alerts recorded`,
-            icon: '📊'
-          })
-        ].join('');
       }
 
       let subjects = allSubjects;
@@ -7314,10 +7270,10 @@ int main() {
             </div>
 
             <div class="subject-card-actions" onclick="event.stopPropagation();">
-              <button class="btn-tool-icon" style="flex: 0.9; justify-content: center;" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass.name)}', '${escapeHtml(s.code)}')" title="Export cumulative Excel gradebook for this subject">
+              <button type="button" class="btn btn-outline btn-sm btn-tool-icon" style="flex: 0.9; width: auto; height: auto; padding: 0.48rem 0.75rem; justify-content: center; gap: 5px;" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass.name)}', '${escapeHtml(s.code)}')" title="Export cumulative Excel gradebook for this subject">
                 📊 Master Excel
               </button>
-              <button class="btn-view-subjects" style="flex: 1.1; justify-content: center;" onclick="selectSubmissionsSubject('${escapeHtml(s.code)}')">
+              <button type="button" class="btn btn-primary btn-sm btn-view-subjects" style="flex: 1.1; justify-content: center;" onclick="selectSubmissionsSubject('${escapeHtml(s.code)}')">
                 Inspect Labs ➔
               </button>
             </div>
@@ -7457,51 +7413,8 @@ int main() {
       const allAssessments = getLabsAndExamsForClassSubject(currentSubClass.name, currentSubSubject.code, currentSubSubject.name);
 
       if (analyticsEl) {
-        const quizCnt = allAssessments.filter(a => a.type === 'quiz').length;
-        const labCnt = allAssessments.filter(a => a.type === 'lab').length;
-        const totalPapers = allAssessments.reduce((acc, a) => acc + (a.total_submissions || 0), 0);
-        const totalGraded = allAssessments.reduce((acc, a) => acc + (a.graded_count || 0), 0);
-        const totalPending = allAssessments.reduce((acc, a) => acc + (a.pending_count || 0), 0);
-        const totalViolations = allAssessments.reduce((acc, a) => acc + (a.violations_total || 0), 0);
-        const completionPct = totalPapers > 0 ? Math.round((totalGraded / totalPapers) * 100) : 0;
-        const avgPct = totalGraded > 0
-          ? Math.round(allAssessments.filter(a => a.graded_count > 0).reduce((acc, a) => acc + (a.avg_pct * a.graded_count), 0) / totalGraded)
-          : 0;
-
-        analyticsEl.innerHTML = `<div class="sub-analytics-strip">${[
-          renderSubKpiTile({
-            label: 'Total Assessments',
-            value: allAssessments.length,
-            sub: `${quizCnt} Exams • ${labCnt} Practical Labs`,
-            icon: '🧪'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-cyan',
-            iconClass: 'cyan',
-            label: 'Submitted Scripts',
-            value: totalPapers,
-            sub: `${escapeHtml(currentSubClass.name)} • ${escapeHtml(currentSubSubject.code)}`,
-            icon: '📥'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-emerald',
-            iconClass: 'emerald',
-            label: 'Evaluation Progress',
-            value: `${completionPct}%`,
-            sub: `${totalGraded} graded • ${totalPending} awaiting review`,
-            icon: '✅',
-            progressPct: completionPct,
-            progressTone: completionPct >= 80 ? 'emerald' : 'amber'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-amber',
-            iconClass: 'amber',
-            label: 'Subject Mastery Avg',
-            value: totalGraded > 0 ? `${avgPct}%` : '—',
-            sub: `${totalViolations} proctoring alerts flagged`,
-            icon: '🎯'
-          })
-        ].join('')}</div>`;
+        analyticsEl.innerHTML = '';
+        analyticsEl.style.display = 'none';
       }
 
       let assessments = allAssessments;
@@ -7680,50 +7593,15 @@ int main() {
       const autoCount = m.autoCount;
 
       if (analyticsEl) {
-        const kpiStripHtml = `<div class="sub-analytics-strip">${[
-          renderSubKpiTile({
-            label: 'Candidate Scripts',
-            value: totalCount,
-            sub: `${autoCount} auto-submitted • ${totalCount - autoCount} manual`,
-            icon: '👥'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-emerald',
-            iconClass: 'emerald',
-            label: 'Grading Completion',
-            value: `${m.completionPct}%`,
-            sub: `${gradedCount} graded • ${pendingCount} awaiting review`,
-            icon: '✅',
-            progressPct: m.completionPct,
-            progressTone: m.completionPct >= 80 ? 'emerald' : 'amber'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-cyan',
-            iconClass: 'cyan',
-            label: 'Class Mean Score',
-            value: gradedCount > 0 ? `${m.avgScore} / ${maxMarks}` : '—',
-            sub: gradedCount > 0 ? `${m.avgPct}% avg • Peak ${m.highestScore} pts` : 'No evaluated scripts yet',
-            icon: '📊'
-          }),
-          renderSubKpiTile({
-            variant: 'kpi-amber',
-            iconClass: 'amber',
-            label: 'Workstation Integrity',
-            value: `${m.cleanCount} / ${totalCount}`,
-            sub: `${m.violationsTotal} total security violations`,
-            icon: '🛡️'
-          })
-        ].join('')}</div>`;
-
-        let distHtml = '';
         if (totalCount > 0) {
           const pctSeg = (n) => ((n / totalCount) * 100).toFixed(1);
           const gd = m.gradeDist;
-          distHtml = `
+          analyticsEl.style.display = 'block';
+          analyticsEl.innerHTML = `
             <div class="sub-dist-card">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-                <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">📈 Cohort Score &amp; Evaluation Distribution</span>
-                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">${totalCount} Total Candidates</span>
+                <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">📈 Cohort Score &amp; Evaluation Distribution (Avg: ${gradedCount > 0 ? `${m.avgScore}/${maxMarks} • ${m.avgPct}%` : '—'})</span>
+                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">${totalCount} Total Candidates • ${m.cleanCount} Clean • ${m.violationsTotal} Alerts</span>
               </div>
               <div class="sub-dist-bar">
                 ${gd.high > 0 ? `<div class="sub-dist-seg" style="width: ${pctSeg(gd.high)}%; background: #10b981;" title="A+/A Distinction (80%+): ${gd.high}"></div>` : ''}
@@ -7741,8 +7619,10 @@ int main() {
               </div>
             </div>
           `;
+        } else {
+          analyticsEl.innerHTML = '';
+          analyticsEl.style.display = 'none';
         }
-        analyticsEl.innerHTML = kpiStripHtml + distHtml;
       }
 
       const scAll = document.getElementById('subStatusCount_all');
