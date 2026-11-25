@@ -48,7 +48,18 @@ async function runTests() {
   assert(!workspaceSectionMatch[1].includes('📋 Submissions'), 'Marked Submissions button must be removed from Exam Workspace toolbar');
   assert(!workspaceSectionMatch[1].includes('viewCurrentClassSubjectSubmissions()'), 'viewCurrentClassSubjectSubmissions button must be removed from workspace toolbar');
   assert(workspaceSectionMatch[1].includes('createNewExamDraftForActiveSubject()'), 'New Exam Draft button should remain in workspace toolbar');
-  console.log('✓ Marked Submissions button verified removed from Exam Workspace toolbar');
+
+  // 1b. Other marked UI sections removed
+  assert(!html.includes('id="surveillanceClassFilter"'), 'Marked surveillance class filter dropdown must be removed');
+  assert(!html.includes('id="filterChip_all"'), 'Marked surveillance filter chips must be removed');
+  const builderToolbarMatch = html.match(/else if \(viewName === 'builder'\) \{([\s\S]*?)\n\s*\}\n\s*\}/);
+  assert(builderToolbarMatch && !builderToolbarMatch[1].includes('saveExamConfiguration()'), 'Duplicate Save Exam Configuration button in builder top toolbar must be removed');
+  const subLabsTopMatch = html.match(/else if \(viewName === 'labs'\) \{([\s\S]*?)renderSubmissionsLabs\(\);/);
+  assert(subLabsTopMatch && !subLabsTopMatch[1].includes('Export Master Cumulative Gradebook'), 'Duplicate Export Master Cumulative button in subTopDynamicActions must be removed');
+  const subLabsBodyMatch = html.match(/function renderSubmissionsLabs\(\) \{([\s\S]*?)function filterSubmissionsLabs/);
+  assert(subLabsBodyMatch && !subLabsBodyMatch[1].includes('Back to Subjects'), 'Duplicate Back to Subjects button in subLabsHeaderActions must be removed');
+  assert(subLabsBodyMatch && !subLabsBodyMatch[1].includes('+ Configure New Assessment'), 'Marked + Configure New Assessment button in empty state must be removed');
+  console.log('✓ All 5 marked UI sections verified removed cleanly');
 
   // 2. Client-side anti-flicker persistence & tombstoning checks
   const requiredTokens = [

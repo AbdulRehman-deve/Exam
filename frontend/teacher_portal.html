@@ -608,29 +608,6 @@
                 <input type="text" id="surveillanceSearchInput" placeholder="Filter by Student ID, Name, or Email..."
                   oninput="searchSurveillance(this.value)">
               </div>
-              <div style="min-width: 175px;">
-                <select id="surveillanceClassFilter" class="form-select" onchange="onSurveillanceClassChange(this.value)" style="padding: 0.55rem 0.85rem; font-size: 0.85rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-main); font-weight: 600;">
-                  <option value="all">🏫 All Academic Classes</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="surveillance-filters" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-              <button id="filterChip_all" class="filter-chip active" onclick="filterSurveillance('all')">
-                All Candidates <span class="chip-count" id="countFilterAll">0</span>
-              </button>
-              <button id="filterChip_inprogress" class="filter-chip" onclick="filterSurveillance('inprogress')">
-                ✍️ Taking Exam <span class="chip-count" id="countFilterInProgress">0</span>
-              </button>
-              <button id="filterChip_submitted" class="filter-chip" onclick="filterSurveillance('submitted')">
-                ✅ Submitted <span class="chip-count" id="countFilterSubmitted">0</span>
-              </button>
-              <button id="filterChip_clean" class="filter-chip" onclick="filterSurveillance('clean')">
-                🟢 Clean <span class="chip-count" id="countFilterClean">0</span>
-              </button>
-              <button id="filterChip_violations" class="filter-chip" onclick="filterSurveillance('violations')">
-                🚨 Flagged <span class="chip-count" id="countFilterViolations">0</span>
-              </button>
             </div>
           </div>
 
@@ -5899,9 +5876,6 @@ int main() {
             <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('workspace')">
               ⬅️ Back to Exam Records
             </button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveExamConfiguration()">
-              💾 Save Exam Configuration
-            </button>
           `;
         }
       }
@@ -6691,9 +6665,6 @@ int main() {
             <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('subjects')">
               ⬅️ Subjects
             </button>
-            <button class="btn btn-primary btn-sm" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass?.name || '')}', '${escapeHtml(currentSubSubject?.code || '')}')" title="Download cumulative Excel record for all labs and exams of this class">
-              📊 Export Master Cumulative Gradebook (Excel)
-            </button>
           `;
         }
         renderSubmissionsLabs();
@@ -6984,9 +6955,6 @@ int main() {
 
       if (actionsEl) {
         actionsEl.innerHTML = `
-          <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('subjects')">
-            ⬅️ Back to Subjects
-          </button>
           <button class="btn btn-primary btn-sm" onclick="exportClassMasterCumulativeGradebookCSV('${escapeHtml(currentSubClass.name)}', '${escapeHtml(currentSubSubject.code)}')" title="Export combined Excel gradebook of all labs and quizzes for this entire class">
             📊 Export Class Master Cumulative Gradebook (Excel)
           </button>
@@ -7005,10 +6973,7 @@ int main() {
           <div style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
             <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🧪</div>
             <h4 style="color: var(--text-main); font-size: 1rem; margin-bottom: 0.25rem;">No Completed Assessments Recorded Yet</h4>
-            <p style="font-size: 0.85rem; margin-bottom: 1rem;">No laboratory practicals or examinations have been configured for ${escapeHtml(currentSubClass.name)} - ${escapeHtml(currentSubSubject.code)}.</p>
-            <button class="btn btn-primary btn-sm" onclick="switchTab('quizzes')">
-              + Configure New Assessment
-            </button>
+            <p style="font-size: 0.85rem; margin-bottom: 0;">No laboratory practicals or examinations have been configured for ${escapeHtml(currentSubClass.name)} - ${escapeHtml(currentSubSubject.code)}.</p>
           </div>
         `;
         return;
