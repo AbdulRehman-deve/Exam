@@ -1180,31 +1180,6 @@
             </div>
           </div>
 
-          <!-- Ordered Sub-Navigation Bar for Class Workspace: Hub -> Practical Labs -> Question Bank -> Enrolled Students -->
-          <div class="class-subnav-bar" id="classSubnavBar">
-            <div class="class-subnav-pills" role="tablist">
-              <button type="button" class="btn btn-sm class-subtab-btn active" id="btnClassSubViewHub" onclick="switchClassSubView('hub')">
-                <span>🗂️</span> All Options
-              </button>
-              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewLabs" onclick="switchClassSubView('labs')">
-                <span class="class-step-num">01</span>
-                <span>🧪</span> Practical Labs
-                <span class="tab-badge" id="classSubTabLabsCount" style="margin-left: 2px;">0</span>
-              </button>
-              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewQB" onclick="switchClassSubView('questionBank')">
-                <span class="class-step-num">02</span>
-                <span>📚</span> Class Question Bank
-                <span class="tab-badge" id="classSubTabQBCount" style="margin-left: 2px;">0</span>
-              </button>
-              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewStudents" onclick="switchClassSubView('students')">
-                <span class="class-step-num">03</span>
-                <span>👥</span> Enrolled Students
-                <span class="tab-badge" id="classSubTabStudentsCount" style="margin-left: 2px;">0</span>
-              </button>
-            </div>
-            <div id="classSubViewQuickAction" style="display: flex; gap: 0.5rem; align-items: center;"></div>
-          </div>
-
           <!-- Hub Landing View: 3 Clear Ordered Class Workspace Options -->
           <div id="classWorkspaceHubView" class="class-workspace-hub-wrap">
             <div class="class-hub-intro-bar">
@@ -10516,8 +10491,6 @@ int main() {
 
       const sidebarBadge = document.getElementById('labsSidebarCountBadge');
       if (sidebarBadge) sidebarBadge.innerText = `${classLabs.length}`;
-      const classSubTabLabsCount = document.getElementById('classSubTabLabsCount');
-      if (classSubTabLabsCount) classSubTabLabsCount.innerText = `${classLabs.length}`;
       const classHubLabsCount = document.getElementById('classHubLabsCount');
       if (classHubLabsCount) classHubLabsCount.innerText = `${classLabs.length} ${classLabs.length === 1 ? 'Lab' : 'Labs'}`;
       refreshClassQBCount();
@@ -11417,8 +11390,6 @@ int main() {
     function syncClassStudentsCountBadges(studentsListOverride) {
       const list = Array.isArray(studentsListOverride) ? studentsListOverride : (currentClassStudents || []);
       const count = list.length;
-      const subBadge = document.getElementById('classSubTabStudentsCount');
-      if (subBadge) subBadge.innerText = String(count);
       const countBadge = document.getElementById('enrolledStudentsCountBadge');
       if (countBadge) countBadge.innerText = `${count} Students Enrolled`;
       const hubStudentsCount = document.getElementById('classHubStudentsCount');
@@ -12708,50 +12679,15 @@ int main() {
       const subLabs = document.getElementById('classSubViewLabs');
       const subQB = document.getElementById('classSubViewQB');
       const subStudents = document.getElementById('classSubViewStudents');
-
-      const btnHub = document.getElementById('btnClassSubViewHub');
-      const btnLabs = document.getElementById('btnClassSubViewLabs');
-      const btnQB = document.getElementById('btnClassSubViewQB');
-      const btnStudents = document.getElementById('btnClassSubViewStudents');
       const backToHubBtn = document.getElementById('btnBackToClassHub');
-      const quickActionEl = document.getElementById('classSubViewQuickAction');
 
       if (hubView) hubView.style.display = currentClassSubView === 'hub' ? 'block' : 'none';
       if (subLabs) subLabs.style.display = currentClassSubView === 'labs' ? 'block' : 'none';
       if (subQB) subQB.style.display = currentClassSubView === 'questionBank' ? 'block' : 'none';
       if (subStudents) subStudents.style.display = currentClassSubView === 'students' ? 'block' : 'none';
 
-      btnHub?.classList.toggle('active', currentClassSubView === 'hub');
-      btnLabs?.classList.toggle('active', currentClassSubView === 'labs');
-      btnQB?.classList.toggle('active', currentClassSubView === 'questionBank');
-      btnStudents?.classList.toggle('active', currentClassSubView === 'students');
-
       if (backToHubBtn) {
         backToHubBtn.style.display = currentClassSubView === 'hub' ? 'none' : 'inline-flex';
-      }
-
-      if (quickActionEl) {
-        if (currentClassSubView === 'labs') {
-          quickActionEl.innerHTML = `
-            <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
-              <span>➕</span> Create New Lab
-            </button>
-          `;
-        } else if (currentClassSubView === 'questionBank') {
-          quickActionEl.innerHTML = `
-            <button type="button" class="btn btn-primary btn-sm" onclick="openClassQuestionBankModal('add')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
-              <span>➕</span> Add Question to ${escapeHtml(currentLabClass?.name || 'Class')} Bank
-            </button>
-          `;
-        } else if (currentClassSubView === 'students') {
-          quickActionEl.innerHTML = `
-            <button type="button" class="btn btn-primary btn-sm" onclick="openEnrollStudentModal()" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
-              <span>➕</span> Enroll Student
-            </button>
-          `;
-        } else {
-          quickActionEl.innerHTML = '';
-        }
       }
 
       if (currentClassSubView === 'questionBank') {
@@ -12769,8 +12705,6 @@ int main() {
           const data = await res.json();
           if (data.success) {
             const count = data.total || (data.questions ? data.questions.length : 0);
-            const badge = document.getElementById('classSubTabQBCount');
-            if (badge) badge.innerText = count;
             const hubBadge = document.getElementById('classHubQBCount');
             if (hubBadge) hubBadge.innerText = `${count} ${count === 1 ? 'Question' : 'Questions'}`;
           }
@@ -12795,8 +12729,7 @@ int main() {
           if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
           if (data.success && Array.isArray(data.students)) {
             currentClassStudents = normalizeClassRosterStudents(data.students);
-            const subBadge = document.getElementById('classSubTabStudentsCount');
-            if (subBadge) subBadge.innerText = currentClassStudents.length;
+            syncClassStudentsCountBadges(currentClassStudents);
             renderClassStudents();
           }
         }

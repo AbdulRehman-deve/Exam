@@ -47,11 +47,11 @@ assert(studentCss.includes('.word-desk') && studentCss.includes('min-height: 0;'
 console.log('\n[TEST 3] Verifying Classroom Badges in teacher_portal.html...');
 const teacherHtml = readAsset('teacher_portal.html');
 
-assert(teacherHtml.includes('id="classSubTabLabsCount"'), '#classSubTabLabsCount element present in subnav');
-assert(teacherHtml.includes('id="classSubTabQBCount"'), '#classSubTabQBCount element present in subnav');
-assert(teacherHtml.includes('id="classSubTabStudentsCount"'), '#classSubTabStudentsCount element present in subnav');
+assert(teacherHtml.includes('id="classHubLabsCount"'), '#classHubLabsCount element present in Class Workspace Hub');
+assert(teacherHtml.includes('id="classHubQBCount"'), '#classHubQBCount element present in Class Workspace Hub');
+assert(teacherHtml.includes('id="classHubStudentsCount"'), '#classHubStudentsCount element present in Class Workspace Hub');
 assert(teacherHtml.includes('function refreshClassStudentsCount()'), 'refreshClassStudentsCount() function implemented');
-assert(teacherHtml.includes('subBadge.innerText = currentClassStudents.length'), 'refreshClassStudentsCount dynamically sets #classSubTabStudentsCount');
+assert(teacherHtml.includes('syncClassStudentsCountBadges(currentClassStudents)') || teacherHtml.includes('hubStudentsCount.innerText ='), 'refreshClassStudentsCount dynamically updates #classHubStudentsCount & #enrolledStudentsCountBadge');
 
 // ----------------------------------------------------------------------------
 // 4. Check Per-Lab Downloadable Result Buttons & Required Columns

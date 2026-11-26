@@ -121,7 +121,7 @@ function request(method, reqPath, body) {
     const mainScript = scripts.map(b => b.replace(/^<script>|<\/script>$/g, '')).join('\n');
 
     const elements = {
-      classSubTabStudentsCount: { innerText: '0' },
+      classHubStudentsCount: { innerText: '0 Students' },
       enrolledStudentsCountBadge: { innerText: '0 Students Enrolled' },
       classStudentsStatusPillsContainer: { innerHTML: '' },
       classStudentsTableContainer: { innerHTML: '' },
@@ -211,7 +211,7 @@ function request(method, reqPath, body) {
 
     // Even when backend returns 11 rows (10 unique + 1 duplicate + 1 excluded), ALL THREE UI counters MUST agree on 9!
     await sandbox.loadClassStudents(true);
-    assert.strictEqual(elements.classSubTabStudentsCount.innerText, '9', 'Tab badge must say 9');
+    assert.strictEqual(elements.classHubStudentsCount.innerText, '9 Students', 'Hub card badge must say 9 Students');
     assert.strictEqual(elements.enrolledStudentsCountBadge.innerText, '9 Students Enrolled', 'Header pill must say 9');
     assert(elements.classStudentsStatusPillsContainer.innerHTML.includes('All (9)'), 'Filter pill must say All (9)');
     assert(elements.classStudentsSummaryText.innerHTML.includes('of <strong>9</strong> candidates'), 'Summary must say of 9 candidates');
@@ -219,7 +219,7 @@ function request(method, reqPath, body) {
     // Simulate background 4-second poll calling refreshClassStudentsCount() AFTER 1.5s
     sandbox.lastStudentRosterMutationTs = 0;
     await sandbox.refreshClassStudentsCount();
-    assert.strictEqual(elements.classSubTabStudentsCount.innerText, '9', 'After refresh poll, tab badge must STILL say 9 (never flip back to 10!)');
+    assert.strictEqual(elements.classHubStudentsCount.innerText, '9 Students', 'After refresh poll, hub card badge must STILL say 9 Students (never flip back to 10!)');
     assert.strictEqual(elements.enrolledStudentsCountBadge.innerText, '9 Students Enrolled', 'After refresh poll, header pill must STILL say 9 Students Enrolled');
     assert(elements.classStudentsStatusPillsContainer.innerHTML.includes('All (9)'), 'After refresh poll, filter pill must STILL say All (9)');
 
