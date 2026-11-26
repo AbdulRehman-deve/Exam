@@ -930,9 +930,16 @@
           </div>
         </div>
 
-        <div id="autoSaveIndicator"
-          style="font-size: 0.75rem; color: var(--success); display: flex; align-items: center; gap: 4px;">
-          💾 Auto-Saved
+        <div style="display: flex; align-items: center; gap: 0.55rem;">
+          <div id="autoSaveIndicator"
+            style="font-size: 0.75rem; color: var(--success); display: flex; align-items: center; gap: 4px;">
+            💾 Auto-Saved
+          </div>
+          <button type="button" id="btnManualSaveExamProgress" class="btn btn-outline btn-sm"
+            onclick="manualSaveExamProgress()" title="Save answers and timer progress immediately"
+            style="padding: 3px 9px; font-size: 0.72rem; border-color: rgba(16, 185, 129, 0.45); color: var(--success);">
+            💾 Save Now
+          </button>
         </div>
       </div>
 
@@ -3115,7 +3122,7 @@ Press any key to continue . . .</div>
       <!-- Editor Area -->
       <div class="ide-editor-container" style="height: 280px; margin-bottom: 0.75rem;">
         <div id="labDevCppGutter" class="ide-gutter"> 1</div>
-        <textarea id="labDevCppEditor" class="ide-editor" spellcheck="false" oninput="updateLabDevCppGutter()"
+        <textarea id="labDevCppEditor" class="ide-editor" spellcheck="false" oninput="updateLabDevCppGutter(); triggerLabAutoSave();"
           onscroll="syncLabGutterScroll()" onkeyup="updateLabDevCppGutter()" onpaste="handleLabIdePaste(event)"
           oncontextmenu="handleLabIdeContextMenu(event)" onkeydown="handleLabIdeKeydown(event)"
           placeholder="// Write C++ code here..."></textarea>
@@ -5649,8 +5656,86 @@ int main() {
       }
     }
 
+    function getScopedStudentStorageKey(prefix, entityId) {
+      const sId = (studentSession && studentSession.student_id)
+        ? String(studentSession.student_id).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_')
+        : 'ANON';
+      const eId = String(entityId || 'default').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+      return `${prefix}_${sId}_${eId}`;
+    }
+
+    let labAutoSaveDebounceTimer = null;
+
+    function triggerLabAutoSave() {
+      if (!activeLabForIde) return;
+      const editor = document.getElementById('labDevCppEditor');
+      if (!editor) return;
+      const code = editor.value;
+      const statusEl = document.getElementById('labIdeStatusMsg');
+      if (statusEl) statusEl.innerText = '💾 Auto-Saving...';
+
+      // Always write per-student local draft immediately on every keystroke so zero characters are lost
+      try {
+        localStorage.setItem(getScopedStudentStorageKey('nigraan_lab_saved', activeLabForIde.id), code);
+      } catch (e) {}
+
+      if (labAutoSaveDebounceTimer) clearTimeout(labAutoSaveDebounceTimer);
+      labAutoSaveDebounceTimer = setTimeout(() => {
+        saveLabProgressToServer(code, { silent: true });
+      }, 750);
+    }
+
+    async function saveLabProgressToServer(code, opts = {}) {
+      if (!activeLabForIde) return;
+      const currentLabId = activeLabForIde.lab_id || studentCurrentLab?.id || activeLabForIde.id;
+      const studentRoll = (studentSession && studentSession.student_id) ||
+        (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
+        (typeof currentCandidate !== 'undefined' && (currentCandidate.rollNumber || currentCandidate.roll_no)) ||
+        '';
+      if (!studentRoll) return;
+      const studentName = (studentSession && (studentSession.student_name || studentSession.name)) ||
+        (typeof candidateState !== 'undefined' && candidateState.fullName) ||
+        'Student';
+      const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
+      const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
+        (studentSession && studentSession.section) ||
+        'BSCS-4A';
+
+      try {
+        const res = await fetch('/api/labs/submissions/save-question', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            lab_id: currentLabId,
+            question_id: activeLabForIde.id,
+            question_title: activeLabForIde.title || `Task`,
+            student_id: studentRoll,
+            student_name: studentName,
+            student_email: studentEmail,
+            student_roll: studentRoll,
+            class_section: studentSection,
+            code: code
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const timestamp = (data && data.saved_at) || new Date().toLocaleTimeString();
+          const statusEl = document.getElementById('labIdeStatusMsg');
+          const lines = String(code || '').split('\n').length;
+          if (statusEl) {
+            statusEl.innerText = opts.silent
+              ? `💾 Auto-Saved at ${timestamp} (${lines} lines)`
+              : `💾 Saved at ${timestamp} (${lines} lines)`;
+          }
+        }
+      } catch (err) {
+        console.warn('Sync question error:', err);
+      }
+    }
+
     // Open Interactive Lab Dev-C++ Modal
-    function openLabIdeModal(labId) {
+    async function openLabIdeModal(labId) {
       const lab = allLabQuestions.find(l => l.id === labId) || allLabQuestions[0];
       activeLabForIde = lab;
 
@@ -5663,16 +5748,18 @@ int main() {
 
       if (badge && lab) badge.innerText = `${lab.lab_number || 'Lab Task'}: ${lab.title}`;
       if (promptEl && lab) promptEl.innerText = `${lab.description || 'Dev-C++ 5.11 Practice'}`;
+
+      let savedCode = null;
+      if (lab && lab.id) {
+        try {
+          savedCode = localStorage.getItem(getScopedStudentStorageKey('nigraan_lab_saved', lab.id));
+          if (savedCode && lab.starter_code && savedCode.trim() === lab.starter_code.trim()) {
+            savedCode = null;
+          }
+        } catch (e) { }
+      }
+
       if (editor) {
-        let savedCode = null;
-        if (lab && lab.id) {
-          try {
-            savedCode = localStorage.getItem('nigraan_lab_saved_' + lab.id);
-            if (savedCode && lab.starter_code && savedCode.trim() === lab.starter_code.trim()) {
-              savedCode = null;
-            }
-          } catch (e) { }
-        }
         editor.value = savedCode ? savedCode : '';
         editor.onpaste = handleLabIdePaste;
         editor.oncontextmenu = handleLabIdeContextMenu;
@@ -5681,11 +5768,9 @@ int main() {
         syncLabGutterScroll();
       }
       if (statusEl) {
-        let isSaved = false;
-        try {
-          isSaved = !!localStorage.getItem('nigraan_lab_saved_' + (lab ? lab.id : ''));
-        } catch (e) { }
-        statusEl.innerText = isSaved ? `Workspace loaded with saved work: [${lab.title}]` : `Workspace loaded: [${lab ? lab.title : 'C++ Workspace'}]`;
+        statusEl.innerText = savedCode
+          ? `Workspace restored with saved work: [${lab.title}]`
+          : `Workspace loaded: [${lab ? lab.title : 'C++ Workspace'}]`;
       }
 
       if (term) {
@@ -5694,6 +5779,26 @@ int main() {
 
       if (modal) modal.classList.add('active');
       setTimeout(updateLabDevCppGutter, 50);
+
+      // Recover from server database if student logged in from a different device/browser
+      if (lab && lab.id && studentSession && studentSession.student_id) {
+        const parentLabId = lab.lab_id || studentCurrentLab?.id || lab.id;
+        try {
+          const progRes = await fetch(`/api/labs/student-progress?lab_id=${encodeURIComponent(parentLabId)}&student_id=${encodeURIComponent(studentSession.student_id)}&t=${Date.now()}`, { cache: 'no-store' });
+          if (progRes.ok) {
+            const progData = await progRes.json();
+            const qProg = progData?.submission?.questions_progress?.[lab.id];
+            if (qProg && typeof qProg.code === 'string' && qProg.code.trim().length > 0 && !savedCode) {
+              if (editor && activeLabForIde && activeLabForIde.id === lab.id) {
+                editor.value = qProg.code;
+                localStorage.setItem(getScopedStudentStorageKey('nigraan_lab_saved', lab.id), qProg.code);
+                updateLabDevCppGutter();
+                if (statusEl) statusEl.innerText = `☁️ Restored from server (${qProg.saved_at || 'Saved'})`;
+              }
+            }
+          }
+        } catch (e) {}
+      }
     }
 
     function closeLabIdeModal() {
@@ -5747,44 +5852,18 @@ int main() {
     }
 
     // Save Dev-C++ Lab Workspace Code (Button & Ctrl+S)
-    function labDevCppSave() {
+    async function labDevCppSave() {
       if (!activeLabForIde) return;
       const editor = document.getElementById('labDevCppEditor');
       if (!editor) return;
       const code = editor.value;
+      if (labAutoSaveDebounceTimer) clearTimeout(labAutoSaveDebounceTimer);
+
       try {
-        localStorage.setItem('nigraan_lab_saved_' + activeLabForIde.id, code);
+        localStorage.setItem(getScopedStudentStorageKey('nigraan_lab_saved', activeLabForIde.id), code);
       } catch (e) { }
 
-      // Server synchronization for question timestamp & code
-      const currentLabId = activeLabForIde.lab_id || studentCurrentLab?.id || activeLabForIde.id;
-      const studentRoll = (studentSession && studentSession.student_id) ||
-        (typeof candidateState !== 'undefined' && candidateState.rollNumber) ||
-        (typeof currentCandidate !== 'undefined' && (currentCandidate.rollNumber || currentCandidate.roll_no)) ||
-        'FA22-BCS-005';
-      const studentName = (studentSession && (studentSession.student_name || studentSession.name)) ||
-        (typeof candidateState !== 'undefined' && candidateState.fullName) ||
-        (typeof currentCandidate !== 'undefined' && (currentCandidate.fullName || currentCandidate.name)) ||
-        'Abdul Rehman';
-      const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
-      const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
-        (studentSession && studentSession.section) ||
-        'BSCS-4A';
-
-      fetch('/api/labs/submissions/save-question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lab_id: currentLabId,
-          question_id: activeLabForIde.id,
-          student_id: studentRoll,
-          student_name: studentName,
-          student_email: studentEmail,
-          student_roll: studentRoll,
-          class_section: studentSection,
-          code: code
-        })
-      }).catch(err => console.warn('Sync question error:', err));
+      await saveLabProgressToServer(code, { silent: false });
 
       const term = document.getElementById('labTerminalOutput');
       const lines = code.split('\n').length;
@@ -5857,7 +5936,7 @@ int main() {
     function labDevCppReset() {
       if (!activeLabForIde) return;
       try {
-        localStorage.removeItem('nigraan_lab_saved_' + activeLabForIde.id);
+        localStorage.removeItem(getScopedStudentStorageKey('nigraan_lab_saved', activeLabForIde.id));
       } catch (e) { }
       const editor = document.getElementById('labDevCppEditor');
       if (editor) {
@@ -6528,6 +6607,10 @@ int main() {
             body: JSON.stringify({
               access_code: code,
               student_id: studentSession ? studentSession.student_id : undefined,
+              student_name: studentSession ? studentSession.student_name : undefined,
+              student_email: studentSession ? studentSession.email : undefined,
+              student_section: studentSession ? studentSession.section : undefined,
+              department: studentSession ? studentSession.department : undefined,
               client_tz_offset_minutes: clientTzOffsetMinutes,
               fallback_quiz: fallbackQuiz || undefined
             })
@@ -6566,15 +6649,46 @@ int main() {
 
         if (data.success && data.quiz) {
           currentQuiz = data.quiz;
+          studentAnswers = {};
+
+          // Merge saved progress from both server DB draft and per-student localStorage draft
+          let localDraft = null;
+          try {
+            const rawDraft = localStorage.getItem(getScopedStudentStorageKey('nigraan_exam_draft', currentQuiz.id));
+            if (rawDraft) localDraft = JSON.parse(rawDraft);
+          } catch (e) {}
+
           if (data.quiz.draft_answers && typeof data.quiz.draft_answers === 'object') {
             studentAnswers = { ...studentAnswers, ...data.quiz.draft_answers };
           }
-          if (data.quiz.draft_dev_cpp && document.getElementById('devCppEditor')) {
-            document.getElementById('devCppEditor').value = data.quiz.draft_dev_cpp;
+          if (localDraft && localDraft.answers && typeof localDraft.answers === 'object') {
+            studentAnswers = { ...studentAnswers, ...localDraft.answers };
           }
+
+          const restoredCode = (localDraft && typeof localDraft.dev_cpp_code === 'string' && localDraft.dev_cpp_code.length > 0)
+            ? localDraft.dev_cpp_code
+            : (data.quiz.draft_dev_cpp || '');
+          if (restoredCode && document.getElementById('devCppEditor')) {
+            document.getElementById('devCppEditor').value = restoredCode;
+          }
+
+          const restoredWordHtml = (localDraft && localDraft.word_html) || data.quiz.draft_word_html || '';
+          if (restoredWordHtml) {
+            try {
+              localStorage.setItem(getScopedStudentStorageKey('exam_word', currentQuiz.id), restoredWordHtml);
+            } catch (e) {}
+          }
+
           examDurationSeconds = (currentQuiz.effective_duration_seconds !== undefined)
             ? currentQuiz.effective_duration_seconds
             : ((currentQuiz.duration_minutes || 30) * 60);
+
+          const serverElapsed = Number(data.quiz.saved_elapsed_seconds) || 0;
+          const localElapsed = Number(localDraft && localDraft.elapsed_seconds) || 0;
+          const restoredElapsed = Math.max(serverElapsed, localElapsed);
+          currentQuiz._restored_elapsed_seconds = (restoredElapsed > 0 && restoredElapsed < examDurationSeconds)
+            ? restoredElapsed
+            : 0;
 
           // Render Unlocked Details
           renderUnlockedQuiz(currentQuiz);
@@ -8456,8 +8570,24 @@ int main() {
       // Initialize Default Office Productivity Tool (Microsoft Word)
       selectExamTool('word');
 
-      // Start Countdown Timer & Inactivity Watcher
-      elapsedSeconds = 0;
+      // Restore student-scoped Word draft & C++ gutter if resuming
+      try {
+        const wordDocEl = document.getElementById('wordEditorDoc');
+        const scopedWordKey = getScopedStudentStorageKey('exam_word', currentQuiz?.id || 'active');
+        const restoredWord = (currentQuiz && currentQuiz._restored_word_html) || localStorage.getItem(scopedWordKey);
+        if (wordDocEl && restoredWord && restoredWord.trim().length > 0) {
+          wordDocEl.innerHTML = restoredWord;
+          if (typeof updateWordStats === 'function') updateWordStats();
+        }
+        const cppEl = document.getElementById('devCppEditor');
+        if (cppEl && typeof updateLineNumbers === 'function') updateLineNumbers();
+      } catch (e) {}
+
+      // Start or Resume Countdown Timer & Inactivity Watcher
+      const restoredElapsed = (currentQuiz && Number(currentQuiz._restored_elapsed_seconds) > 0)
+        ? Number(currentQuiz._restored_elapsed_seconds)
+        : 0;
+      elapsedSeconds = (restoredElapsed > 0 && restoredElapsed < examDurationSeconds) ? restoredElapsed : 0;
       updateTimerDisplay();
       if (countdownInterval) clearInterval(countdownInterval);
       countdownInterval = setInterval(() => {
@@ -8504,6 +8634,9 @@ int main() {
       // Auto-save & telemetry sync interval (every 5 seconds)
       if (autoSaveInterval) clearInterval(autoSaveInterval);
       autoSaveInterval = setInterval(sendHeartbeatAndSave, 5000);
+
+      // Attach unload/pagehide draft preservation so sudden close/refresh never loses work
+      attachExamUnloadDraftSaver();
 
       // Attach Anti-Cheat Watchdogs & Inactivity Activity Listeners
       setupAntiCheatWatchdog();
@@ -9062,7 +9195,7 @@ ${doc.innerHTML}
       const doc = document.getElementById('wordEditorDoc');
       if (!doc) return;
       try {
-        localStorage.setItem(`exam_word_${currentQuiz?.id || 'active'}`, doc.innerHTML);
+        localStorage.setItem(getScopedStudentStorageKey('exam_word', currentQuiz?.id || 'active'), doc.innerHTML);
       } catch (e) {}
       triggerAutoSaveFeedback();
       showFloatingExamToast('💾 Word document saved successfully.', 'info');
@@ -9643,7 +9776,7 @@ ${doc.innerHTML}
 
     function saveExcelData() {
       try {
-        localStorage.setItem(`exam_excel_${currentQuiz?.id || 'active'}`, JSON.stringify(excelData));
+        localStorage.setItem(getScopedStudentStorageKey('exam_excel', currentQuiz?.id || 'active'), JSON.stringify(excelData));
       } catch (e) {}
       triggerAutoSaveFeedback();
       showFloatingExamToast('💾 Excel spreadsheet saved.', 'info');
@@ -9979,7 +10112,7 @@ ${doc.innerHTML}
 
     function savePptSlides() {
       try {
-        localStorage.setItem(`exam_ppt_${currentQuiz?.id || 'active'}`, JSON.stringify(pptDeck));
+        localStorage.setItem(getScopedStudentStorageKey('exam_ppt', currentQuiz?.id || 'active'), JSON.stringify(pptDeck));
       } catch (e) {}
       triggerAutoSaveFeedback();
       showFloatingExamToast('💾 PowerPoint presentation saved.', 'info');
@@ -11287,8 +11420,116 @@ ${doc.innerHTML}
       triggerAutoSaveFeedback();
     }
 
+    function saveExamDraftLocally() {
+      if (!studentSession || !currentQuiz || !currentQuiz.id) return null;
+      try {
+        const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : '';
+        const wordDocEl = document.getElementById('wordEditorDoc');
+        const wordHtml = wordDocEl ? wordDocEl.innerHTML : '';
+        const draftPayload = {
+          student_id: studentSession.student_id,
+          quiz_id: currentQuiz.id,
+          answers: studentAnswers || {},
+          dev_cpp_code: devCppVal,
+          word_html: wordHtml,
+          elapsed_seconds: elapsedSeconds || 0,
+          updated_at: new Date().toISOString()
+        };
+        localStorage.setItem(getScopedStudentStorageKey('nigraan_exam_draft', currentQuiz.id), JSON.stringify(draftPayload));
+        if (wordHtml) {
+          localStorage.setItem(getScopedStudentStorageKey('exam_word', currentQuiz.id), wordHtml);
+        }
+        return draftPayload;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    let examUnloadSaverAttached = false;
+    function attachExamUnloadDraftSaver() {
+      if (examUnloadSaverAttached) return;
+      examUnloadSaverAttached = true;
+      const flushDraftOnUnload = () => {
+        const examScreen = document.getElementById('screenExam');
+        if (!examScreen || !examScreen.classList.contains('active') || !studentSession || !currentQuiz) return;
+        const draft = saveExamDraftLocally();
+        if (draft && navigator.sendBeacon) {
+          try {
+            const beaconBody = JSON.stringify({
+              ...draft,
+              session_token: studentSession.session_token,
+              student_name: studentSession.student_name,
+              email: studentSession.email,
+              section: studentSession.section || currentQuiz.class_section || 'BSCS-4A',
+              quiz_title: currentQuiz.title,
+              course_code: currentQuiz.course_code,
+              access_code: currentQuiz.access_code
+            });
+            navigator.sendBeacon('/api/exam/save-progress', new Blob([beaconBody], { type: 'application/json' }));
+          } catch (e) {}
+        }
+      };
+      window.addEventListener('pagehide', flushDraftOnUnload);
+      window.addEventListener('beforeunload', flushDraftOnUnload);
+    }
+
+    async function manualSaveExamProgress() {
+      if (!studentSession || !currentQuiz) return;
+      const btn = document.getElementById('btnManualSaveExamProgress');
+      const indicator = document.getElementById('autoSaveIndicator');
+      const draft = saveExamDraftLocally() || {};
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳ Saving...';
+      }
+      if (indicator) indicator.innerText = '💾 Saving Progress...';
+
+      try {
+        const res = await fetch('/api/exam/save-progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            student_id: studentSession.student_id,
+            session_token: studentSession.session_token,
+            student_name: studentSession.student_name,
+            email: studentSession.email,
+            section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
+            quiz_id: currentQuiz.id,
+            quiz_title: currentQuiz.title,
+            course_code: currentQuiz.course_code,
+            access_code: currentQuiz.access_code,
+            answers: studentAnswers,
+            dev_cpp_code: draft.dev_cpp_code || '',
+            word_html: draft.word_html || '',
+            elapsed_seconds: elapsedSeconds
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          const ts = new Date().toLocaleTimeString();
+          if (indicator) indicator.innerText = `💾 Saved (${ts})`;
+          if (btn) btn.innerText = '✓ Saved!';
+          if (typeof showFloatingExamToast === 'function') {
+            showFloatingExamToast('💾 Exam answers, code & timer saved to database!', 'info');
+          }
+        } else {
+          if (indicator) indicator.innerText = '⚠️ Local Draft Saved';
+        }
+      } catch (e) {
+        if (indicator) indicator.innerText = '⚠️ Saved Locally';
+      } finally {
+        setTimeout(() => {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerText = '💾 Save Now';
+          }
+        }, 1200);
+      }
+    }
+
     let autoSaveDebounceTimer = null;
     function triggerAutoSaveFeedback() {
+      saveExamDraftLocally();
       const el = document.getElementById('autoSaveIndicator');
       if (el) el.innerText = '💾 Auto-Saving...';
 
@@ -11419,7 +11660,10 @@ ${doc.innerHTML}
     async function sendHeartbeatAndSave(violationIncident = null) {
       if (!studentSession) return;
       try {
+        saveExamDraftLocally();
         const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "";
+        const wordDocEl = document.getElementById('wordEditorDoc');
+        const wordHtmlVal = wordDocEl ? wordDocEl.innerHTML : "";
         const payload = {
           student_id: studentSession.student_id,
           session_token: studentSession.session_token,
@@ -11441,6 +11685,7 @@ ${doc.innerHTML}
           draft_answers: studentAnswers,
           dev_cpp_code: devCppVal,
           draft_dev_cpp: devCppVal,
+          word_html: wordHtmlVal,
           is_frozen: isTimerFrozen,
           freeze_reason: freezeReason,
           exam_status: 'IN_PROGRESS'
@@ -12066,6 +12311,16 @@ ${doc.innerHTML}
           };
           studentHistoryRecords.unshift(currentViewedSubmission);
         }
+
+        // Clear student-scoped draft keys after successful submission
+        try {
+          if (currentQuiz && currentQuiz.id) {
+            localStorage.removeItem(getScopedStudentStorageKey('nigraan_exam_draft', currentQuiz.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_word', currentQuiz.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_excel', currentQuiz.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_ppt', currentQuiz.id));
+          }
+        } catch (e) {}
 
         // 1. Exit Fullscreen Mode as requested
         try {

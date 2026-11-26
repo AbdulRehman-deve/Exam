@@ -95,6 +95,7 @@ const DEFAULT_DB = {
   student_enrollments: [],
   classes: [],
   question_bank: [],
+  exam_drafts: {},
   student_read_notifications: {}
 };
 
@@ -162,6 +163,7 @@ function readDB() {
     if (!data.excluded_labs) data.excluded_labs = [];
     if (!data.notifications) data.notifications = [];
     if (!data.student_read_notifications) data.student_read_notifications = {};
+    if (!data.exam_drafts || typeof data.exam_drafts !== 'object') data.exam_drafts = {};
 
     // Filter out tombstoned classes
     if (data.excluded_classes.length > 0) {
@@ -712,6 +714,264 @@ function resolveClassSectionForBank(rawClass, rawCode) {
     if (parenMatch) cls = parenMatch[1].trim();
   }
   return (cls || 'BSCS-4A').toUpperCase();
+}
+
+function enrollStudentInExamClass(db, studentInfo = {}, matchedQuiz = null) {
+  const normId = String(studentInfo.student_id || '').trim().toUpperCase();
+  if (!normId || !matchedQuiz) return null;
+
+  const targetSection = String(
+    matchedQuiz.class_section ||
+    matchedQuiz.section ||
+    studentInfo.section ||
+    studentInfo.class_section ||
+    ''
+  ).trim();
+  if (!targetSection) return null;
+
+  if (!db.students) db.students = [];
+  if (!db.student_enrollments) db.student_enrollments = [];
+  if (!db.class_exclusions) db.class_exclusions = [];
+  if (!db.deleted_students) db.deleted_students = [];
+  if (!db.class_roster_initialized) db.class_roster_initialized = [];
+
+  const nowIso = new Date().toISOString();
+  const targetSecUpper = targetSection.toUpperCase();
+  const matchedClass = (db.classes || []).find(c =>
+    (c.name && c.name.trim().toUpperCase() === targetSecUpper) ||
+    (matchedQuiz.class_id && c.id === matchedQuiz.class_id)
+  );
+  const classId = (matchedClass && matchedClass.id) ||
+    matchedQuiz.class_id ||
+    `CLS-${targetSecUpper.replace(/[^A-Z0-9-]/g, '')}`;
+
+  // Upsert student account cleanly in db.students without losing richer stored fields
+  let studentObj = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normId);
+  const rawName = String(studentInfo.student_name || studentInfo.full_name || studentInfo.name || '').trim();
+  const cleanName = (rawName && rawName.toLowerCase() !== 'candidate' && rawName.toLowerCase() !== 'student') ? rawName : '';
+  const cleanEmail = String(studentInfo.email || studentInfo.student_email || '').trim().toLowerCase();
+  const cleanDept = String(studentInfo.department || '').trim();
+
+  if (studentObj) {
+    if (cleanName && (!studentObj.full_name || studentObj.full_name === 'Candidate' || studentObj.full_name === 'Student')) {
+      studentObj.full_name = cleanName;
+    }
+    if (cleanEmail && (!studentObj.email || studentObj.email.endsWith('@university.edu.pk'))) {
+      studentObj.email = cleanEmail;
+    }
+    if (cleanDept && !studentObj.department) studentObj.department = cleanDept;
+    if (!studentObj.section) studentObj.section = targetSection;
+    studentObj.last_exam_unlocked_at = nowIso;
+    studentObj.updated_at = nowIso;
+  } else {
+    studentObj = {
+      student_id: normId,
+      full_name: cleanName || 'Student',
+      email: cleanEmail || `${normId.toLowerCase()}@university.edu.pk`,
+      department: cleanDept || 'Computer Science',
+      section: targetSection,
+      created_at: nowIso,
+      last_exam_unlocked_at: nowIso,
+      updated_at: nowIso
+    };
+    db.students.push(studentObj);
+  }
+
+  // Clear section exclusions since candidate actively unlocked this class's Exam Access Key
+  db.deleted_students = db.deleted_students.filter(id => String(id || '').trim().toUpperCase() !== normId);
+  db.class_exclusions = db.class_exclusions.filter(ex =>
+    !((ex.student_id || '').toUpperCase() === normId &&
+      ((classId && ex.class_id && ex.class_id.toUpperCase() === classId.toUpperCase()) ||
+       (ex.class_name && ex.class_name.trim().toUpperCase() === targetSecUpper) ||
+       (ex.section && ex.section.trim().toUpperCase() === targetSecUpper)))
+  );
+
+  const courseCode = normalizeBaseCourseCode(matchedQuiz.course_code || '', targetSection);
+  const matchedSubjMeta = (db.lab_subjects || []).find(s =>
+    (matchedQuiz.subject_id && s.id === matchedQuiz.subject_id) ||
+    (courseCode && normalizeBaseCourseCode(s.code, targetSection) === courseCode)
+  );
+  const resolvedSubjName = String(matchedQuiz.subject_name || (matchedSubjMeta && matchedSubjMeta.name) || '').trim();
+
+  const existingEnr = db.student_enrollments.find(e =>
+    (e.student_id || '').trim().toUpperCase() === normId &&
+    ((e.class_name && e.class_name.trim().toUpperCase() === targetSecUpper) ||
+     (e.section && e.section.trim().toUpperCase() === targetSecUpper) ||
+     (classId && e.class_id && e.class_id.toUpperCase() === classId.toUpperCase()))
+  );
+
+  if (existingEnr) {
+    existingEnr.student_name = studentObj.full_name;
+    existingEnr.email = studentObj.email;
+    existingEnr.department = studentObj.department;
+    existingEnr.class_id = classId;
+    existingEnr.class_name = targetSection;
+    existingEnr.section = targetSection;
+    if (courseCode && !existingEnr.course_code) existingEnr.course_code = courseCode;
+    if (resolvedSubjName && (!existingEnr.subject_name || existingEnr.course_code === courseCode)) {
+      existingEnr.subject_name = resolvedSubjName;
+    }
+    if (matchedQuiz.id) existingEnr.exam_quiz_id = matchedQuiz.id;
+    if (matchedQuiz.access_code) existingEnr.exam_access_code = matchedQuiz.access_code;
+    existingEnr.last_exam_unlocked_at = nowIso;
+    if (!existingEnr.enrolled_via || existingEnr.enrolled_via === 'CLASS_ROSTER') {
+      existingEnr.enrolled_via = 'EXAM_ACCESS_KEY';
+    }
+  } else {
+    db.student_enrollments.push({
+      id: `ENR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      student_id: normId,
+      student_name: studentObj.full_name,
+      email: studentObj.email,
+      department: studentObj.department,
+      class_id: classId,
+      class_name: targetSection,
+      section: targetSection,
+      course_code: courseCode || 'CS-201',
+      subject_id: matchedQuiz.subject_id || (matchedSubjMeta && matchedSubjMeta.id) || '',
+      subject_name: resolvedSubjName,
+      exam_quiz_id: matchedQuiz.id || '',
+      exam_access_code: matchedQuiz.access_code || '',
+      session: (matchedClass && matchedClass.session) || 'Fall',
+      semester: (matchedClass && matchedClass.semester) || 'Semester 3',
+      degree: (matchedClass && matchedClass.degree) || 'BS Computer Science',
+      enrolled_via: 'EXAM_ACCESS_KEY',
+      joined_at: nowIso,
+      last_exam_unlocked_at: nowIso
+    });
+  }
+
+  [targetSecUpper, classId.toUpperCase()].forEach(k => {
+    if (k && !db.class_roster_initialized.includes(k)) {
+      db.class_roster_initialized.push(k);
+    }
+  });
+
+  if (pgDb && typeof pgDb.saveStudent === 'function') {
+    pgDb.saveStudent(studentObj).catch(() => {});
+  }
+
+  return studentObj;
+}
+
+function saveExamDraftRecord(db, payload = {}) {
+  const normId = String(payload.student_id || '').trim().toUpperCase();
+  const qId = String(payload.quiz_id || '').trim();
+  if (!normId || !qId) return null;
+
+  if (!db.exam_drafts || typeof db.exam_drafts !== 'object') db.exam_drafts = {};
+  const draftKey = `${normId}::${qId}`;
+  const prev = db.exam_drafts[draftKey] || {};
+  const incomingElapsed = Number(payload.elapsed_seconds);
+  const prevElapsed = Number(prev.elapsed_seconds) || 0;
+
+  const nextDraft = {
+    student_id: normId,
+    quiz_id: qId,
+    answers: (payload.answers && typeof payload.answers === 'object')
+      ? { ...(prev.answers || {}), ...payload.answers }
+      : (prev.answers || {}),
+    dev_cpp_code: payload.dev_cpp_code !== undefined ? String(payload.dev_cpp_code) : (prev.dev_cpp_code || ''),
+    word_html: payload.word_html !== undefined ? String(payload.word_html) : (prev.word_html || ''),
+    elapsed_seconds: (!isNaN(incomingElapsed) && incomingElapsed >= 0) ? Math.max(prevElapsed, incomingElapsed) : prevElapsed,
+    updated_at: new Date().toISOString()
+  };
+
+  db.exam_drafts[draftKey] = nextDraft;
+  return nextDraft;
+}
+
+function computeClassRosterSummary(db, extraExcludedSet = new Set()) {
+  const exClassesSet = new Set((db.excluded_classes || []).map(c => String(c || '').trim().toUpperCase()));
+  const delStudentsSet = new Set([
+    ...(db.deleted_students || []).map(x => String(x || '').trim().toUpperCase()),
+    ...Array.from(extraExcludedSet)
+  ]);
+  const classExclusions = db.class_exclusions || [];
+  const metaMap = new Map();
+
+  const registerClass = (rawName, meta = {}) => {
+    const clean = String(rawName || '').trim();
+    if (!clean) return;
+    const upper = clean.toUpperCase();
+    if (exClassesSet.has(upper)) return;
+    if (!metaMap.has(upper)) {
+      metaMap.set(upper, {
+        class_name: clean,
+        class_id: meta.class_id || `CLS-${upper.replace(/[^A-Z0-9-]/g, '')}`,
+        session: meta.session || 'Fall',
+        semester: meta.semester || 'Semester 3',
+        degree: meta.degree || 'BS Computer Science',
+        studentsMap: new Map()
+      });
+    } else if (meta.class_id && !String(metaMap.get(upper).class_id).startsWith('CLS-')) {
+      metaMap.get(upper).class_id = meta.class_id;
+    }
+  };
+
+  (db.classes || []).forEach(c => registerClass(c.name, { class_id: c.id, session: c.session, semester: c.semester, degree: c.degree }));
+  (db.lab_subjects || []).forEach(s => {
+    (s.classes || []).forEach(c => registerClass(c.name, { class_id: c.id, session: c.session, semester: c.semester, degree: c.degree }));
+  });
+  (db.student_enrollments || []).forEach(e => registerClass(e.class_name || e.section, { class_id: e.class_id, session: e.session, semester: e.semester, degree: e.degree }));
+
+  const isExcludedFor = (sId, secUpper, clsId) => {
+    if (!sId) return true;
+    const sKey = String(sId).trim().toUpperCase();
+    if (delStudentsSet.has(sKey)) return true;
+    return classExclusions.some(ex =>
+      String(ex.student_id || '').trim().toUpperCase() === sKey &&
+      ((ex.class_name && ex.class_name.trim().toUpperCase() === secUpper) ||
+       (ex.section && ex.section.trim().toUpperCase() === secUpper) ||
+       (clsId && ex.class_id && ex.class_id.toUpperCase() === clsId.toUpperCase()))
+    );
+  };
+
+  (db.student_enrollments || []).forEach(e => {
+    const secName = String(e.class_name || e.section || '').trim();
+    const secUpper = secName.toUpperCase();
+    if (!secUpper || !metaMap.has(secUpper)) return;
+    const entry = metaMap.get(secUpper);
+    const sKey = String(e.student_id || '').trim().toUpperCase();
+    if (!isExcludedFor(sKey, secUpper, entry.class_id)) {
+      entry.studentsMap.set(sKey, { enrolled_via: e.enrolled_via || 'ENROLLED' });
+    }
+  });
+
+  (db.students || []).forEach(s => {
+    const secName = String(s.section || '').trim();
+    const secUpper = secName.toUpperCase();
+    if (!secUpper || !metaMap.has(secUpper)) return;
+    const entry = metaMap.get(secUpper);
+    const sKey = String(s.student_id || '').trim().toUpperCase();
+    if (!isExcludedFor(sKey, secUpper, entry.class_id) && !entry.studentsMap.has(sKey)) {
+      entry.studentsMap.set(sKey, { enrolled_via: s.enrolled_via || 'PORTAL' });
+    }
+  });
+
+  const classes = Array.from(metaMap.values()).map(entry => {
+    const vals = Array.from(entry.studentsMap.values());
+    const viaExamKey = vals.filter(v => v.enrolled_via === 'EXAM_ACCESS_KEY').length;
+    return {
+      class_name: entry.class_name,
+      section: entry.class_name,
+      class_id: entry.class_id,
+      session: entry.session,
+      semester: entry.semester,
+      degree: entry.degree,
+      count: vals.length,
+      via_exam_key: viaExamKey,
+      via_manual: vals.length - viaExamKey
+    };
+  }).sort((a, b) => a.class_name.localeCompare(b.class_name));
+
+  const countsByClass = {};
+  let totalEnrolled = 0;
+  classes.forEach(c => {
+    countsByClass[c.class_name.toUpperCase()] = c.count;
+    totalEnrolled += c.count;
+  });
+  return { classes, counts_by_class: countsByClass, total_enrolled: totalEnrolled };
 }
 
 function detectTopicForBank(q, fallbackTopic) {
@@ -1380,7 +1640,7 @@ async function requestListener(req, res) {
   // 2b. Verify Exam Access Code & Retrieve Specific Teacher's Assessment
   if (req.method === 'POST' && (pathname === '/api/quiz/verify-access-code' || pathname === '/api/quiz/unlock')) {
     try {
-      const { access_code, student_id, client_tz_offset_minutes, fallback_quiz } = await parseJSONBody(req);
+      const { access_code, student_id, student_name, student_email, student_section, department, client_tz_offset_minutes, fallback_quiz } = await parseJSONBody(req);
       const code = String(access_code || "").trim().toUpperCase();
       if (!code) {
         return sendJSON(res, 400, {
@@ -1423,6 +1683,66 @@ async function requestListener(req, res) {
           message: `Access Key "${code}" not found. Please confirm the 6-digit key with your instructor.`
         });
       }
+
+      // Helper to bind student to exam, capture class enrollment from Exam Key, and recover any saved draft
+      const bindUnlockAndRecoverDraft = async () => {
+        let savedDraftAnswers = null;
+        let savedDraftDevCpp = null;
+        let savedDraftWordHtml = null;
+        let savedElapsedSeconds = 0;
+
+        if (student_id) {
+          const normStudentId = String(student_id).trim().toUpperCase();
+          const enrolledStudent = enrollStudentInExamClass(db, {
+            student_id: normStudentId,
+            student_name,
+            email: student_email,
+            section: student_section,
+            department
+          }, matchedQuiz);
+
+          const studentObj = enrolledStudent || (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+          if (!db.active_sessions) db.active_sessions = {};
+          if (!db.active_sessions[normStudentId]) {
+            db.active_sessions[normStudentId] = {
+              session_token: `unlock-${Date.now()}`,
+              student_id: normStudentId,
+              student_name: (studentObj && (studentObj.full_name || studentObj.name)) || student_name || "Candidate",
+              email: (studentObj && studentObj.email) || student_email || `${normStudentId.toLowerCase()}@university.edu.pk`,
+              section: matchedQuiz.class_section || (studentObj && studentObj.section) || student_section || "BSCS-3A",
+              department: (studentObj && studentObj.department) || department || "Computer Science",
+              started_at: new Date().toISOString(),
+              status: 'ACTIVE'
+            };
+          }
+
+          const sess = db.active_sessions[normStudentId];
+          sess.quiz_id = matchedQuiz.id;
+          sess.quiz_title = matchedQuiz.title;
+          sess.course_code = matchedQuiz.course_code;
+          sess.access_code = matchedQuiz.access_code;
+          if (matchedQuiz.class_section) sess.section = matchedQuiz.class_section;
+          sess.teacher_username = matchedQuiz.teacher_username || matchedQuiz.instructor_username || matchedQuiz.author_username || '';
+          sess.teacher_email = matchedQuiz.teacher_email || '';
+          sess.teacher_name = matchedQuiz.teacher_name || "Course Instructor";
+          sess.exam_status = 'IN_PROGRESS';
+          sess.in_exam = true;
+          sess.last_heartbeat = new Date().toISOString();
+
+          const draftRec = (db.exam_drafts && db.exam_drafts[`${normStudentId}::${matchedQuiz.id}`]) || null;
+          savedDraftAnswers = (draftRec && draftRec.answers) || (String(sess.quiz_id) === String(matchedQuiz.id) ? sess.draft_answers : null) || null;
+          savedDraftDevCpp = (draftRec && draftRec.dev_cpp_code) || (String(sess.quiz_id) === String(matchedQuiz.id) ? sess.draft_dev_cpp : null) || null;
+          savedDraftWordHtml = (draftRec && draftRec.word_html) || (String(sess.quiz_id) === String(matchedQuiz.id) ? sess.draft_word_html : null) || null;
+          savedElapsedSeconds = Math.max(
+            Number(draftRec && draftRec.elapsed_seconds) || 0,
+            (String(sess.quiz_id) === String(matchedQuiz.id) ? Number(sess.elapsed_seconds) || 0 : 0)
+          );
+
+          await flushWriteDB(db);
+        }
+
+        return { savedDraftAnswers, savedDraftDevCpp, savedDraftWordHtml, savedElapsedSeconds };
+      };
 
       // Calculate total marks and question count
       const totalMarks = (matchedQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
@@ -1490,41 +1810,7 @@ async function requestListener(req, res) {
         const effectiveSeconds = Math.min(allocatedSeconds, remainingSecondsInWindow);
         const effectiveDurationMinutes = Math.max(1, Math.ceil(effectiveSeconds / 60));
 
-        // If student is logged in, bind active session to this unlocked quiz
-        let savedDraftAnswers = null;
-        let savedDraftDevCpp = null;
-        if (student_id) {
-          const normStudentId = String(student_id).trim().toUpperCase();
-          if (!db.active_sessions) db.active_sessions = {};
-          if (!db.active_sessions[normStudentId]) {
-            const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
-            db.active_sessions[normStudentId] = {
-              session_token: `unlock-${Date.now()}`,
-              student_id: normStudentId,
-              student_name: (studentObj && (studentObj.full_name || studentObj.name)) || "Candidate",
-              email: (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`,
-              section: (studentObj && studentObj.section) || matchedQuiz.class_section || "BSCS-3A",
-              department: (studentObj && studentObj.department) || "Computer Science",
-              started_at: new Date().toISOString(),
-              status: 'ACTIVE'
-            };
-          }
-          const sess = db.active_sessions[normStudentId];
-          sess.quiz_id = matchedQuiz.id;
-          sess.quiz_title = matchedQuiz.title;
-          sess.course_code = matchedQuiz.course_code;
-          sess.access_code = matchedQuiz.access_code;
-          if (matchedQuiz.class_section) sess.section = matchedQuiz.class_section;
-          sess.teacher_username = matchedQuiz.teacher_username || matchedQuiz.instructor_username || matchedQuiz.author_username || '';
-          sess.teacher_email = matchedQuiz.teacher_email || '';
-          sess.teacher_name = matchedQuiz.teacher_name || "Course Instructor";
-          sess.exam_status = 'IN_PROGRESS';
-          sess.in_exam = true;
-          sess.last_heartbeat = new Date().toISOString();
-          savedDraftAnswers = sess.draft_answers || null;
-          savedDraftDevCpp = sess.draft_dev_cpp || null;
-          writeDB(db);
-        }
+        const { savedDraftAnswers, savedDraftDevCpp, savedDraftWordHtml, savedElapsedSeconds } = await bindUnlockAndRecoverDraft();
 
         return sendJSON(res, 200, {
           success: true,
@@ -1535,6 +1821,8 @@ async function requestListener(req, res) {
             effective_duration_minutes: effectiveDurationMinutes,
             draft_answers: savedDraftAnswers,
             draft_dev_cpp: savedDraftDevCpp,
+            draft_word_html: savedDraftWordHtml,
+            saved_elapsed_seconds: savedElapsedSeconds,
             scheduled_window: {
               exam_date: examDateStr,
               start_time: matchedQuiz.start_time,
@@ -1553,41 +1841,7 @@ async function requestListener(req, res) {
         });
       }
 
-      // If student is logged in, bind active session to this unlocked quiz
-      let savedDraftAnswers = null;
-      let savedDraftDevCpp = null;
-      if (student_id) {
-        const normStudentId = String(student_id).trim().toUpperCase();
-        if (!db.active_sessions) db.active_sessions = {};
-        if (!db.active_sessions[normStudentId]) {
-          const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
-          db.active_sessions[normStudentId] = {
-            session_token: `unlock-${Date.now()}`,
-            student_id: normStudentId,
-            student_name: (studentObj && (studentObj.full_name || studentObj.name)) || "Candidate",
-            email: (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`,
-            section: (studentObj && studentObj.section) || matchedQuiz.class_section || "BSCS-3A",
-            department: (studentObj && studentObj.department) || "Computer Science",
-            started_at: new Date().toISOString(),
-            status: 'ACTIVE'
-          };
-        }
-        const sess = db.active_sessions[normStudentId];
-        sess.quiz_id = matchedQuiz.id;
-        sess.quiz_title = matchedQuiz.title;
-        sess.course_code = matchedQuiz.course_code;
-        sess.access_code = matchedQuiz.access_code;
-        if (matchedQuiz.class_section) sess.section = matchedQuiz.class_section;
-        sess.teacher_username = matchedQuiz.teacher_username || matchedQuiz.instructor_username || matchedQuiz.author_username || '';
-        sess.teacher_email = matchedQuiz.teacher_email || '';
-        sess.teacher_name = matchedQuiz.teacher_name || "Course Instructor";
-        sess.exam_status = 'IN_PROGRESS';
-        sess.in_exam = true;
-        sess.last_heartbeat = new Date().toISOString();
-        savedDraftAnswers = sess.draft_answers || null;
-        savedDraftDevCpp = sess.draft_dev_cpp || null;
-        writeDB(db);
-      }
+      const { savedDraftAnswers, savedDraftDevCpp, savedDraftWordHtml, savedElapsedSeconds } = await bindUnlockAndRecoverDraft();
 
       return sendJSON(res, 200, {
         success: true,
@@ -1596,6 +1850,8 @@ async function requestListener(req, res) {
           ...matchedQuiz,
           draft_answers: savedDraftAnswers,
           draft_dev_cpp: savedDraftDevCpp,
+          draft_word_html: savedDraftWordHtml,
+          saved_elapsed_seconds: savedElapsedSeconds,
           total_marks: totalMarks,
           total_questions: (matchedQuiz.questions || []).length
         }
@@ -1981,17 +2237,23 @@ async function requestListener(req, res) {
         });
       }
 
+      teacher.last_login = new Date().toISOString();
       if (teacher.password !== inputPass) {
         teacher.password = inputPass;
-        if (db.teachers) {
-          db.teachers.forEach(t => {
-            if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
-                (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
-              t.password = inputPass;
-            }
-          });
-        }
-        await flushWriteDB(db);
+      }
+      if (db.teachers) {
+        db.teachers.forEach(t => {
+          if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
+              (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
+            t.password = inputPass;
+            t.last_login = teacher.last_login;
+          }
+        });
+      }
+      await flushWriteDB(db);
+
+      if (pgDb && typeof pgDb.saveTeacher === 'function') {
+        pgDb.saveTeacher(teacher).catch(() => {});
       }
 
       return sendJSON(res, 200, {
@@ -3100,7 +3362,7 @@ async function requestListener(req, res) {
         });
       }
 
-      writeDB(db);
+      await flushWriteDB(db);
       const studentToSync = db.students[existingStudentIdx >= 0 ? existingStudentIdx : db.students.length - 1];
       if (pgDb && typeof pgDb.saveStudent === 'function' && studentToSync) {
         pgDb.saveStudent(studentToSync).catch(e => console.warn("⚠️ [PostgreSQL] Student roster auto-store warning:", e.message));
@@ -3158,7 +3420,7 @@ async function requestListener(req, res) {
         if (department) existing.department = department;
         if (section) existing.section = section;
         existing.updated_at = new Date().toISOString();
-        writeDB(db);
+        await flushWriteDB(db);
         if (pgDb && typeof pgDb.saveStudent === 'function') {
           pgDb.saveStudent(existing).catch(e => console.warn("⚠️ [PostgreSQL] Student registration update warning:", e.message));
         }
@@ -3175,11 +3437,12 @@ async function requestListener(req, res) {
         email: normEmail,
         department: department,
         section: section,
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
       };
 
       db.students.push(newStudent);
-      writeDB(db);
+      await flushWriteDB(db);
 
       // Auto-store new student in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveStudent === 'function') {
@@ -3400,14 +3663,16 @@ async function requestListener(req, res) {
             name: (meta.name && meta.name !== normCode) ? meta.name : (meta.name || normCode),
             department: meta.department || studentObj.department || "Computer Science",
             icon: meta.icon || "📚",
-            description: meta.description || ""
+            description: meta.description || "",
+            from_catalog: !!meta.from_catalog
           });
         } else {
           if (meta.id && existing.id.startsWith('SUBJ-') && !String(meta.id).startsWith('SUBJ-')) {
             existing.id = meta.id;
           }
-          if (meta.name && meta.name !== normCode && (existing.name === normCode || existing.name === 'Programming Practical' || existing.name === 'Course Subject')) {
+          if (meta.name && meta.name !== normCode && (meta.from_catalog || !existing.from_catalog) && (meta.from_catalog || existing.name === normCode || existing.name === 'Programming Practical' || existing.name === 'Course Subject')) {
             existing.name = meta.name;
+            if (meta.from_catalog) existing.from_catalog = true;
           }
           if (meta.department && existing.department === 'Computer Science') {
             existing.department = meta.department;
@@ -3450,7 +3715,8 @@ async function requestListener(req, res) {
             name: s.name,
             department: s.department,
             icon: s.icon,
-            description: s.description
+            description: s.description,
+            from_catalog: true
           });
         }
       });
@@ -4018,6 +4284,7 @@ async function requestListener(req, res) {
       const screenshot = body.screenshot;
       const draft_answers = body.draft_answers || body.answers;
       const draft_dev_cpp = body.draft_dev_cpp !== undefined ? body.draft_dev_cpp : body.dev_cpp_code;
+      const draft_word_html = body.word_html !== undefined ? body.word_html : body.draft_word_html;
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
 
@@ -4059,17 +4326,27 @@ async function requestListener(req, res) {
 
       session.last_heartbeat = new Date().toISOString();
       if (body.section || body.class_section) session.section = (body.section || body.class_section).trim();
+      let matchedQuizForEnroll = null;
       if (body.quiz_id) {
         session.quiz_id = body.quiz_id;
-        const matchedQuiz = (db.quizzes || []).find(q => String(q.id).trim() === String(body.quiz_id).trim() || (body.access_code && String(q.access_code).trim().toUpperCase() === String(body.access_code).trim().toUpperCase()));
-        if (matchedQuiz) {
-          session.quiz_title = matchedQuiz.title || session.quiz_title;
-          session.course_code = matchedQuiz.course_code || session.course_code;
-          session.access_code = matchedQuiz.access_code || session.access_code;
-          session.teacher_username = matchedQuiz.teacher_username || matchedQuiz.instructor_username || matchedQuiz.author_username || session.teacher_username || '';
-          session.teacher_email = matchedQuiz.teacher_email || session.teacher_email || '';
-          session.teacher_name = matchedQuiz.teacher_name || session.teacher_name || "Course Instructor";
-          if (matchedQuiz.class_section && !session.section) session.section = matchedQuiz.class_section;
+        matchedQuizForEnroll = (db.quizzes || []).find(q => String(q.id).trim() === String(body.quiz_id).trim() || (body.access_code && String(q.access_code).trim().toUpperCase() === String(body.access_code).trim().toUpperCase()));
+        if (matchedQuizForEnroll) {
+          session.quiz_title = matchedQuizForEnroll.title || session.quiz_title;
+          session.course_code = matchedQuizForEnroll.course_code || session.course_code;
+          session.access_code = matchedQuizForEnroll.access_code || session.access_code;
+          session.teacher_username = matchedQuizForEnroll.teacher_username || matchedQuizForEnroll.instructor_username || matchedQuizForEnroll.author_username || session.teacher_username || '';
+          session.teacher_email = matchedQuizForEnroll.teacher_email || session.teacher_email || '';
+          session.teacher_name = matchedQuizForEnroll.teacher_name || session.teacher_name || "Course Instructor";
+          if (matchedQuizForEnroll.class_section && !session.section) session.section = matchedQuizForEnroll.class_section;
+          if (normStudentId) {
+            enrollStudentInExamClass(db, {
+              student_id: normStudentId,
+              student_name: session.student_name,
+              email: session.email,
+              section: session.section,
+              department: session.department
+            }, matchedQuizForEnroll);
+          }
         }
       }
       if (body.access_code) session.access_code = body.access_code;
@@ -4090,9 +4367,21 @@ async function requestListener(req, res) {
         session.in_exam = false;
       }
 
-      // Continuous auto-save of draft answers and Dev-C++ code
+      // Continuous auto-save of draft answers, Dev-C++ code & Word doc (isolated per student + quiz)
       if (draft_answers) session.draft_answers = draft_answers;
       if (draft_dev_cpp !== undefined) session.draft_dev_cpp = draft_dev_cpp;
+      if (draft_word_html !== undefined) session.draft_word_html = draft_word_html;
+
+      if (session.quiz_id && (session.in_exam || draft_answers || draft_dev_cpp !== undefined || draft_word_html !== undefined)) {
+        saveExamDraftRecord(db, {
+          student_id: normStudentId,
+          quiz_id: session.quiz_id,
+          answers: draft_answers,
+          dev_cpp_code: draft_dev_cpp,
+          word_html: draft_word_html,
+          elapsed_seconds: body.elapsed_seconds
+        });
+      }
 
       // Anti-cheat violation logging with visual screenshot evidence
       if (violation_type) {
@@ -4108,12 +4397,56 @@ async function requestListener(req, res) {
         });
       }
 
-      writeDB(db);
+      if (body.manual_save || body.flush) {
+        await flushWriteDB(db);
+      } else {
+        writeDB(db);
+      }
       return sendJSON(res, 200, {
         success: true,
         violations_count: session.violations_count,
         status: session.status,
         saved_at: new Date().toISOString()
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 6b. Explicit Manual & Dynamic Exam Draft Save (Guaranteed Durable Storage)
+  if (req.method === 'POST' && (pathname === '/api/exam/save-progress' || pathname === '/api/exam/autosave')) {
+    try {
+      const body = await parseJSONBody(req);
+      const studentId = (body.student_id || '').trim().toUpperCase();
+      const quizId = String(body.quiz_id || '').trim();
+      if (!studentId || !quizId) {
+        return sendJSON(res, 400, { success: false, message: "student_id and quiz_id are required." });
+      }
+      const db = readDB();
+      const draft = saveExamDraftRecord(db, {
+        student_id: studentId,
+        quiz_id: quizId,
+        answers: body.answers || body.draft_answers,
+        dev_cpp_code: body.dev_cpp_code !== undefined ? body.dev_cpp_code : body.draft_dev_cpp,
+        word_html: body.word_html !== undefined ? body.word_html : body.draft_word_html,
+        elapsed_seconds: body.elapsed_seconds
+      });
+      if (db.active_sessions && db.active_sessions[studentId]) {
+        const sess = db.active_sessions[studentId];
+        if (draft) {
+          sess.draft_answers = draft.answers;
+          sess.draft_dev_cpp = draft.dev_cpp_code;
+          sess.draft_word_html = draft.word_html;
+          sess.elapsed_seconds = draft.elapsed_seconds;
+        }
+        sess.last_heartbeat = new Date().toISOString();
+      }
+      await flushWriteDB(db);
+      return sendJSON(res, 200, {
+        success: true,
+        message: "Exam progress saved permanently.",
+        saved_at: draft ? draft.updated_at : new Date().toISOString(),
+        elapsed_seconds: draft ? draft.elapsed_seconds : 0
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -4231,10 +4564,23 @@ async function requestListener(req, res) {
       if (!Array.isArray(db.submissions)) db.submissions = [];
       db.submissions.unshift(submissionRecord);
 
-      // Release active session lock
-      delete db.active_sessions[normStudentId];
+      if (quiz && quiz.id) {
+        enrollStudentInExamClass(db, {
+          student_id: normStudentId,
+          student_name: resolvedName,
+          email: resolvedEmail,
+          section: resolvedSection,
+          department: (studentObj && studentObj.department) || 'Computer Science'
+        }, quiz);
+      }
 
-      writeDB(db);
+      // Release active session lock and remove in-progress exam draft
+      delete db.active_sessions[normStudentId];
+      if (db.exam_drafts && quiz_id) {
+        delete db.exam_drafts[`${normStudentId}::${String(quiz_id).trim()}`];
+      }
+
+      await flushWriteDB(db);
 
       // Auto-store completed exam submission in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveSubmission === 'function') {
@@ -4316,6 +4662,7 @@ async function requestListener(req, res) {
       excluded_question_bank: db.excluded_question_bank || [],
       deleted_students: db.deleted_students || [],
       class_exclusions: db.class_exclusions || [],
+      class_roster_counts: computeClassRosterSummary(db).classes,
       teacher_profile: matchedTeacherProfile
     });
   }
@@ -5664,6 +6011,21 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
   // 8c. LAB STUDENTS ROSTER, DISPATCH & SUBMISSION ENDPOINTS
   // --------------------------------------------------------------------------
+  // 8c-0. Get Class-Wise Enrolled Student Counts Summary
+  if (req.method === 'GET' && pathname === '/api/lab-classes/summary') {
+    try {
+      const db = readDB();
+      const summary = computeClassRosterSummary(db);
+      return sendJSON(res, 200, {
+        success: true,
+        classes: summary.classes,
+        total_enrolled: summary.total_enrolled
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
   // 8c-1. Get Students Enrolled in Class Section
   if (req.method === 'GET' && pathname === '/api/lab-classes/students') {
     try {
@@ -5791,7 +6153,9 @@ async function requestListener(req, res) {
         (classId && db.class_roster_initialized.includes(classId.toUpperCase()))
       );
       if (studentMap.size === 0 && className && !classWasEverInitialized) {
-        const available = allStudents.filter(s => !isExcluded(s.student_id)).slice(0, 10);
+        const available = allStudents.filter(s =>
+          s.section && s.section.toLowerCase() === className.toLowerCase() && !isExcluded(s.student_id)
+        );
         if (available.length > 0) {
           if (!db.student_enrollments) db.student_enrollments = [];
           if (!db.class_roster_initialized) db.class_roster_initialized = [];
@@ -5882,7 +6246,8 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         count: formattedStudents.length,
-        students: formattedStudents
+        students: formattedStudents,
+        class_summary: computeClassRosterSummary(db, extraExcludedSet).classes
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -5973,10 +6338,14 @@ async function requestListener(req, res) {
       }
 
       await flushWriteDB(db);
+      if (pgDb && typeof pgDb.saveStudent === 'function') {
+        pgDb.saveStudent(s).catch(() => {});
+      }
       return sendJSON(res, 200, {
         success: true,
         message: `Student [${studentId}] enrolled in section ${section} (${session}).`,
-        student: s
+        student: s,
+        class_summary: computeClassRosterSummary(db).classes
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -6108,17 +6477,42 @@ async function requestListener(req, res) {
         return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
       }
 
-      // Determine recipient students
+      // Determine recipient students (merge db.students & db.student_enrollments for this class, excluding removed IDs)
       let recipients = [];
-      const classStudents = (db.students || []).filter(s => 
-        (targetLab.class_section && s.section && s.section.toLowerCase() === targetLab.class_section.toLowerCase()) ||
-        (targetLab.class_id && s.class_id === targetLab.class_id)
+      const deletedSet = new Set((db.deleted_students || []).map(x => String(x).trim().toUpperCase()));
+      const classExclSet = new Set(
+        (db.class_exclusions || [])
+          .filter(ex => (
+            (targetLab.class_id && ex.class_id && ex.class_id === targetLab.class_id) ||
+            (targetLab.class_section && ((ex.section && ex.section.toLowerCase() === targetLab.class_section.toLowerCase()) ||
+                                         (ex.class_name && ex.class_name.toLowerCase() === targetLab.class_section.toLowerCase())))
+          ))
+          .map(ex => String(ex.student_id || '').trim().toUpperCase())
       );
 
+      const classRecipientSet = new Set();
+      (db.student_enrollments || []).forEach(enr => {
+        const matchEnr = (targetLab.class_section && ((enr.section && enr.section.toLowerCase() === targetLab.class_section.toLowerCase()) ||
+                                                     (enr.class_name && enr.class_name.toLowerCase() === targetLab.class_section.toLowerCase()))) ||
+                         (targetLab.class_id && enr.class_id === targetLab.class_id);
+        const sid = (enr.student_id || '').trim().toUpperCase();
+        if (matchEnr && sid && !deletedSet.has(sid) && !classExclSet.has(sid)) {
+          classRecipientSet.add(sid);
+        }
+      });
+      (db.students || []).forEach(s => {
+        const matchStd = (targetLab.class_section && s.section && s.section.toLowerCase() === targetLab.class_section.toLowerCase()) ||
+                         (targetLab.class_id && s.class_id === targetLab.class_id);
+        const sid = (s.student_id || '').trim().toUpperCase();
+        if (matchStd && sid && !deletedSet.has(sid) && !classExclSet.has(sid)) {
+          classRecipientSet.add(sid);
+        }
+      });
+
       if (studentIds === 'ALL' || !Array.isArray(studentIds) || studentIds.length === 0) {
-        recipients = classStudents.length > 0 ? classStudents.map(s => s.student_id) : ['FA22-BCS-001', 'FA22-BCS-042', 'FA22-BCS-099'];
+        recipients = Array.from(classRecipientSet);
       } else {
-        recipients = studentIds.map(id => id.trim().toUpperCase());
+        recipients = [...new Set(studentIds.map(id => id.trim().toUpperCase()).filter(sid => sid && !deletedSet.has(sid)))];
       }
 
       targetLab.assigned_students = recipients;
@@ -6152,7 +6546,7 @@ async function requestListener(req, res) {
       // Keep notifications bounded to 500
       if (db.notifications.length > 500) db.notifications = db.notifications.slice(0, 500);
 
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,
@@ -6324,7 +6718,7 @@ async function requestListener(req, res) {
       sub.updated_at = new Date().toISOString();
       if (sub.status !== 'SUBMITTED') sub.status = 'IN_PROGRESS';
 
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,
@@ -6392,7 +6786,7 @@ async function requestListener(req, res) {
       sub.submitted_at_iso = new Date().toISOString();
       sub.updated_at = new Date().toISOString();
 
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,

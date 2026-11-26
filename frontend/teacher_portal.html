@@ -1496,6 +1496,12 @@
               </div>
             </div>
 
+            <!-- Class-Wise Section Enrollment Breakdown -->
+            <div id="rosterClassWiseCountsBar"
+              style="padding: 0.65rem 1.25rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface);">
+              <!-- Populated dynamically with per-class enrolled counts -->
+            </div>
+
             <!-- Filter and Search Row -->
             <div
               style="padding: 0.75rem 1.25rem 0.5rem; display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap;">
@@ -2209,21 +2215,34 @@ int main() {
   <!-- MODAL: ENROLL STUDENT TO CLASS SECTION                                    -->
   <!-- ========================================================================= -->
   <div id="enrollStudentModal" class="modal-overlay">
-    <div class="modal-content" style="max-width: 500px;">
+    <div class="modal-content" style="max-width: 560px;">
       <div class="modal-header">
-        <h3 class="modal-title">➕ Enroll Student to Class Section</h3>
+        <div>
+          <h3 class="modal-title">➕ Enroll Student to Class Section</h3>
+          <p style="margin: 3px 0 0; font-size: 0.78rem; color: var(--text-muted);">
+            Select the target class &amp; section so student records are stored separately per class.
+          </p>
+        </div>
         <button class="close-modal" onclick="closeModal('enrollStudentModal')">&times;</button>
       </div>
 
-      <form onsubmit="saveEnrolledStudent(event)">
-        <div class="form-group">
-          <label for="enrollStudentId">Registration ID / Roll No *</label>
-          <input type="text" id="enrollStudentId" class="form-control" placeholder="e.g. FA22-BCS-055" required />
-        </div>
+      <!-- Class-Wise Quick Overview inside Enroll Modal -->
+      <div id="enrollModalClassSummaryChips"
+        style="display: flex; flex-wrap: wrap; gap: 6px; padding: 0.65rem 0.75rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin-bottom: 1rem;">
+        <!-- Populated dynamically with class-wise counts -->
+      </div>
 
-        <div class="form-group">
-          <label for="enrollStudentName">Student Full Name *</label>
-          <input type="text" id="enrollStudentName" class="form-control" placeholder="e.g. Muhammad Hamza" required />
+      <form onsubmit="saveEnrolledStudent(event)">
+        <div class="responsive-form-row-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group">
+            <label for="enrollStudentId">Registration ID / Roll No *</label>
+            <input type="text" id="enrollStudentId" class="form-control" placeholder="e.g. FA22-BCS-055" required />
+          </div>
+
+          <div class="form-group">
+            <label for="enrollStudentName">Student Full Name *</label>
+            <input type="text" id="enrollStudentName" class="form-control" placeholder="e.g. Muhammad Hamza" required />
+          </div>
         </div>
 
         <div class="form-group">
@@ -2232,10 +2251,17 @@ int main() {
             required />
         </div>
 
+        <div class="form-group">
+          <label for="enrollStudentClassSelect">Target Class / Section *</label>
+          <select id="enrollStudentClassSelect" class="form-control" onchange="onEnrollClassSelectChange(this.value)">
+            <!-- Populated dynamically from existing classes/sections + custom option -->
+          </select>
+        </div>
+
         <div class="responsive-form-row-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
           <div class="form-group">
-            <label for="enrollStudentSection">Class / Section</label>
-            <input type="text" id="enrollStudentSection" class="form-control" readonly />
+            <label for="enrollStudentSection">Section Name *</label>
+            <input type="text" id="enrollStudentSection" class="form-control" placeholder="e.g. BSCS-3A, BSCS-5A, BSCS-5B" required />
           </div>
           <div class="form-group">
             <label for="enrollStudentSession">Intake Session</label>
@@ -2250,7 +2276,7 @@ int main() {
         <div
           style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
           <button type="button" class="btn btn-outline" onclick="closeModal('enrollStudentModal')">Cancel</button>
-          <button type="submit" class="btn btn-primary">💾 Enroll Student</button>
+          <button type="submit" class="btn btn-primary">💾 Enroll Student in Section</button>
         </div>
       </form>
     </div>
@@ -4355,6 +4381,12 @@ int main() {
           labsList = data.labs || [];
           labSubjectsList = data.lab_subjects || [];
           academicClassesList = data.classes || [];
+          if (Array.isArray(data.class_roster_counts)) {
+            classRosterCountsList = data.class_roster_counts;
+            if (typeof renderClassWiseCountsBar === 'function') {
+              renderClassWiseCountsBar();
+            }
+          }
           if (typeof applyClassAndSubjectExclusions === 'function') {
             applyClassAndSubjectExclusions();
           }
@@ -11423,8 +11455,12 @@ int main() {
         if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
 
         if (dataStudents.success) {
+          if (Array.isArray(dataStudents.class_summary) && typeof classRosterCountsList !== 'undefined') {
+            classRosterCountsList = dataStudents.class_summary;
+          }
           currentClassStudents = normalizeClassRosterStudents(dataStudents.students || []);
           syncClassStudentsCountBadges(currentClassStudents);
+          if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
         }
         if (dataSubs.success) {
           currentLabSubmissions = dataSubs.submissions || [];
@@ -11778,7 +11814,10 @@ int main() {
                   </td>
 
                   <td style="padding: 12px;">
-                    <div style="font-weight: 600; font-size: 0.82rem; color: var(--text-main);">${escapeHtml(s.section || currentLabClass?.name || 'BSCS-3B')}</div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                      <span style="font-weight: 600; font-size: 0.82rem; color: var(--text-main);">${escapeHtml(s.section || currentLabClass?.name || 'BSCS-3B')}</span>
+                      ${s.enrolled_via === 'EXAM_ACCESS_KEY' ? `<span class="badge" style="background: rgba(139, 92, 246, 0.14); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.35); font-size: 0.66rem; padding: 1px 6px;">🔑 Exam Key</span>` : (s.enrolled_via === 'TEACHER_MANUAL' ? `<span class="badge" style="background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.66rem; padding: 1px 6px;">➕ Enrolled</span>` : '')}
+                    </div>
                     <div style="font-size: 0.75rem; color: var(--text-muted);">${s.session === 'Spring' ? '🌱' : s.session === 'Summer' ? '☀️' : '🍂'} ${escapeHtml(s.session || 'Fall')} • ${escapeHtml(s.semester || 'Semester 3')}</div>
                   </td>
 
@@ -11877,6 +11916,7 @@ int main() {
                   <div>
                     <span style="font-weight: 700; color: var(--text-main); font-size: 0.85rem;">${escapeHtml(s.full_name)}</span>
                     <span style="font-size: 0.78rem; color: var(--primary-light); font-family: var(--font-code); margin-left: 6px;">[${escapeHtml(s.student_id)}]</span>
+                    ${s.enrolled_via === 'EXAM_ACCESS_KEY' ? `<span style="font-size: 0.66rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(139, 92, 246, 0.14); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.3);">🔑 Exam Key</span>` : ''}
                   </div>
                 </div>
                 <div style="font-size: 0.75rem; color: var(--text-muted);">
@@ -11975,10 +12015,110 @@ int main() {
       }
     }
 
-    function openEnrollStudentModal() {
+    let classRosterCountsList = [];
+
+    function renderClassWiseCountsBar() {
+      const bar = document.getElementById('rosterClassWiseCountsBar');
+      if (!bar) return;
+
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const countMap = new Map();
+      (classRosterCountsList || []).forEach(item => {
+        const k = String(item.class_name || '').trim().toUpperCase();
+        if (k) countMap.set(k, item);
+      });
+      allClasses.forEach(c => {
+        const k = String(c.name || '').trim().toUpperCase();
+        if (k && !countMap.has(k)) {
+          countMap.set(k, { class_name: c.name, class_id: c.id, count: 0, via_exam_key: 0 });
+        }
+      });
+      if (currentLabClass && currentLabClass.name) {
+        const curUpper = currentLabClass.name.trim().toUpperCase();
+        const existing = countMap.get(curUpper) || { class_name: currentLabClass.name, class_id: currentLabClass.id, via_exam_key: 0 };
+        existing.count = Array.isArray(currentClassStudents) ? currentClassStudents.length : (existing.count || 0);
+        existing.via_exam_key = (currentClassStudents || []).filter(s => s.enrolled_via === 'EXAM_ACCESS_KEY').length;
+        countMap.set(curUpper, existing);
+      }
+
+      const items = Array.from(countMap.values()).sort((a, b) => a.class_name.localeCompare(b.class_name));
+      if (items.length === 0) {
+        bar.innerHTML = `<span style="font-size: 0.76rem; color: var(--text-muted);">No class sections configured yet. Click Enroll Student to add a section.</span>`;
+        return;
+      }
+
+      const curNameUpper = (currentLabClass?.name || '').trim().toUpperCase();
+      bar.innerHTML = `<span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">📂 Class-Wise Students:</span>` +
+        items.map(item => {
+          const isCur = item.class_name.trim().toUpperCase() === curNameUpper;
+          const examHint = item.via_exam_key > 0 ? ` • ${item.via_exam_key} via Key` : '';
+          return `
+            <button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-outline'}"
+              style="padding: 2px 10px; font-size: 0.74rem; border-radius: 999px; font-weight: 700;"
+              onclick="openEnrollStudentModal('${escapeHtml(item.class_name)}')"
+              title="Click to enroll a student into ${escapeHtml(item.class_name)}">
+              🎓 ${escapeHtml(item.class_name)}: ${item.count}${examHint}
+            </button>
+          `;
+        }).join('');
+    }
+
+    function onEnrollClassSelectChange(selectedVal) {
+      const secInput = document.getElementById('enrollStudentSection');
+      if (!secInput) return;
+      if (selectedVal === '__CUSTOM__') {
+        secInput.value = '';
+        secInput.focus();
+      } else {
+        secInput.value = selectedVal;
+      }
+    }
+
+    function openEnrollStudentModal(presetSection = null) {
+      const classSelect = document.getElementById('enrollStudentClassSelect');
       const secInput = document.getElementById('enrollStudentSection');
       const sessInput = document.getElementById('enrollStudentSession');
-      if (secInput && currentLabClass) secInput.value = currentLabClass.name;
+      const chipsBar = document.getElementById('enrollModalClassSummaryChips');
+
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const countsByUpper = new Map();
+      (classRosterCountsList || []).forEach(c => {
+        if (c && c.class_name) countsByUpper.set(c.class_name.trim().toUpperCase(), c.count || 0);
+      });
+      allClasses.forEach(c => {
+        const up = String(c.name || '').trim().toUpperCase();
+        if (up && !countsByUpper.has(up)) countsByUpper.set(up, 0);
+      });
+      if (currentLabClass && currentLabClass.name) {
+        countsByUpper.set(currentLabClass.name.trim().toUpperCase(), (currentClassStudents || []).length);
+      }
+
+      const defaultSections = ['BSCS-3A', 'BSCS-5A', 'BSCS-5B'];
+      defaultSections.forEach(ds => {
+        if (!countsByUpper.has(ds)) countsByUpper.set(ds, 0);
+      });
+
+      const targetSection = (presetSection || (currentLabClass && currentLabClass.name) || Array.from(countsByUpper.keys())[0] || 'BSCS-3A').trim();
+      const sortedNames = Array.from(countsByUpper.keys()).sort();
+
+      if (classSelect) {
+        classSelect.innerHTML = sortedNames.map(sec => {
+          const cnt = countsByUpper.get(sec) || 0;
+          const sel = sec.toUpperCase() === targetSection.toUpperCase() ? 'selected' : '';
+          return `<option value="${escapeHtml(sec)}" ${sel}>🎓 ${escapeHtml(sec)} (${cnt} ${cnt === 1 ? 'Student' : 'Students'})</option>`;
+        }).join('') + `<option value="__CUSTOM__">➕ Add / Type Another Class Section...</option>`;
+      }
+
+      if (chipsBar) {
+        chipsBar.innerHTML = `<span style="font-size: 0.7rem; font-weight: 700; color: var(--text-muted); width: 100%; margin-bottom: 2px;">Enrolled Count by Class Section:</span>` +
+          sortedNames.map(sec => {
+            const cnt = countsByUpper.get(sec) || 0;
+            const active = sec.toUpperCase() === targetSection.toUpperCase();
+            return `<span onclick="document.getElementById('enrollStudentClassSelect').value='${escapeHtml(sec)}'; onEnrollClassSelectChange('${escapeHtml(sec)}');" style="cursor: pointer; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: ${active ? 'var(--primary)' : 'var(--bg-card)'}; color: ${active ? '#fff' : 'var(--text-secondary)'}; border: 1px solid ${active ? 'var(--primary)' : 'var(--border-subtle)'};">${escapeHtml(sec)}: ${cnt}</span>`;
+          }).join('');
+      }
+
+      if (secInput) secInput.value = targetSection;
       if (sessInput && currentLabClass) sessInput.value = currentLabClass.session || 'Fall';
       openModal('enrollStudentModal');
     }
@@ -11988,11 +12128,13 @@ int main() {
       const studentId = document.getElementById('enrollStudentId').value.trim();
       const fullName = document.getElementById('enrollStudentName').value.trim();
       const email = document.getElementById('enrollStudentEmail').value.trim();
-      const section = document.getElementById('enrollStudentSection').value.trim() || currentLabClass?.name;
+      const selectVal = document.getElementById('enrollStudentClassSelect')?.value || '';
+      const typedSection = document.getElementById('enrollStudentSection').value.trim();
+      const section = (typedSection || (selectVal !== '__CUSTOM__' ? selectVal : '') || currentLabClass?.name || 'BSCS-3A').trim().toUpperCase();
       const session = document.getElementById('enrollStudentSession').value.trim() || 'Fall';
 
-      if (!studentId || !fullName || !email) {
-        alert('Please fill out all required fields.');
+      if (!studentId || !fullName || !email || !section) {
+        alert('Please fill out all required fields and select a class section.');
         return;
       }
 
@@ -12025,12 +12167,17 @@ int main() {
               localStorage.setItem('nigraan_excluded_students', JSON.stringify(filtered));
             }
           } catch (e) {}
+          if (Array.isArray(data.class_summary) && typeof classRosterCountsList !== 'undefined') {
+            classRosterCountsList = data.class_summary;
+          }
           closeModal('enrollStudentModal');
           showToast(`Student [${studentId}] enrolled in ${section} (${session})!`);
           document.getElementById('enrollStudentId').value = '';
           document.getElementById('enrollStudentName').value = '';
           document.getElementById('enrollStudentEmail').value = '';
+          if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
           loadClassStudents();
+          fetchTeacherData();
         } else {
           alert(data.message || 'Error enrolling student');
         }
@@ -12333,6 +12480,7 @@ int main() {
       currentClassStudents = (currentClassStudents || []).filter(s => !upperIds.includes((s.student_id || '').toUpperCase()));
       renderClassStudents();
       syncClassStudentsCountBadges(currentClassStudents);
+      if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
 
       // Persist in localStorage so Vercel cold starts or reloads NEVER resurrect removed candidates
       try {
@@ -12734,8 +12882,12 @@ int main() {
           const data = await res.json();
           if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
           if (data.success && Array.isArray(data.students)) {
+            if (Array.isArray(data.class_summary) && typeof classRosterCountsList !== 'undefined') {
+              classRosterCountsList = data.class_summary;
+            }
             currentClassStudents = normalizeClassRosterStudents(data.students);
             syncClassStudentsCountBadges(currentClassStudents);
+            if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
             renderClassStudents();
           }
         }
