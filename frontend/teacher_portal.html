@@ -253,42 +253,6 @@
       background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
     }
 
-    /* Sub-Navigation for Class Workspace */
-    .class-subnav-bar {
-      display: flex;
-      gap: 0.6rem;
-      margin-bottom: 1.25rem;
-      border-bottom: 1px solid var(--border-subtle);
-      padding-bottom: 0.75rem;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .class-subtab-btn {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-secondary);
-      border-radius: var(--radius-sm);
-      padding: 0.5rem 0.95rem;
-      font-size: 0.84rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      transition: all 0.2s ease;
-    }
-    .class-subtab-btn:hover {
-      background: var(--bg-card);
-      color: var(--text-main);
-      border-color: var(--primary-light);
-    }
-    .class-subtab-btn.active {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.25), rgba(79, 70, 229, 0.4));
-      border-color: var(--primary-light);
-      color: #fff;
-      box-shadow: 0 0 12px rgba(99, 102, 241, 0.3);
-    }
   </style>
 
   <script>
@@ -1187,7 +1151,7 @@
           <div class="card" style="margin-bottom: 1.25rem;">
             <div class="card-header" style="flex-wrap: wrap; gap: 1rem;">
               <div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
                   <span
                     style="font-size: 0.8rem; color: var(--primary-light); font-weight: 700; text-transform: uppercase;"
                     id="labWorkspaceHeaderSubjClassBadge">BSCS-4A • CS-201</span>
@@ -1203,45 +1167,159 @@
                   </span>
                 </div>
                 <h2 id="labWorkspaceHeaderTitle">Practical Laboratory Modules</h2>
-                <p>Configure Dev-C++ coding challenges, theory prompts, and viva rubrics for this class & subject.</p>
+                <p>Manage Practical Labs, Class Question Bank, and Enrolled Students in one unified class workspace.</p>
               </div>
-              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+                <button class="btn btn-outline btn-sm" id="btnBackToClassHub" onclick="switchClassSubView('hub')" style="display: none;">
+                  🗂️ All 3 Class Options
+                </button>
                 <button class="btn btn-outline btn-sm" onclick="showLabView('subjects')">
                   ⬅️ Back to Subjects
-                </button>
-                <button class="btn btn-outline btn-sm" onclick="printLabManual(activeLabId)" id="btnTopPrintLab"
-                  title="Print official practical manual & student question sheet">
-                  🖨️ Print Lab Sheet
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Sub-Navigation Bar for Class Workspace: Practical Labs vs Class Question Bank vs Enrolled Students -->
-          <div class="class-subnav-bar">
-            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;" role="tablist">
-              <button type="button" class="btn btn-sm class-subtab-btn active" id="btnClassSubViewLabs" onclick="switchClassSubView('labs')">
-                <span>🧪</span> Practical Labs
-                <span class="tab-badge" id="classSubTabLabsCount" style="margin-left: 4px;">0</span>
+          <!-- Ordered Sub-Navigation Bar for Class Workspace: Hub -> Practical Labs -> Question Bank -> Enrolled Students -->
+          <div class="class-subnav-bar" id="classSubnavBar">
+            <div class="class-subnav-pills" role="tablist">
+              <button type="button" class="btn btn-sm class-subtab-btn active" id="btnClassSubViewHub" onclick="switchClassSubView('hub')">
+                <span>🗂️</span> All Options
               </button>
-              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewQB" onclick="switchClassSubView('questionBank')" style="background: rgba(99, 102, 241, 0.12); color: var(--primary-light); border: 1px solid rgba(99, 102, 241, 0.3);">
+              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewLabs" onclick="switchClassSubView('labs')">
+                <span class="class-step-num">01</span>
+                <span>🧪</span> Practical Labs
+                <span class="tab-badge" id="classSubTabLabsCount" style="margin-left: 2px;">0</span>
+              </button>
+              <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewQB" onclick="switchClassSubView('questionBank')">
+                <span class="class-step-num">02</span>
                 <span>📚</span> Class Question Bank
-                <span class="tab-badge" id="classSubTabQBCount" style="margin-left: 4px; background: rgba(99, 102, 241, 0.25); color: #c7d2fe;">0</span>
+                <span class="tab-badge" id="classSubTabQBCount" style="margin-left: 2px;">0</span>
               </button>
               <button type="button" class="btn btn-sm class-subtab-btn" id="btnClassSubViewStudents" onclick="switchClassSubView('students')">
+                <span class="class-step-num">03</span>
                 <span>👥</span> Enrolled Students
-                <span class="tab-badge" id="classSubTabStudentsCount" style="margin-left: 4px;">0</span>
+                <span class="tab-badge" id="classSubTabStudentsCount" style="margin-left: 2px;">0</span>
               </button>
             </div>
-            <div id="classSubViewQuickAction" style="display: flex; gap: 0.5rem;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
-                <span>➕</span> New Lab
-              </button>
+            <div id="classSubViewQuickAction" style="display: flex; gap: 0.5rem; align-items: center;"></div>
+          </div>
+
+          <!-- Hub Landing View: 3 Clear Ordered Class Workspace Options -->
+          <div id="classWorkspaceHubView" class="class-workspace-hub-wrap">
+            <div class="class-hub-intro-bar">
+              <div>
+                <h3 style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 0;">
+                  🧭 Select Class Workspace Module
+                </h3>
+                <p style="font-size: 0.82rem; color: var(--text-muted); margin: 3px 0 0 0;">
+                  Choose any option below to create &amp; send practical labs, inspect the class question bank, or manage enrolled students.
+                </p>
+              </div>
+              <span class="brand-badge" style="font-size: 0.72rem; padding: 4px 10px; border-radius: 9999px;">
+                3 Organized Modules
+              </span>
+            </div>
+
+            <div class="class-workspace-hub-grid">
+              <!-- Option 01: Practical Labs -->
+              <div class="class-module-card module-labs" onclick="switchClassSubView('labs')">
+                <div>
+                  <div class="class-module-card-top">
+                    <div class="class-module-icon-box">🧪</div>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
+                      <span class="class-module-step-badge">Option 01</span>
+                      <span class="class-module-count-pill" id="classHubLabsCount">0 Labs</span>
+                    </div>
+                  </div>
+                  <h4 class="class-module-title">Practical Labs</h4>
+                  <p class="class-module-desc">
+                    Create practical coding or theory labs, configure tasks, print manuals, and send labs directly to enrolled students.
+                  </p>
+                  <ul class="class-module-highlights">
+                    <li>✓ Step 1: Create new lab &amp; schedule</li>
+                    <li>✓ Step 2: Add Dev-C++ coding or viva tasks</li>
+                    <li>✓ Step 3: Send / Assign to class candidates</li>
+                  </ul>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('labs')">
+                  🧪 Open Practical Labs &amp; Send ➔
+                </button>
+              </div>
+
+              <!-- Option 02: Class Question Bank -->
+              <div class="class-module-card module-qb" onclick="switchClassSubView('questionBank')">
+                <div>
+                  <div class="class-module-card-top">
+                    <div class="class-module-icon-box">📚</div>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
+                      <span class="class-module-step-badge">Option 02</span>
+                      <span class="class-module-count-pill" id="classHubQBCount">0 Questions</span>
+                    </div>
+                  </div>
+                  <h4 class="class-module-title">Class Question Bank</h4>
+                  <p class="class-module-desc">
+                    View, search, and manage every coding challenge and theory prompt stored for this subject and class section.
+                  </p>
+                  <ul class="class-module-highlights">
+                    <li>✓ Auto-synced from class Labs &amp; Exams</li>
+                    <li>✓ Organized cleanly by academic topic</li>
+                    <li>✓ Add, edit, or reuse across assessments</li>
+                  </ul>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('questionBank')">
+                  📚 View Class Question Bank ➔
+                </button>
+              </div>
+
+              <!-- Option 03: Enrolled Students -->
+              <div class="class-module-card module-students" onclick="switchClassSubView('students')">
+                <div>
+                  <div class="class-module-card-top">
+                    <div class="class-module-icon-box">👥</div>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
+                      <span class="class-module-step-badge">Option 03</span>
+                      <span class="class-module-count-pill" id="classHubStudentsCount">0 Students</span>
+                    </div>
+                  </div>
+                  <h4 class="class-module-title">Enrolled Students</h4>
+                  <p class="class-module-desc">
+                    View enrolled candidates in this section, add or remove students, inspect submission progress &amp; export results.
+                  </p>
+                  <ul class="class-module-highlights">
+                    <li>✓ Verified section enrollment roster</li>
+                    <li>✓ Real-time lab submission &amp; save audit</li>
+                    <li>✓ Individual &amp; class CSV results export</li>
+                  </ul>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('students')">
+                  👥 View Enrolled Students ➔
+                </button>
+              </div>
             </div>
           </div>
 
           <!-- Subview 1: Practical Labs -->
-          <div id="classSubViewLabs" class="class-subview-panel">
+          <div id="classSubViewLabs" class="class-subview-panel" style="display: none;">
+            <!-- Practical Labs Workflow Ribbon -->
+            <div class="lab-workflow-stepper">
+              <div class="lab-workflow-steps">
+                <span class="lab-wf-step done">1. Create Lab</span>
+                <span style="opacity: 0.4;">➔</span>
+                <span class="lab-wf-step">2. Add / Import Tasks</span>
+                <span style="opacity: 0.4;">➔</span>
+                <span class="lab-wf-step">3. Send / Assign to Students</span>
+              </div>
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')">
+                  ➕ Create New Lab
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnWorkflowSendLab" onclick="openAssignLabModal(activeLabId)" style="color: var(--success); border-color: rgba(16, 185, 129, 0.4); display: none;">
+                  🚀 Send Selected Lab
+                </button>
+              </div>
+            </div>
+
             <div class="labs-container">
             <!-- Left Panel: Labs Roster & Switcher -->
             <aside class="labs-sidebar-card">
@@ -1282,7 +1360,7 @@
           <!-- Subview 2: Class Question Bank (Dedicated per Subject & Class Section) -->
           <div id="classSubViewQB" class="class-subview-panel" style="display: none;">
             <!-- Header Card for Class Question Bank -->
-            <div class="card" style="margin-bottom: 1.5rem; background: linear-gradient(135deg, rgba(79, 70, 229, 0.15), rgba(15, 23, 42, 0.8)); border: 1px solid rgba(99, 102, 241, 0.35);">
+            <div class="card class-qb-hero-card">
               <div class="card-header" style="flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;">
                 <div>
                   <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.35rem;">
@@ -1465,8 +1543,7 @@
             </div>
 
             <!-- Bulk Selection Action Bar (appears when 1 or more candidates are checked in table) -->
-            <div id="rosterBulkActionBar"
-              style="display: none; padding: 0.6rem 1.25rem; margin: 0 1.25rem 0.5rem; background: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95)); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: var(--radius-sm); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+            <div id="rosterBulkActionBar" class="roster-bulk-bar" style="display: none;">
               <div style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem;">
                 <span style="font-size: 1.05rem;">☑️</span>
                 <span style="color: var(--text-main);">Selected: <strong id="rosterSelectedCountText" style="color: #60a5fa;">0 candidates</strong></span>
@@ -9875,7 +9952,8 @@ int main() {
       classStudentsCurrentPage = 1;
       clearRosterSelection();
       showLabView('workspace');
-      switchClassSubView('labs');
+      switchClassSubView('hub');
+      refreshClassQBCount();
       loadClassStudents(true);
     }
 
@@ -10440,6 +10518,8 @@ int main() {
       if (sidebarBadge) sidebarBadge.innerText = `${classLabs.length}`;
       const classSubTabLabsCount = document.getElementById('classSubTabLabsCount');
       if (classSubTabLabsCount) classSubTabLabsCount.innerText = `${classLabs.length}`;
+      const classHubLabsCount = document.getElementById('classHubLabsCount');
+      if (classHubLabsCount) classHubLabsCount.innerText = `${classLabs.length} ${classLabs.length === 1 ? 'Lab' : 'Labs'}`;
       refreshClassQBCount();
       refreshClassStudentsCount();
 
@@ -10510,22 +10590,45 @@ int main() {
         activeLabId = activeLab.id;
       }
 
+      const wfSendBtn = document.getElementById('btnWorkflowSendLab');
+      if (wfSendBtn) wfSendBtn.style.display = activeLab ? 'inline-flex' : 'none';
+
       if (!activeLab) {
         const clsName = currentLabClass ? currentLabClass.name : 'this class';
         const subjCode = currentLabSubject ? currentLabSubject.code : 'this subject';
         workspaceContainer.innerHTML = `
-          <div style="text-align: center; padding: 4rem 1.5rem; color: var(--text-muted);">
-            <div style="font-size: 3rem; margin-bottom: 1rem;">🧪</div>
-            <h3 style="color: var(--text-main); margin-bottom: 0.5rem; font-size: 1.25rem;">No Practical Lab Created for ${escapeHtml(subjCode)} (${escapeHtml(clsName)})</h3>
-            <p style="max-width: 440px; margin: 0 auto 1.5rem auto; font-size: 0.9rem;">
-              Create your practical laboratory module for ${escapeHtml(clsName)}, configure C++ Dev-C++ coding challenges, and set viva questions.
+          <div class="lab-empty-studio-card">
+            <div style="font-size: 2.8rem; margin-bottom: 0.75rem;">🧪</div>
+            <h3 style="font-family: var(--font-heading); color: var(--text-main); margin-bottom: 0.45rem; font-size: 1.3rem; font-weight: 800;">
+              Create &amp; Send Practical Lab for ${escapeHtml(subjCode)} (${escapeHtml(clsName)})
+            </h3>
+            <p style="max-width: 520px; margin: 0 auto; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5;">
+              Build your class laboratory module, add or import practical coding and viva tasks, then send it straight to your enrolled students.
             </p>
-            <button class="btn btn-primary" onclick="openLabModal('create')">
-              ➕ Create New Practical Lab for ${escapeHtml(clsName)}
+
+            <div class="lab-empty-steps-row">
+              <div class="lab-empty-step-box">
+                <div style="font-size: 0.72rem; font-weight: 800; color: var(--primary-light); text-transform: uppercase;">Step 1</div>
+                <div style="font-weight: 700; color: var(--text-main); font-size: 0.88rem; margin-top: 2px;">Create Lab Module</div>
+                <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">Set Lab title, duration, and objectives.</div>
+              </div>
+              <div class="lab-empty-step-box">
+                <div style="font-size: 0.72rem; font-weight: 800; color: var(--accent-cyan); text-transform: uppercase;">Step 2</div>
+                <div style="font-weight: 700; color: var(--text-main); font-size: 0.88rem; margin-top: 2px;">Add Practical Tasks</div>
+                <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">Author C++ tasks or import from Question Bank.</div>
+              </div>
+              <div class="lab-empty-step-box">
+                <div style="font-size: 0.72rem; font-weight: 800; color: var(--success); text-transform: uppercase;">Step 3</div>
+                <div style="font-weight: 700; color: var(--text-main); font-size: 0.88rem; margin-top: 2px;">Send to Students</div>
+                <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">Dispatch to enrolled candidates of ${escapeHtml(clsName)}.</div>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" onclick="openLabModal('create')" style="padding: 0.65rem 1.4rem; font-weight: 700;">
+              ➕ Create Practical Lab for ${escapeHtml(clsName)}
             </button>
           </div>
         `;
-        loadClassStudents();
         return;
       }
 
@@ -10823,9 +10926,11 @@ int main() {
           showToast(data.message || 'Lab saved successfully!');
           renderMetrics();
           if (currentLabView === 'workspace') {
+            switchClassSubView('labs');
             renderLabsSection();
           } else {
             showLabView('workspace');
+            switchClassSubView('labs');
           }
           if (typeof refreshGlobalAndClassQuestionBank === 'function') {
             refreshGlobalAndClassQuestionBank();
@@ -11316,6 +11421,8 @@ int main() {
       if (subBadge) subBadge.innerText = String(count);
       const countBadge = document.getElementById('enrolledStudentsCountBadge');
       if (countBadge) countBadge.innerText = `${count} Students Enrolled`;
+      const hubStudentsCount = document.getElementById('classHubStudentsCount');
+      if (hubStudentsCount) hubStudentsCount.innerText = `${count} ${count === 1 ? 'Student' : 'Students'}`;
       return count;
     }
 
@@ -11755,6 +11862,7 @@ int main() {
     }
 
     function scrollToClassStudents() {
+      switchClassSubView('students');
       const el = document.getElementById('classStudentsCard');
       if (el) el.scrollIntoView({ behavior: 'smooth' });
     }
@@ -12590,40 +12698,55 @@ int main() {
     // =========================================================================
     // CLASS-SPECIFIC SUB-NAVIGATION & WORKSPACE QUESTION BANK
     // =========================================================================
-    let currentClassSubView = 'labs';
+    let currentClassSubView = 'hub';
     let classQbData = [];
     let classQbTopics = [];
 
     function switchClassSubView(viewName) {
-      currentClassSubView = viewName || 'labs';
+      currentClassSubView = viewName || 'hub';
+      const hubView = document.getElementById('classWorkspaceHubView');
       const subLabs = document.getElementById('classSubViewLabs');
       const subQB = document.getElementById('classSubViewQB');
       const subStudents = document.getElementById('classSubViewStudents');
 
+      const btnHub = document.getElementById('btnClassSubViewHub');
       const btnLabs = document.getElementById('btnClassSubViewLabs');
       const btnQB = document.getElementById('btnClassSubViewQB');
       const btnStudents = document.getElementById('btnClassSubViewStudents');
+      const backToHubBtn = document.getElementById('btnBackToClassHub');
       const quickActionEl = document.getElementById('classSubViewQuickAction');
 
-      if (subLabs) subLabs.style.display = viewName === 'labs' ? 'block' : 'none';
-      if (subQB) subQB.style.display = viewName === 'questionBank' ? 'block' : 'none';
-      if (subStudents) subStudents.style.display = viewName === 'students' ? 'block' : 'none';
+      if (hubView) hubView.style.display = currentClassSubView === 'hub' ? 'block' : 'none';
+      if (subLabs) subLabs.style.display = currentClassSubView === 'labs' ? 'block' : 'none';
+      if (subQB) subQB.style.display = currentClassSubView === 'questionBank' ? 'block' : 'none';
+      if (subStudents) subStudents.style.display = currentClassSubView === 'students' ? 'block' : 'none';
 
-      btnLabs?.classList.toggle('active', viewName === 'labs');
-      btnQB?.classList.toggle('active', viewName === 'questionBank');
-      btnStudents?.classList.toggle('active', viewName === 'students');
+      btnHub?.classList.toggle('active', currentClassSubView === 'hub');
+      btnLabs?.classList.toggle('active', currentClassSubView === 'labs');
+      btnQB?.classList.toggle('active', currentClassSubView === 'questionBank');
+      btnStudents?.classList.toggle('active', currentClassSubView === 'students');
+
+      if (backToHubBtn) {
+        backToHubBtn.style.display = currentClassSubView === 'hub' ? 'none' : 'inline-flex';
+      }
 
       if (quickActionEl) {
-        if (viewName === 'labs') {
+        if (currentClassSubView === 'labs') {
           quickActionEl.innerHTML = `
             <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
-              <span>➕</span> New Lab
+              <span>➕</span> Create New Lab
             </button>
           `;
-        } else if (viewName === 'questionBank') {
+        } else if (currentClassSubView === 'questionBank') {
           quickActionEl.innerHTML = `
             <button type="button" class="btn btn-primary btn-sm" onclick="openClassQuestionBankModal('add')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
               <span>➕</span> Add Question to ${escapeHtml(currentLabClass?.name || 'Class')} Bank
+            </button>
+          `;
+        } else if (currentClassSubView === 'students') {
+          quickActionEl.innerHTML = `
+            <button type="button" class="btn btn-primary btn-sm" onclick="openEnrollStudentModal()" style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem;">
+              <span>➕</span> Enroll Student
             </button>
           `;
         } else {
@@ -12631,9 +12754,9 @@ int main() {
         }
       }
 
-      if (viewName === 'questionBank') {
+      if (currentClassSubView === 'questionBank') {
         renderClassQuestionBank();
-      } else if (viewName === 'students') {
+      } else if (currentClassSubView === 'students') {
         renderClassStudents();
       }
     }
@@ -12641,13 +12764,15 @@ int main() {
     async function refreshClassQBCount() {
       if (!currentLabSubject || !currentLabClass) return;
       try {
-        const res = await fetch(`/api/question-bank?course_code=${encodeURIComponent(currentLabSubject.code)}&class_section=${encodeURIComponent(currentLabClass.name)}`);
+        const res = await fetch(`/api/question-bank?course_code=${encodeURIComponent(currentLabSubject.code)}&class_section=${encodeURIComponent(currentLabClass.name)}&t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.success) {
             const count = data.total || (data.questions ? data.questions.length : 0);
             const badge = document.getElementById('classSubTabQBCount');
             if (badge) badge.innerText = count;
+            const hubBadge = document.getElementById('classHubQBCount');
+            if (hubBadge) hubBadge.innerText = `${count} ${count === 1 ? 'Question' : 'Questions'}`;
           }
         }
       } catch (e) { }
