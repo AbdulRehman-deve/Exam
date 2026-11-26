@@ -4314,6 +4314,8 @@ async function requestListener(req, res) {
       classes: db.classes || [],
       question_bank: db.question_bank || [],
       excluded_question_bank: db.excluded_question_bank || [],
+      deleted_students: db.deleted_students || [],
+      class_exclusions: db.class_exclusions || [],
       teacher_profile: matchedTeacherProfile
     });
   }
@@ -4335,6 +4337,9 @@ async function requestListener(req, res) {
       if (!db.excluded_quizzes) db.excluded_quizzes = [];
       if (!db.excluded_labs) db.excluded_labs = [];
       if (!db.excluded_question_bank) db.excluded_question_bank = [];
+      if (!db.deleted_students) db.deleted_students = [];
+      if (!db.student_enrollments) db.student_enrollments = [];
+      if (!db.students) db.students = [];
 
       const appendUnique = (targetArr, items, normFn) => {
         const existingNorm = new Set((targetArr || []).map(normFn));
@@ -4353,18 +4358,24 @@ async function requestListener(req, res) {
       appendUnique(db.excluded_quizzes, body.excluded_quizzes, s => String(s || '').trim());
       appendUnique(db.excluded_labs, body.excluded_labs, s => String(s || '').trim());
       appendUnique(db.excluded_question_bank, body.excluded_question_bank, s => String(s || '').trim());
+      appendUnique(db.deleted_students, body.excluded_students, s => String(s || '').trim().toUpperCase());
 
       const exClassSet = new Set(db.excluded_classes.map(c => String(c).trim().toUpperCase()));
       const exSubjSet = new Set(db.excluded_subjects.map(s => String(s).trim().toUpperCase()));
       const exQuizSet = new Set(db.excluded_quizzes.map(q => String(q).trim()));
       const exLabSet = new Set(db.excluded_labs.map(l => String(l).trim()));
       const exQbSet = new Set(db.excluded_question_bank.map(q => String(q).trim()));
+      const delStudentSet = new Set(db.deleted_students.map(s => String(s || '').trim().toUpperCase()));
 
       db.classes = db.classes.filter(c => !exClassSet.has(String(c.id || '').toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
       db.lab_subjects = db.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()));
       db.quizzes = db.quizzes.filter(q => !exQuizSet.has(String(q.id || '').trim()));
       db.labs = db.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
       db.question_bank = db.question_bank.filter(qb => !exQbSet.has(String(qb.id || '').trim()));
+      if (delStudentSet.size > 0) {
+        db.student_enrollments = db.student_enrollments.filter(e => !delStudentSet.has(String(e.student_id || '').trim().toUpperCase()));
+        db.students = db.students.filter(s => !delStudentSet.has(String(s.student_id || '').trim().toUpperCase()));
+      }
 
       if (Array.isArray(body.custom_classes)) {
         body.custom_classes.forEach(cc => {
@@ -4517,6 +4528,7 @@ async function requestListener(req, res) {
         lab_subjects: db.lab_subjects,
         question_bank: db.question_bank,
         excluded_question_bank: db.excluded_question_bank,
+        deleted_students: db.deleted_students,
         teacher_profile: syncedTeacherOut
       });
     } catch (err) {
@@ -5658,6 +5670,12 @@ async function requestListener(req, res) {
       const className = (parsedUrl.searchParams.get('class_name') || '').trim();
       const classId = (parsedUrl.searchParams.get('class_id') || '').trim();
       const labId = (parsedUrl.searchParams.get('lab_id') || '').trim();
+      const extraExcludedParam = (parsedUrl.searchParams.get('excluded_ids') || '').trim();
+      const extraExcludedSet = new Set(
+        extraExcludedParam
+          ? extraExcludedParam.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+          : []
+      );
       const db = readDB();
       const allStudents = db.students || [];
       const allEnrollments = db.student_enrollments || [];
@@ -5670,7 +5688,8 @@ async function requestListener(req, res) {
       const isExcluded = (studentId) => {
         if (!studentId) return true;
         const sKey = (studentId || '').toUpperCase();
-        if (db.deleted_students && db.deleted_students.includes(sKey)) return true;
+        if (extraExcludedSet.has(sKey)) return true;
+        if (db.deleted_students && db.deleted_students.map(x => String(x).toUpperCase()).includes(sKey)) return true;
         return classExclusions.some(ex => {
           if ((ex.student_id || '').toUpperCase() !== sKey) return false;
           if (!className && !classId) return true;
@@ -5810,7 +5829,7 @@ async function requestListener(req, res) {
           if (!db.class_roster_initialized.includes(classKey)) {
             db.class_roster_initialized.push(classKey);
           }
-          writeDB(db);
+          await flushWriteDB(db);
         }
       }
 
@@ -5892,9 +5911,11 @@ async function requestListener(req, res) {
       if (!db.students) db.students = [];
       if (!db.student_enrollments) db.student_enrollments = [];
       if (!db.class_exclusions) db.class_exclusions = [];
+      if (!db.deleted_students) db.deleted_students = [];
       if (!db.class_roster_initialized) db.class_roster_initialized = [];
 
-      // Remove exclusion if re-enrolling
+      // Remove exclusion & global tombstone if re-enrolling
+      db.deleted_students = db.deleted_students.filter(id => String(id || '').trim().toUpperCase() !== studentId);
       db.class_exclusions = db.class_exclusions.filter(ex =>
         !((ex.student_id || '').toUpperCase() === studentId &&
           ((classId && ex.class_id === classId) ||
@@ -5951,7 +5972,7 @@ async function requestListener(req, res) {
         db.class_roster_initialized.push(classKey);
       }
 
-      writeDB(db);
+      await flushWriteDB(db);
       return sendJSON(res, 200, {
         success: true,
         message: `Student [${studentId}] enrolled in section ${section} (${session}).`,
@@ -6053,7 +6074,7 @@ async function requestListener(req, res) {
         }
       });
 
-      writeDB(db);
+      await flushWriteDB(db);
 
       return sendJSON(res, 200, {
         success: true,

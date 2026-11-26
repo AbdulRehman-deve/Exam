@@ -9310,12 +9310,14 @@ int main() {
       const excludedLabs = readLocalJsonArray('nigraan_excluded_labs');
       const customQuestionBank = readLocalJsonArray('nigraan_custom_question_bank');
       const excludedQuestionBank = readLocalJsonArray('nigraan_excluded_question_bank');
+      const excludedStudents = readLocalJsonArray('nigraan_excluded_students');
 
       const sQuizMap = new Map((serverData.quizzes || []).map(q => [q.id, q]));
       const sLabMap = new Map((serverData.labs || []).map(l => [l.id, l]));
       const sClassSet = new Set((serverData.classes || []).map(c => String(c.name || '').trim().toUpperCase()));
       const sSubjSet = new Set((serverData.lab_subjects || []).map(s => String(s.code || '').trim().toUpperCase()));
       const sQbMap = new Map((serverData.question_bank || []).map(q => [String(q.id), q]));
+      const sDeletedStudentSet = new Set((serverData.deleted_students || []).map(id => String(id || '').trim().toUpperCase()));
       const exClassSet = new Set(excludedClasses.map(c => String(c).trim().toUpperCase()));
       const exSubjSet = new Set(excludedSubjects.map(s => String(s).trim().toUpperCase()));
       const exQuizSet = new Set(excludedQuizzes.map(q => String(q).trim()));
@@ -9323,6 +9325,14 @@ int main() {
       const exQbSet = new Set(excludedQuestionBank.map(q => String(q).trim()));
 
       let needsSync = false;
+
+      // Check missing student tombstones on responding server instance
+      if (excludedStudents.some(id => {
+        const up = String(id || '').trim().toUpperCase();
+        return up && !sDeletedStudentSet.has(up);
+      })) {
+        needsSync = true;
+      }
 
       // Check missing or older quizzes on responding server instance
       for (const cq of customQuizzes) {
@@ -9416,6 +9426,7 @@ int main() {
             excluded_labs: excludedLabs,
             custom_question_bank: customQuestionBank,
             excluded_question_bank: excludedQuestionBank,
+            excluded_students: excludedStudents,
             teacher_profile: syncTeacherProfile
           })
         });
@@ -11271,8 +11282,50 @@ int main() {
       }
     }
 
+    let latestClassRosterReqSeq = 0;
+    let lastStudentRosterMutationTs = 0;
+
+    function getLocalExcludedStudentIds() {
+      try {
+        const excluded = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+        if (!Array.isArray(excluded)) return [];
+        return Array.from(new Set(excluded.map(x => String(x || '').trim().toUpperCase()).filter(Boolean)));
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function normalizeClassRosterStudents(students) {
+      const exSet = new Set(getLocalExcludedStudentIds());
+      const uniqueMap = new Map();
+      (Array.isArray(students) ? students : []).forEach(s => {
+        if (!s || !s.student_id) return;
+        const sKey = String(s.student_id).trim().toUpperCase();
+        if (!sKey || exSet.has(sKey)) return;
+        if (!uniqueMap.has(sKey)) {
+          uniqueMap.set(sKey, s);
+        }
+      });
+      return Array.from(uniqueMap.values());
+    }
+
+    function syncClassStudentsCountBadges(studentsListOverride) {
+      const list = Array.isArray(studentsListOverride) ? studentsListOverride : (currentClassStudents || []);
+      const count = list.length;
+      const subBadge = document.getElementById('classSubTabStudentsCount');
+      if (subBadge) subBadge.innerText = String(count);
+      const countBadge = document.getElementById('enrolledStudentsCountBadge');
+      if (countBadge) countBadge.innerText = `${count} Students Enrolled`;
+      return count;
+    }
+
     async function loadClassStudents(resetPage = false) {
       if (!currentLabClass) return;
+
+      const reqStartTs = Date.now();
+      const mySeq = ++latestClassRosterReqSeq;
+      const excludedIds = getLocalExcludedStudentIds();
+      const exQuery = excludedIds.length > 0 ? `&excluded_ids=${encodeURIComponent(excludedIds.join(','))}` : '';
 
       const badge = document.getElementById('classStudentsSubjClassBadge');
       if (badge && currentLabSubject && currentLabClass) {
@@ -11282,35 +11335,26 @@ int main() {
 
       try {
         const [resStudents, resSubs] = await Promise.all([
-          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}`),
-          fetch(`/api/labs/submissions?class_section=${encodeURIComponent(currentLabClass.name)}`)
+          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}${exQuery}&t=${reqStartTs}`, { cache: 'no-store' }),
+          fetch(`/api/labs/submissions?class_section=${encodeURIComponent(currentLabClass.name)}&t=${reqStartTs}`, { cache: 'no-store' })
         ]);
 
         const dataStudents = await resStudents.json();
         const dataSubs = await resSubs.json();
 
+        // Ignore stale or out-of-order responses that started before a newer request or enroll/remove mutation
+        if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
+
         if (dataStudents.success) {
-          let loaded = dataStudents.students || [];
-          try {
-            const excluded = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
-            if (Array.isArray(excluded) && excluded.length > 0) {
-              const exSet = new Set(excluded.map(x => String(x).toUpperCase()));
-              loaded = loaded.filter(s => !exSet.has((s.student_id || '').toUpperCase()));
-            }
-          } catch (e) {}
-          currentClassStudents = loaded;
-          const subBadge = document.getElementById('classSubTabStudentsCount');
-          if (subBadge) subBadge.innerText = currentClassStudents.length;
+          currentClassStudents = normalizeClassRosterStudents(dataStudents.students || []);
+          syncClassStudentsCountBadges(currentClassStudents);
         }
         if (dataSubs.success) {
           currentLabSubmissions = dataSubs.submissions || [];
           updateLabsRosterBadges();
         }
 
-        const countBadge = document.getElementById('enrolledStudentsCountBadge');
-        if (countBadge) {
-          countBadge.innerText = `${currentClassStudents.length} Students Enrolled`;
-        }
+        syncClassStudentsCountBadges(currentClassStudents);
 
         if (resetPage) {
           classStudentsCurrentPage = 1;
@@ -11450,8 +11494,9 @@ int main() {
         ) || null;
       };
 
-      // Calculate active lab metrics across entire class
-      let totalEnrolledCount = currentClassStudents.length;
+      // Normalize roster & sync all UI counters atomically from the exact same source list
+      currentClassStudents = normalizeClassRosterStudents(currentClassStudents);
+      let totalEnrolledCount = syncClassStudentsCountBadges(currentClassStudents);
       let totalSubmittedCount = 0;
       let totalInProgressCount = 0;
       let totalNotStartedCount = 0;
@@ -11873,10 +11918,14 @@ int main() {
         return;
       }
 
+      lastStudentRosterMutationTs = Date.now();
+      ++latestClassRosterReqSeq;
+
       try {
         const res = await fetch('/api/lab-classes/students/enroll', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
           body: JSON.stringify({
             student_id: studentId,
             full_name: fullName,
@@ -12200,11 +12249,12 @@ int main() {
       }
 
       // Optimistically remove from local array immediately so student vanishes instantly
+      lastStudentRosterMutationTs = Date.now();
+      ++latestClassRosterReqSeq;
       const upperIds = studentIds.map(id => (id || '').toUpperCase());
       currentClassStudents = (currentClassStudents || []).filter(s => !upperIds.includes((s.student_id || '').toUpperCase()));
       renderClassStudents();
-      const countBadge = document.getElementById('enrolledStudentsCountBadge');
-      if (countBadge) countBadge.innerText = `${currentClassStudents.length} Students Enrolled`;
+      syncClassStudentsCountBadges(currentClassStudents);
 
       // Persist in localStorage so Vercel cold starts or reloads NEVER resurrect removed candidates
       try {
@@ -12219,6 +12269,7 @@ int main() {
         const res = await fetch('/api/lab-classes/students/remove', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
           body: JSON.stringify({
             student_ids: studentIds,
             class_name: currentLabClass?.name || '',
@@ -12604,16 +12655,24 @@ int main() {
 
     async function refreshClassStudentsCount() {
       if (!currentLabClass) return;
+      const reqStartTs = Date.now();
+      // Do not allow background 4s polls to race with an immediate enroll/remove action
+      if (reqStartTs - lastStudentRosterMutationTs < 1500) return;
+
+      const mySeq = ++latestClassRosterReqSeq;
+      const excludedIds = getLocalExcludedStudentIds();
+      const exQuery = excludedIds.length > 0 ? `&excluded_ids=${encodeURIComponent(excludedIds.join(','))}` : '';
+
       try {
-        const res = await fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}`);
+        const res = await fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}${exQuery}&t=${reqStartTs}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
+          if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
           if (data.success && Array.isArray(data.students)) {
-            currentClassStudents = data.students;
+            currentClassStudents = normalizeClassRosterStudents(data.students);
             const subBadge = document.getElementById('classSubTabStudentsCount');
             if (subBadge) subBadge.innerText = currentClassStudents.length;
-            const countBadge = document.getElementById('enrolledStudentsCountBadge');
-            if (countBadge) countBadge.innerText = `${currentClassStudents.length} Students Enrolled`;
+            renderClassStudents();
           }
         }
       } catch (e) { }
