@@ -11,6 +11,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'teacher_por
 const css = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'teacher_portal.css'), 'utf8');
 
 const requiredIds = [
+  'labWorkspaceHeaderCard',
   'classWorkspaceHubView',
   'cardClassModuleLabs',
   'cardClassModuleQB',
@@ -21,6 +22,13 @@ const requiredIds = [
   'classSubViewLabs',
   'classSubViewQB',
   'classSubViewStudents',
+  'classSubpageHeaderLabs',
+  'btnBackFromLabsPage',
+  'btnBackFromQbPage',
+  'btnBackFromStudentsPage',
+  'crumbSep3',
+  'crumbSubModule',
+  'crumbSubModuleLabel',
   'btnWorkflowSendLab'
 ];
 requiredIds.forEach(id => {
@@ -49,8 +57,9 @@ const selectEnd = mainScript.indexOf('function filterSubjects(', selectStart);
 const selectBody = mainScript.slice(selectStart, selectEnd);
 assert(selectBody.includes("switchClassSubView('hub')"), 'selectClassSubject must land on the 3-option workspace hub');
 
-// Verify switchClassSubView('hub' -> 'labs' -> 'questionBank' -> 'students')
+// Verify switchClassSubView('hub' -> 'labs' -> 'questionBank' -> 'students' -> 'hub')
 const ids = [
+  'labWorkspaceHeaderCard',
   'classWorkspaceHubView',
   'cardClassModuleLabs',
   'cardClassModuleQB',
@@ -58,7 +67,11 @@ const ids = [
   'classSubViewLabs',
   'classSubViewQB',
   'classSubViewStudents',
-  'classModuleActiveAnchor',
+  'crumbWorkspace',
+  'crumbSep3',
+  'crumbSubModule',
+  'crumbSubModuleLabel',
+  'labsPageContextBadge',
   'classHubQBCount'
 ];
 const els = {};
@@ -83,10 +96,11 @@ let stuRendered = 0;
 const sb = {
   console,
   encodeURIComponent,
-  currentLabClass: { name: 'BSCS-3A', id: 'CLS-1' },
+  currentLabClass: { name: 'BSCS-3A', id: 'CLS-1', session: '2024-2028' },
   currentLabSubject: { code: 'COC-31', name: 'Data Structures' },
   escapeHtml: s => String(s || ''),
   document: { getElementById: id => els[id] || null },
+  window: { scrollTo() {} },
   renderClassQuestionBank: () => { qbRendered++; },
   renderClassStudents: () => { stuRendered++; },
   fetch: async () => ({ ok: false })
@@ -100,25 +114,43 @@ vm.runInNewContext(mainScript.slice(sliceStart, sliceEnd), sb);
 
 sb.switchClassSubView('hub');
 assert.strictEqual(els.classWorkspaceHubView.style.display, 'block', 'Hub cards must be visible on initial class open');
+assert.strictEqual(els.labWorkspaceHeaderCard.style.display, 'block', 'Hub header card visible on hub page');
 assert.strictEqual(els.classSubViewLabs.style.display, 'none');
 assert.strictEqual(els.classSubViewQB.style.display, 'none');
 assert.strictEqual(els.classSubViewStudents.style.display, 'none');
+assert.strictEqual(els.crumbSubModule.style.display, 'none');
 
 sb.switchClassSubView('labs');
-assert.strictEqual(els.classWorkspaceHubView.style.display, 'block', '3 Option Cards stay cleanly available for 1-click switching');
-assert.strictEqual(els.classSubViewLabs.style.display, 'block', 'Clicking Practical Labs opens dedicated Labs create/send window below');
-assert(els.cardClassModuleLabs.classList.classes.has('active'));
+assert.strictEqual(els.classWorkspaceHubView.style.display, 'none', 'Hub cards hide so Practical Labs opens on its own next page');
+assert.strictEqual(els.labWorkspaceHeaderCard.style.display, 'none', 'Hub header hides on dedicated subpage');
+assert.strictEqual(els.classSubViewLabs.style.display, 'block', 'Clicking Practical Labs opens dedicated Labs create/send page');
+assert.strictEqual(els.classSubViewQB.style.display, 'none');
+assert.strictEqual(els.classSubViewStudents.style.display, 'none');
+assert.strictEqual(els.crumbSubModule.style.display, 'inline-flex');
+assert.strictEqual(els.crumbSubModuleLabel.innerText, '🧪 Practical Labs');
+assert(els.labsPageContextBadge.innerText.includes('COC-31') && els.labsPageContextBadge.innerText.includes('BSCS-3A'));
 
 sb.switchClassSubView('questionBank');
-assert.strictEqual(els.classSubViewQB.style.display, 'block', 'Clicking Class Question Bank opens QB window below');
+assert.strictEqual(els.classWorkspaceHubView.style.display, 'none', 'Hub cards hide so Class Question Bank opens on its own next page');
+assert.strictEqual(els.classSubViewLabs.style.display, 'none');
+assert.strictEqual(els.classSubViewQB.style.display, 'block', 'Clicking Class Question Bank opens dedicated QB page');
+assert.strictEqual(els.classSubViewStudents.style.display, 'none');
+assert.strictEqual(els.crumbSubModuleLabel.innerText, '📚 Class Question Bank');
 assert.strictEqual(qbRendered, 1);
-assert(els.cardClassModuleQB.classList.classes.has('active'));
-assert(!els.cardClassModuleLabs.classList.classes.has('active'));
 
 sb.switchClassSubView('students');
-assert.strictEqual(els.classSubViewStudents.style.display, 'block', 'Clicking Enrolled Students opens Students roster window below');
+assert.strictEqual(els.classWorkspaceHubView.style.display, 'none', 'Hub cards hide so Enrolled Students opens on its own next page');
+assert.strictEqual(els.classSubViewLabs.style.display, 'none');
+assert.strictEqual(els.classSubViewQB.style.display, 'none');
+assert.strictEqual(els.classSubViewStudents.style.display, 'block', 'Clicking Enrolled Students opens dedicated Students page');
+assert.strictEqual(els.crumbSubModuleLabel.innerText, '👥 Enrolled Students');
 assert.strictEqual(stuRendered, 1);
-assert(els.cardClassModuleStudents.classList.classes.has('active'));
+
+sb.switchClassSubView('hub');
+assert.strictEqual(els.classWorkspaceHubView.style.display, 'block', 'Back button returns cleanly to 3-option Hub page');
+assert.strictEqual(els.labWorkspaceHeaderCard.style.display, 'block');
+assert.strictEqual(els.classSubViewLabs.style.display, 'none');
+assert.strictEqual(els.crumbSubModule.style.display, 'none');
 
 assert.strictEqual(/[\u0600-\u06FF]/.test(html), false, 'Zero Urdu chars allowed in teacher_portal.html');
 

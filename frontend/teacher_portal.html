@@ -1056,8 +1056,12 @@
               <span id="crumbSubjectsLabel">📚 Class Subjects</span>
             </span>
             <span class="lab-breadcrumb-sep" id="crumbSep2" style="display: none;">➔</span>
-            <span class="lab-breadcrumb-item" id="crumbWorkspace" style="display: none;">
+            <span class="lab-breadcrumb-item" id="crumbWorkspace" style="display: none;" onclick="switchClassSubView('hub')">
               <span id="crumbWorkspaceLabel">🧪 Labs & Question Bank</span>
+            </span>
+            <span class="lab-breadcrumb-sep" id="crumbSep3" style="display: none;">➔</span>
+            <span class="lab-breadcrumb-item active" id="crumbSubModule" style="display: none;">
+              <span id="crumbSubModuleLabel">🧪 Practical Labs</span>
             </span>
           </div>
 
@@ -1147,8 +1151,8 @@
         <!-- VIEW 3: LABS & PRACTICAL QUESTIONS WORKSPACE                          -->
         <!-- ===================================================================== -->
         <div id="labViewWorkspace" class="lab-view-step" style="display: none;">
-          <!-- Section Header Card -->
-          <div class="card" style="margin-bottom: 1.25rem;">
+          <!-- Section Header Card (Visible on 3-Module Hub Landing Page) -->
+          <div id="labWorkspaceHeaderCard" class="card" style="margin-bottom: 1.25rem;">
             <div class="card-header" style="flex-wrap: wrap; gap: 1rem;">
               <div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
@@ -1273,8 +1277,32 @@
 
           <div id="classModuleActiveAnchor"></div>
 
-          <!-- Subview 1: Practical Labs -->
-          <div id="classSubViewLabs" class="class-subview-panel" style="display: none;">
+          <!-- Dedicated Page 1: Practical Labs Studio -->
+          <div id="classSubViewLabs" class="class-subview-panel class-subpage-panel" style="display: none;">
+            <div class="card class-subpage-header-card module-labs-banner" id="classSubpageHeaderLabs">
+              <div class="card-header" style="flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;">
+                <div>
+                  <div id="labsPageContextBadge" style="font-size: 0.78rem; color: #10b981; font-weight: 700; text-transform: uppercase; margin-bottom: 4px;">
+                    CS-201 • BSCS-4A
+                  </div>
+                  <h2 style="margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--text-main);">
+                    🧪 Practical Labs — Create, Manage &amp; Send
+                  </h2>
+                  <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.86rem;">
+                    Create practical coding or viva labs, configure Dev-C++ tasks, print manuals, and dispatch labs directly to enrolled students.
+                  </p>
+                </div>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')" style="font-weight: 700;">
+                    ➕ Create New Lab
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnBackFromLabsPage" onclick="switchClassSubView('hub')" title="Return to Class Workspace Modules">
+                    ⬅️ Back to Class Modules
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <!-- Practical Labs Workflow Ribbon -->
             <div class="lab-workflow-stepper">
               <div class="lab-workflow-steps">
@@ -1331,8 +1359,8 @@
           </div> <!-- /.labs-container -->
           </div> <!-- /#classSubViewLabs -->
 
-          <!-- Subview 2: Class Question Bank (Dedicated per Subject & Class Section) -->
-          <div id="classSubViewQB" class="class-subview-panel" style="display: none;">
+          <!-- Dedicated Page 2: Class Question Bank (Per Subject & Class Section) -->
+          <div id="classSubViewQB" class="class-subview-panel class-subpage-panel" style="display: none;">
             <!-- Header Card for Class Question Bank -->
             <div class="card class-qb-hero-card">
               <div class="card-header" style="flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;">
@@ -1346,9 +1374,12 @@
                     Dedicated question repository for this class and section. Automatically synced in real time whenever questions are added in Practical Labs or Exams.
                   </p>
                 </div>
-                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
                   <button class="btn btn-primary btn-sm" onclick="openClassQuestionBankModal('add')" style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600;">
                     <span>➕</span> Add Question to this Class Bank
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnBackFromQbPage" onclick="switchClassSubView('hub')" title="Return to Class Workspace Modules">
+                    ⬅️ Back to Class Modules
                   </button>
                 </div>
               </div>
@@ -1457,22 +1488,22 @@
             </div>
           </div> <!-- /#classSubViewQB -->
 
-          <!-- Subview 3: Enrolled Students & Submissions Roster -->
-          <div id="classSubViewStudents" class="class-subview-panel" style="display: none;">
-            <div class="card" style="margin-top: 1.5rem;" id="classStudentsCard">
+          <!-- Dedicated Page 3: Enrolled Students & Submissions Roster -->
+          <div id="classSubViewStudents" class="class-subview-panel class-subpage-panel" style="display: none;">
+            <div class="card" style="margin-top: 0;" id="classStudentsCard">
             <div class="card-header" style="flex-wrap: wrap; gap: 1rem;">
               <div>
                 <div
                   style="font-size: 0.8rem; color: var(--primary-light); font-weight: 700; text-transform: uppercase; margin-bottom: 3px;"
                   id="classStudentsSubjClassBadge">CS-301 • BSCS-3B (🍂 FALL)</div>
-                <h3 style="margin: 0; font-size: 1.15rem; font-weight: 700;">👥 Enrolled Students & Lab Submissions
+                <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800;">👥 Enrolled Students &amp; Lab Submissions
                   Roster</h3>
                 <p style="margin: 3px 0 0; font-size: 0.82rem; color: var(--text-muted);">
                   Track registered students in this section, lab dispatch, question-by-question save timestamps, and
                   submission status.
                 </p>
               </div>
-              <div style="display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+              <div style="display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap;">
                 <span class="tab-badge" id="enrolledStudentsCountBadge" style="font-size: 0.82rem; padding: 4px 10px;">0
                   Students Enrolled</span>
                 <button class="btn btn-outline btn-sm" onclick="downloadLabResultsCSV(activeLabId)"
@@ -1492,6 +1523,9 @@
                   title="Remove / Delete students from this class section"
                   style="color: #ef4444; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08); font-weight: 600;">
                   🗑️ Remove Student
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnBackFromStudentsPage" onclick="switchClassSubView('hub')" title="Return to Class Workspace Modules">
+                  ⬅️ Back to Class Modules
                 </button>
               </div>
             </div>
@@ -9135,12 +9169,16 @@ int main() {
           crumbSep2El.style.display = 'inline-block';
           crumbWorkspaceEl.style.display = 'inline-flex';
           if (crumbWorkspaceLabel && currentLabSubject) {
-            crumbWorkspaceLabel.innerText = `${currentLabSubject.code} Labs & QB`;
+            crumbWorkspaceLabel.innerText = `${currentLabSubject.code} Modules`;
           }
-          crumbWorkspaceEl.classList.add('active');
+          crumbWorkspaceEl.classList.toggle('active', currentClassSubView === 'hub');
         } else {
           crumbSep2El.style.display = 'none';
           crumbWorkspaceEl.style.display = 'none';
+          const crumbSep3El = document.getElementById('crumbSep3');
+          const crumbSubModuleEl = document.getElementById('crumbSubModule');
+          if (crumbSep3El) crumbSep3El.style.display = 'none';
+          if (crumbSubModuleEl) crumbSubModuleEl.style.display = 'none';
         }
       }
 
@@ -12853,6 +12891,7 @@ int main() {
 
     function switchClassSubView(viewName) {
       currentClassSubView = viewName || 'hub';
+      const headerCard = document.getElementById('labWorkspaceHeaderCard');
       const hubView = document.getElementById('classWorkspaceHubView');
       const cardLabs = document.getElementById('cardClassModuleLabs');
       const cardQB = document.getElementById('cardClassModuleQB');
@@ -12860,9 +12899,15 @@ int main() {
       const subLabs = document.getElementById('classSubViewLabs');
       const subQB = document.getElementById('classSubViewQB');
       const subStudents = document.getElementById('classSubViewStudents');
-      const anchor = document.getElementById('classModuleActiveAnchor');
+      const crumbWorkspaceEl = document.getElementById('crumbWorkspace');
+      const crumbSep3El = document.getElementById('crumbSep3');
+      const crumbSubModuleEl = document.getElementById('crumbSubModule');
+      const crumbSubModuleLabel = document.getElementById('crumbSubModuleLabel');
+      const labsContextBadge = document.getElementById('labsPageContextBadge');
 
-      if (hubView) hubView.style.display = 'block';
+      const isHub = currentClassSubView === 'hub';
+      if (headerCard) headerCard.style.display = isHub ? 'block' : 'none';
+      if (hubView) hubView.style.display = isHub ? 'block' : 'none';
       if (subLabs) subLabs.style.display = currentClassSubView === 'labs' ? 'block' : 'none';
       if (subQB) subQB.style.display = currentClassSubView === 'questionBank' ? 'block' : 'none';
       if (subStudents) subStudents.style.display = currentClassSubView === 'students' ? 'block' : 'none';
@@ -12871,14 +12916,38 @@ int main() {
       cardQB?.classList.toggle('active', currentClassSubView === 'questionBank');
       cardStudents?.classList.toggle('active', currentClassSubView === 'students');
 
+      if (crumbWorkspaceEl) {
+        crumbWorkspaceEl.classList.toggle('active', isHub);
+        crumbWorkspaceEl.style.cursor = isHub ? 'default' : 'pointer';
+      }
+      if (crumbSep3El && crumbSubModuleEl) {
+        if (isHub) {
+          crumbSep3El.style.display = 'none';
+          crumbSubModuleEl.style.display = 'none';
+        } else {
+          crumbSep3El.style.display = 'inline-block';
+          crumbSubModuleEl.style.display = 'inline-flex';
+          if (crumbSubModuleLabel) {
+            crumbSubModuleLabel.innerText =
+              currentClassSubView === 'labs' ? '🧪 Practical Labs' :
+              currentClassSubView === 'questionBank' ? '📚 Class Question Bank' :
+              '👥 Enrolled Students';
+          }
+        }
+      }
+
+      if (labsContextBadge && currentLabSubject && currentLabClass) {
+        labsContextBadge.innerText = `${currentLabSubject.code} • ${currentLabClass.name} (Session: ${currentLabClass.session || '2024-2028'})`;
+      }
+
       if (currentClassSubView === 'questionBank') {
         renderClassQuestionBank();
       } else if (currentClassSubView === 'students') {
         renderClassStudents();
       }
 
-      if (currentClassSubView !== 'hub' && anchor && typeof anchor.scrollIntoView === 'function') {
-        anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     }
 
