@@ -4127,11 +4127,12 @@
     display: none !important;
   }
   .faculty-badge {
-    padding: 0.25rem 0.5rem !important;
-    gap: 0.35rem !important;
+    padding: 0.3rem 0.55rem !important;
+    gap: 0.4rem !important;
   }
   .faculty-badge > div:nth-child(2) {
-    display: none !important; /* Show avatar icon on small mobile */
+    max-width: 105px;
+    overflow: hidden;
   }
   .class-qb-stats-ribbon {
     grid-template-columns: repeat(2, 1fr) !important;
@@ -4226,7 +4227,7 @@
   .navbar {
     padding: 0.6rem 0.85rem !important;
     height: auto !important;
-    min-height: 58px !important;
+    min-height: 56px !important;
     flex-wrap: wrap !important;
     gap: 0.5rem !important;
   }
@@ -4239,9 +4240,22 @@
     display: none !important;
   }
 
+  .nav-actions {
+    gap: 0.45rem !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+  }
+
   .faculty-badge {
-    padding: 3px 8px !important;
+    padding: 4px 8px !important;
     gap: 6px !important;
+    border-radius: 10px !important;
+  }
+
+  .faculty-badge > div:nth-child(2) {
+    display: block !important;
+    max-width: 115px;
+    overflow: hidden;
   }
 
   .faculty-avatar-mini {
@@ -4250,12 +4264,13 @@
     font-size: 0.72rem !important;
   }
 
-  .faculty-name-truncate {
-    max-width: 110px !important;
+  .faculty-name-truncate,
+  #facultyName {
+    max-width: 105px !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
-    font-size: 0.78rem !important;
+    font-size: 0.76rem !important;
   }
 
   /* 3. Main Dashboard Container */
@@ -4265,27 +4280,29 @@
     max-width: 100% !important;
   }
 
-  /* 4. Dashboard Tabs (Swipeable on Mobile) */
+  /* 4. Dashboard Tabs (Swipeable Pill Bar on Mobile) */
+  .tabs-nav,
   .nav-tabs {
     display: flex !important;
     overflow-x: auto !important;
     white-space: nowrap !important;
-    gap: 0.5rem !important;
-    padding-bottom: 0.5rem !important;
+    gap: 0.4rem !important;
+    padding: 0.5rem 0.75rem !important;
     -webkit-overflow-scrolling: touch !important;
     scrollbar-width: none !important;
     border-bottom: 1px solid var(--border-subtle) !important;
   }
 
+  .tabs-nav::-webkit-scrollbar,
   .nav-tabs::-webkit-scrollbar {
     display: none !important;
   }
 
   .tab-btn {
     flex-shrink: 0 !important;
-    padding: 0.6rem 0.9rem !important;
-    font-size: 0.82rem !important;
-    border-radius: 8px !important;
+    padding: 0.55rem 0.85rem !important;
+    font-size: 0.8rem !important;
+    border-radius: 9px !important;
     touch-action: manipulation;
   }
 
@@ -4384,7 +4401,7 @@
     font-size: 1.2rem !important;
   }
 
-  .faculty-name-truncate {
+  #facultyDept {
     display: none !important;
   }
 }
