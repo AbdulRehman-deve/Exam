@@ -1655,9 +1655,9 @@ int main() {
     <div class="modal-content" style="max-width: 780px;">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" id="teacherModalTitle">🛡️ Faculty Profile & Identity Hub</h3>
+          <h3 class="modal-title" id="teacherModalTitle">🛡️ Faculty Profile</h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;" id="teacherModalSub">
-            Instructor Credentials, Examination Privileges & Faculty Management
+            Instructor Credentials &amp; Faculty Management
           </p>
         </div>
         <button class="close-modal" onclick="closeModal('teacherProfileModal')">&times;</button>
@@ -1694,14 +1694,6 @@ int main() {
               <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
                 <h3 id="profHeroName" style="font-size: 1.2rem; font-weight: 800; color: var(--text-main); margin: 0;">
                   Abdul Rehman</h3>
-                <span class="badge"
-                  style="background: rgba(99, 102, 241, 0.15); color: var(--primary-light); font-weight: 700; font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; border: 1px solid rgba(99, 102, 241, 0.3);">
-                  Verified Instructor
-                </span>
-                <span class="badge"
-                  style="background: rgba(16, 185, 129, 0.15); color: var(--success); font-weight: 700; font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.3);">
-                  🟢 Online &amp; Active
-                </span>
               </div>
               <div id="profHeroDept" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 3px;">
                 Computer Science Dept
@@ -1718,7 +1710,7 @@ int main() {
           </div>
         </div>
 
-        <!-- Metric KPI Summary Mini Cards -->
+        <!-- Metric KPI Summary Mini Card -->
         <div
           style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem;">
           <div
@@ -1729,26 +1721,6 @@ int main() {
             <div id="profExamsCount"
               style="font-size: 1.45rem; font-weight: 800; color: var(--primary-light); margin-top: 2px;">1</div>
             <div style="font-size: 0.72rem; color: var(--text-muted);">Published assessments</div>
-          </div>
-
-          <div
-            style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem;">
-            <div
-              style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-              Monitored Submissions</div>
-            <div id="profSubmissionsCount"
-              style="font-size: 1.45rem; font-weight: 800; color: var(--accent-purple); margin-top: 2px;">0</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted);">Graded candidate tests</div>
-          </div>
-
-          <div
-            style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem;">
-            <div
-              style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-              Security Clearance</div>
-            <div style="font-size: 1.15rem; font-weight: 800; color: var(--success); margin-top: 5px;">Full Proctor Hub
-            </div>
-            <div style="font-size: 0.72rem; color: var(--text-muted);">Live feed & lockdown enabled</div>
           </div>
         </div>
 
@@ -1789,11 +1761,6 @@ int main() {
               <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Faculty Member Since</div>
               <div id="profDetailJoined" style="font-size: 0.85rem; color: var(--text-muted);">October 2026</div>
             </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Proctoring Privileges</div>
-              <div style="font-size: 0.85rem; color: var(--success); font-weight: 600;">Lockdown, Live Video &
-                Auto-Grading</div>
-            </div>
           </div>
         </div>
 
@@ -1816,17 +1783,6 @@ int main() {
 
       <!-- TAB 2: EDIT PROFILE -->
       <div id="tabContentTeacherEdit" style="display: none;">
-        <div
-          style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin-bottom: 1.25rem;">
-          <div style="font-weight: 700; color: var(--text-main); font-size: 0.9rem;">
-            ✏️ Update Instructor Information
-          </div>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin: 4px 0 0 0;">
-            Update your public instructor identity. Saved changes will immediately reflect on the navbar and in student
-            exam papers.
-          </p>
-        </div>
-
         <form id="teacherEditForm" onsubmit="handleTeacherEdit(event)">
           <!-- Profile Picture Upload & Preview -->
           <div class="form-group" style="margin-bottom: 1.25rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1rem;">
@@ -1875,15 +1831,9 @@ int main() {
             </div>
           </div>
 
-          <div class="responsive-form-row-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-            <div class="form-group">
-              <label class="form-label" for="editTeacherDesignation">Designation / Role Title</label>
-              <input type="text" id="editTeacherDesignation" class="form-control" placeholder="e.g. Lead Course Examiner & Proctor" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="editTeacherPhone">Contact Phone Number</label>
-              <input type="text" id="editTeacherPhone" class="form-control" placeholder="e.g. +92 300 1234567" />
-            </div>
+          <div class="form-group">
+            <label class="form-label" for="editTeacherPhone">Contact Phone Number</label>
+            <input type="text" id="editTeacherPhone" class="form-control" placeholder="e.g. +92 300 1234567" />
           </div>
 
           <div id="teacherEditStatus"
@@ -4177,7 +4127,7 @@ int main() {
       const full_name = document.getElementById('editTeacherFullName').value.trim();
       const email = document.getElementById('editTeacherEmail').value.trim();
       const department = document.getElementById('editTeacherDept').value.trim();
-      const designation = document.getElementById('editTeacherDesignation')?.value.trim() || '';
+      const designation = document.getElementById('editTeacherDesignation')?.value.trim() || (currentTeacher && currentTeacher.designation) || '';
       const phone = document.getElementById('editTeacherPhone')?.value.trim() || '';
 
       if (!full_name || !email || !department) {
