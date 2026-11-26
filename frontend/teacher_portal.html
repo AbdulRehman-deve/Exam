@@ -1815,6 +1815,10 @@ int main() {
                 Examiner & Proctor</div>
             </div>
             <div>
+              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Contact Phone Number</div>
+              <div id="profDetailPhone" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main); font-family: var(--font-mono);">Not provided</div>
+            </div>
+            <div>
               <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Faculty Member Since</div>
               <div id="profDetailJoined" style="font-size: 0.85rem; color: var(--text-muted);">October 2026</div>
             </div>
@@ -4124,9 +4128,21 @@ int main() {
               bestPhoto = t.profile_picture;
             }
 
-            if (bestPhoto && !serverHasDataPhoto) {
-              t.profile_picture = bestPhoto;
-              t.avatar = bestPhoto;
+            const srvPhone = (t.phone && t.phone !== 'N/A') ? t.phone : (t.phone_number || '');
+            const localPhone = (currentTeacher?.phone && currentTeacher.phone !== 'N/A') ? currentTeacher.phone : '';
+            const resolvedPhone = srvPhone || localPhone || '';
+            const needHealPhoto = bestPhoto && !serverHasDataPhoto;
+            const needHealPhone = localPhone && !srvPhone;
+
+            if (needHealPhoto || needHealPhone) {
+              if (needHealPhoto) {
+                t.profile_picture = bestPhoto;
+                t.avatar = bestPhoto;
+              }
+              if (needHealPhone) {
+                t.phone = localPhone;
+                t.phone_number = localPhone;
+              }
               // Self-heal cold serverless container / MongoDB record in background
               fetch('/api/teacher/profile/update', {
                 method: 'POST',
@@ -4137,14 +4153,18 @@ int main() {
                   email: t.email || email,
                   full_name: t.full_name,
                   department: t.department,
-                  profile_picture: bestPhoto
+                  designation: t.designation || currentTeacher?.designation || '',
+                  phone: resolvedPhone,
+                  ...(needHealPhoto ? { profile_picture: bestPhoto } : {})
                 })
               }).catch(() => {});
-            } else if (bestPhoto && bestPhoto.startsWith('data:image/')) {
+            }
+            if (bestPhoto && bestPhoto.startsWith('data:image/')) {
               await persistTeacherAvatarEverywhere(t, bestPhoto);
             }
 
             currentTeacher = Object.assign({}, currentTeacher, t);
+            if (resolvedPhone) currentTeacher.phone = resolvedPhone;
             currentTeacher.profile_picture = bestPhoto;
             currentTeacher.avatar = bestPhoto;
             try { localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher)); } catch (e) {}
@@ -4158,6 +4178,7 @@ int main() {
             const profDetailEmail = document.getElementById('profDetailEmail');
             const profDetailDept = document.getElementById('profDetailDept');
             const profDetailRole = document.getElementById('profDetailRole');
+            const profDetailPhone = document.getElementById('profDetailPhone');
             const profDetailJoined = document.getElementById('profDetailJoined');
             const profExamsCount = document.getElementById('profExamsCount');
             const profSubmissionsCount = document.getElementById('profSubmissionsCount');
@@ -4176,6 +4197,7 @@ int main() {
             if (profDetailEmail) profDetailEmail.innerText = t.email || 'N/A';
             if (profDetailDept) profDetailDept.innerText = t.department || 'Faculty';
             if (profDetailRole) profDetailRole.innerText = t.designation || 'Lead Course Examiner & Proctor';
+            if (profDetailPhone) profDetailPhone.innerText = resolvedPhone || 'Not provided';
             if (profDetailJoined) {
               if (t.created_at) {
                 profDetailJoined.innerText = new Date(t.created_at).toLocaleDateString(undefined, {
@@ -4245,6 +4267,8 @@ int main() {
           currentTeacher.department = department;
           currentTeacher.designation = designation;
           currentTeacher.phone = phone;
+          const profDetailPhoneEl = document.getElementById('profDetailPhone');
+          if (profDetailPhoneEl) profDetailPhoneEl.innerText = phone || 'Not provided';
 
           const savedPhoto = (data.teacher && data.teacher.profile_picture)
             ? data.teacher.profile_picture
@@ -4401,6 +4425,11 @@ int main() {
           }
           if (data.teacher_profile && currentTeacher) {
             const tp = data.teacher_profile;
+            const srvPhone = (tp.phone && tp.phone !== 'N/A') ? tp.phone : '';
+            if (srvPhone && currentTeacher.phone !== srvPhone) {
+              currentTeacher.phone = srvPhone;
+              try { localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher)); } catch (e) {}
+            }
             const localPhoto = getCachedTeacherAvatarFromLocal(currentTeacher);
             const srvPhoto = (tp.profile_picture && tp.profile_picture.startsWith('data:image/')) ? tp.profile_picture : '';
             const srvTs = new Date(tp.photo_updated_at || tp.updated_at || 0).getTime();
@@ -9466,27 +9495,29 @@ int main() {
         needsSync = true;
       }
 
-      // Check if server instance lacks teacher profile picture present locally
+      // Check if server instance lacks teacher profile picture or phone number present locally
       let syncTeacherProfile = null;
       const localPhoto = getCachedTeacherAvatarFromLocal(currentTeacher);
-      if (localPhoto) {
-        const srvPhoto = serverData.teacher_profile?.profile_picture || '';
-        const srvTs = new Date(serverData.teacher_profile?.photo_updated_at || serverData.teacher_profile?.updated_at || 0).getTime();
-        const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || currentTeacher.photo_updated_at || 0).getTime();
-        if (!srvPhoto || (!srvPhoto.startsWith('data:image/')) || (locTs > srvTs + 500 && srvPhoto !== localPhoto)) {
-          needsSync = true;
-          syncTeacherProfile = {
-            username: currentTeacher.username,
-            email: currentTeacher.email,
-            full_name: currentTeacher.full_name,
-            department: currentTeacher.department,
-            designation: currentTeacher.designation || '',
-            phone: currentTeacher.phone || '',
-            profile_picture: localPhoto,
-            updated_at: currentTeacher.updated_at || new Date().toISOString(),
-            photo_updated_at: currentTeacher.photo_updated_at || localStorage.getItem('teacher_avatar_updated_at') || new Date().toISOString()
-          };
-        }
+      const srvPhoto = serverData.teacher_profile?.profile_picture || '';
+      const srvTs = new Date(serverData.teacher_profile?.photo_updated_at || serverData.teacher_profile?.updated_at || 0).getTime();
+      const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || currentTeacher.photo_updated_at || 0).getTime();
+      const needsPhotoSync = !!(localPhoto && (!srvPhoto || !srvPhoto.startsWith('data:image/') || (locTs > srvTs + 500 && srvPhoto !== localPhoto)));
+      const localTeacherPhone = (currentTeacher?.phone && currentTeacher.phone !== 'N/A') ? currentTeacher.phone : '';
+      const srvTeacherPhone = serverData.teacher_profile?.phone || '';
+      const needsPhoneSync = !!(localTeacherPhone && !srvTeacherPhone);
+      if (needsPhotoSync || needsPhoneSync) {
+        needsSync = true;
+        syncTeacherProfile = {
+          username: currentTeacher.username,
+          email: currentTeacher.email,
+          full_name: currentTeacher.full_name,
+          department: currentTeacher.department,
+          designation: currentTeacher.designation || '',
+          phone: localTeacherPhone,
+          ...(localPhoto ? { profile_picture: localPhoto } : {}),
+          updated_at: currentTeacher.updated_at || new Date().toISOString(),
+          photo_updated_at: currentTeacher.photo_updated_at || localStorage.getItem('teacher_avatar_updated_at') || new Date().toISOString()
+        };
       }
 
       if (!needsSync) return;

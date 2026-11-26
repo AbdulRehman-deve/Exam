@@ -2325,7 +2325,9 @@ async function requestListener(req, res) {
       const fullName = (body.full_name || body.name || "").trim();
       const department = (body.department || "").trim();
       const designation = (body.designation || "").trim();
-      const phone = (body.phone || "").trim();
+      const rawPhone = body.phone !== undefined ? body.phone : body.phone_number;
+      const hasPhoneField = rawPhone !== undefined;
+      const phone = hasPhoneField ? String(rawPhone || "").trim() : "";
       const profilePic = body.profile_picture !== undefined ? body.profile_picture : (body.avatar !== undefined ? body.avatar : undefined);
 
       if ((!username && !email) && !fullName) {
@@ -2362,7 +2364,10 @@ async function requestListener(req, res) {
       if (email) teacher.email = email;
       if (department) teacher.department = department;
       if (body.designation !== undefined) teacher.designation = designation;
-      if (body.phone !== undefined) teacher.phone = phone;
+      if (hasPhoneField) {
+        teacher.phone = phone;
+        teacher.phone_number = phone;
+      }
       teacher.updated_at = nowIso;
 
       // Sync text metadata across duplicate teacher records
@@ -2375,7 +2380,10 @@ async function requestListener(req, res) {
           if (email) t.email = email;
           if (department) t.department = department;
           if (body.designation !== undefined) t.designation = designation;
-          if (body.phone !== undefined) t.phone = phone;
+          if (hasPhoneField) {
+            t.phone = phone;
+            t.phone_number = phone;
+          }
           t.updated_at = nowIso;
         }
       });
@@ -2924,7 +2932,11 @@ async function requestListener(req, res) {
   // 4. Request OTP for Student Login (Strict check: Single session & personal email)
   if (req.method === 'POST' && (pathname === '/api/auth/request-otp' || pathname === '/api/otp/request')) {
     try {
-      const { student_id, email, full_name, section, department, quiz_id, is_registration } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const { student_id, email, full_name, section, department, quiz_id, is_registration } = body;
+      const rawReqPhone = body.phone !== undefined ? body.phone : body.phone_number;
+      let normPhone = String(rawReqPhone || "").trim();
+      if (normPhone === 'N/A') normPhone = '';
       if (!email) {
         return sendJSON(res, 400, { success: false, message: "Personal Email is required." });
       }
@@ -2970,8 +2982,14 @@ async function requestListener(req, res) {
           matchedStudent.full_name = normFullName;
           if (normSection) matchedStudent.section = normSection;
           if (normDept) matchedStudent.department = normDept;
+          if (normPhone) {
+            matchedStudent.phone = normPhone;
+            matchedStudent.phone_number = normPhone;
+          } else {
+            normPhone = matchedStudent.phone || matchedStudent.phone_number || '';
+          }
           matchedStudent.updated_at = new Date().toISOString();
-          writeDB(db);
+          await flushWriteDB(db);
         } else {
           normSection = normSection || "BSCS-4A";
           normDept = normDept || "Computer Science";
@@ -2979,27 +2997,37 @@ async function requestListener(req, res) {
             student_id: normStudentId,
             full_name: normFullName,
             email: normEmail,
+            phone: normPhone,
+            phone_number: normPhone,
             department: normDept,
             section: normSection,
             created_at: new Date().toISOString()
           };
           db.students.push(newStudent);
-          writeDB(db);
+          await flushWriteDB(db);
           matchedStudent = newStudent;
         }
       } else {
         // Returning candidate login flow
         if (matchedStudent) {
+          let dirtyStudent = false;
           // Always ensure the student's email matches the login email entered
           if (!matchedStudent.email || matchedStudent.email.toLowerCase() !== normEmail) {
             console.log(`📧 Updating student [${matchedStudent.student_id}] email from [${matchedStudent.email}] to [${normEmail}]`);
             matchedStudent.email = normEmail;
-            writeDB(db);
+            dirtyStudent = true;
           }
+          if (normPhone && matchedStudent.phone !== normPhone) {
+            matchedStudent.phone = normPhone;
+            matchedStudent.phone_number = normPhone;
+            dirtyStudent = true;
+          }
+          if (dirtyStudent) await flushWriteDB(db);
           normStudentId = matchedStudent.student_id;
           normFullName = matchedStudent.full_name || normFullName || "Candidate";
           normSection = matchedStudent.section || normSection || "BSCS-4A";
           normDept = matchedStudent.department || normDept || "Computer Science";
+          normPhone = (matchedStudent.phone && matchedStudent.phone !== 'N/A') ? matchedStudent.phone : (matchedStudent.phone_number || normPhone || '');
         } else if (normStudentId && normFullName) {
           // Explicit registration data provided in request
           normSection = normSection || "BSCS-4A";
@@ -3008,12 +3036,14 @@ async function requestListener(req, res) {
             student_id: normStudentId,
             full_name: normFullName,
             email: normEmail,
+            phone: normPhone,
+            phone_number: normPhone,
             department: normDept,
             section: normSection,
             created_at: new Date().toISOString()
           };
           db.students.push(newStudent);
-          writeDB(db);
+          await flushWriteDB(db);
           matchedStudent = newStudent;
           console.log(`👤 Registered candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
         } else {
@@ -3122,6 +3152,8 @@ async function requestListener(req, res) {
         code: (process.env.NODE_ENV !== 'production') ? otpCode : undefined,
         student_id: normStudentId,
         full_name: normFullName || "Student",
+        phone: normPhone,
+        phone_number: normPhone,
         section: normSection || "BSCS-4A",
         department: normDept || "Computer Science",
         is_registration: !!is_registration,
@@ -3137,6 +3169,7 @@ async function requestListener(req, res) {
         email: normEmail,
         student_id: normStudentId,
         full_name: normFullName || "Student",
+        phone: normPhone,
         section: normSection || "BSCS-4A",
         department: normDept || "Computer Science",
         hash: hashedCode,
@@ -3157,6 +3190,8 @@ async function requestListener(req, res) {
           student_id: normStudentId,
           full_name: normFullName || "Student",
           email: normEmail,
+          phone: normPhone,
+          phone_number: normPhone,
           section: normSection || "BSCS-4A",
           department: normDept || "Computer Science",
           is_new_registration: !!is_registration
@@ -3178,7 +3213,9 @@ async function requestListener(req, res) {
   // 5. Verify OTP & Establish Single Active Session
   if (req.method === 'POST' && pathname === '/api/auth/verify-otp') {
     try {
-      const { student_id, email, full_name, otp, quiz_id, client_info, otp_token } = await parseJSONBody(req);
+      const reqBodyOtp = await parseJSONBody(req);
+      const { student_id, email, full_name, otp, quiz_id, client_info, otp_token } = reqBodyOtp;
+      const incomingVerifyPhone = String(reqBodyOtp.phone || reqBodyOtp.phone_number || "").trim();
       const db = readDB();
       const normEmail = (email || "").trim().toLowerCase();
       const candidateOtp = (otp || "").toString().replace(/\D/g, '').trim();
@@ -3226,6 +3263,7 @@ async function requestListener(req, res) {
       const studentName = (full_name || record.full_name || "Student").trim();
       const studentSection = record.section || "BSCS-4A";
       const studentDept = record.department || "Computer Science";
+      const otpRecordPhone = String(incomingVerifyPhone || record.phone || record.phone_number || "").trim();
 
       // Check concurrent login again
       const currentActive = (db.active_sessions || {})[normStudentId];
@@ -3341,6 +3379,7 @@ async function requestListener(req, res) {
         (normEmail && s.email && s.email.toLowerCase() === normEmail)
       );
 
+      let resolvedStudentPhone = otpRecordPhone;
       if (existingStudentIdx >= 0) {
         db.students[existingStudentIdx].email = normEmail;
         db.students[existingStudentIdx].last_login = nowIso;
@@ -3350,17 +3389,27 @@ async function requestListener(req, res) {
         if (studentDept && !db.students[existingStudentIdx].department) {
           db.students[existingStudentIdx].department = studentDept;
         }
+        if (otpRecordPhone) {
+          db.students[existingStudentIdx].phone = otpRecordPhone;
+          db.students[existingStudentIdx].phone_number = otpRecordPhone;
+        }
+        resolvedStudentPhone = (db.students[existingStudentIdx].phone && db.students[existingStudentIdx].phone !== 'N/A')
+          ? db.students[existingStudentIdx].phone
+          : (db.students[existingStudentIdx].phone_number || otpRecordPhone || '');
       } else {
         db.students.push({
           student_id: normStudentId,
           full_name: studentName,
           email: normEmail,
+          phone: otpRecordPhone,
+          phone_number: otpRecordPhone,
           department: studentDept,
           section: studentSection,
           created_at: nowIso,
           last_login: nowIso
         });
       }
+      newSession.phone = resolvedStudentPhone;
 
       await flushWriteDB(db);
       const studentToSync = db.students[existingStudentIdx >= 0 ? existingStudentIdx : db.students.length - 1];
@@ -3376,6 +3425,8 @@ async function requestListener(req, res) {
           student_id: normStudentId,
           full_name: studentName,
           email: normEmail,
+          phone: resolvedStudentPhone,
+          phone_number: resolvedStudentPhone,
           section: studentSection,
           department: studentDept
         }
@@ -3394,6 +3445,7 @@ async function requestListener(req, res) {
       const email = (body.email || "").trim().toLowerCase();
       const department = (body.department || "Computer Science").trim();
       const section = (body.section || "BSCS-4A").trim();
+      const phone = String(body.phone || body.phone_number || "").trim();
 
       if (!student_id || !email || !full_name) {
         return sendJSON(res, 400, { success: false, message: "Student ID, Full Name, and Email are required for registration." });
@@ -3419,6 +3471,10 @@ async function requestListener(req, res) {
         if (full_name) existing.full_name = full_name;
         if (department) existing.department = department;
         if (section) existing.section = section;
+        if (phone) {
+          existing.phone = phone;
+          existing.phone_number = phone;
+        }
         existing.updated_at = new Date().toISOString();
         await flushWriteDB(db);
         if (pgDb && typeof pgDb.saveStudent === 'function') {
@@ -3435,6 +3491,8 @@ async function requestListener(req, res) {
         student_id: normId,
         full_name: full_name,
         email: normEmail,
+        phone: phone,
+        phone_number: phone,
         department: department,
         section: section,
         created_at: new Date().toISOString(),
@@ -3902,7 +3960,8 @@ async function requestListener(req, res) {
           department: "Computer Science",
           academic_batch: "BS Computer Science (4th Semester)",
           section: "BSCS-4A",
-          phone: "N/A",
+          phone: "",
+          phone_number: "",
           created_at: new Date().toISOString()
         };
       }
@@ -3950,7 +4009,8 @@ async function requestListener(req, res) {
           department: student.department || "Computer Science",
           academic_batch: student.academic_batch || "BS Computer Science (4th Semester)",
           section: student.section || "BSCS-4A",
-          phone: student.phone || "N/A",
+          phone: (student.phone && student.phone !== "N/A") ? student.phone : ((student.phone_number && student.phone_number !== "N/A") ? student.phone_number : ""),
+          phone_number: (student.phone && student.phone !== "N/A") ? student.phone : ((student.phone_number && student.phone_number !== "N/A") ? student.phone_number : ""),
           created_at: student.created_at,
           last_login: student.last_login || student.created_at,
           stats: {
@@ -3976,7 +4036,9 @@ async function requestListener(req, res) {
       const department = (body.department || "").trim();
       const academicBatch = (body.academic_batch || body.batch || "").trim();
       const section = (body.section || "").trim();
-      const phone = (body.phone || "").trim();
+      const rawPhone = body.phone !== undefined ? body.phone : body.phone_number;
+      const hasPhoneField = rawPhone !== undefined;
+      const phone = hasPhoneField ? String(rawPhone || "").trim() : "";
 
       if (!studentId || !fullName) {
         return sendJSON(res, 400, { success: false, message: "Student ID and Full Name are required." });
@@ -4012,7 +4074,8 @@ async function requestListener(req, res) {
           department: department || "Computer Science",
           academic_batch: academicBatch || "BS Computer Science (4th Semester)",
           section: section || "BSCS-4A",
-          phone: phone || "N/A",
+          phone: phone || "",
+          phone_number: phone || "",
           created_at: new Date().toISOString()
         };
         db.students.push(student);
@@ -4021,7 +4084,10 @@ async function requestListener(req, res) {
         if (department) student.department = department;
         if (academicBatch) student.academic_batch = academicBatch;
         if (section) student.section = section;
-        if (phone) student.phone = phone;
+        if (hasPhoneField) {
+          student.phone = phone;
+          student.phone_number = phone;
+        }
         if (body.email) student.email = body.email.trim().toLowerCase();
         if (avatarUrl !== undefined) {
           student.avatar = avatarUrl;
@@ -4033,6 +4099,7 @@ async function requestListener(req, res) {
       // Sync active session if student is logged in
       if (db.active_sessions && db.active_sessions[studentId]) {
         db.active_sessions[studentId].student_name = fullName;
+        if (hasPhoneField) db.active_sessions[studentId].phone = student.phone;
         if (body.email) db.active_sessions[studentId].email = student.email;
         if (avatarUrl !== undefined) {
           db.active_sessions[studentId].avatar = student.avatar;
@@ -4048,7 +4115,7 @@ async function requestListener(req, res) {
         }
       });
 
-      writeDB(db);
+      await flushWriteDB(db);
 
       // Auto-store updated student profile in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveStudent === 'function') {
@@ -4851,6 +4918,12 @@ async function requestListener(req, res) {
           if (incHasPhoto && (!srvHasPhoto || incPhotoTs >= srvPhotoTs)) {
             applyTeacherPhotoUpdate(db, targetT, tp.profile_picture, tp.photo_updated_at || tp.updated_at || new Date().toISOString());
           }
+          const tpPhone = tp.phone !== undefined ? String(tp.phone || '').trim() : (tp.phone_number !== undefined ? String(tp.phone_number || '').trim() : undefined);
+          if (tpPhone !== undefined && tpPhone && (!targetT.phone || incPhotoTs >= srvPhotoTs)) {
+            targetT.phone = tpPhone;
+            targetT.phone_number = tpPhone;
+          }
+          if (tp.designation && !targetT.designation) targetT.designation = tp.designation;
         }
         if (targetT) {
           syncedTeacherOut = {
@@ -4858,6 +4931,8 @@ async function requestListener(req, res) {
             full_name: targetT.full_name,
             email: targetT.email,
             department: targetT.department,
+            designation: targetT.designation || '',
+            phone: targetT.phone || targetT.phone_number || '',
             profile_picture: targetT.profile_picture || targetT.avatar || '',
             updated_at: targetT.updated_at || '',
             photo_updated_at: targetT.photo_updated_at || ''
