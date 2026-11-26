@@ -3880,6 +3880,17 @@
   box-shadow: var(--shadow-md);
 }
 
+.class-module-card.active {
+  border-color: var(--primary-light);
+  box-shadow: 0 0 0 2px var(--primary-light), var(--shadow-md);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), var(--bg-card));
+}
+
+[data-theme="light"] .class-module-card.active {
+  background: linear-gradient(135deg, #eef2ff, #ffffff);
+  border-color: #4f46e5;
+}
+
 .class-module-card-top {
   display: flex;
   justify-content: space-between;

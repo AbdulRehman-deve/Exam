@@ -1170,9 +1170,6 @@
                 <p>Manage Practical Labs, Class Question Bank, and Enrolled Students in one unified class workspace.</p>
               </div>
               <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
-                <button class="btn btn-outline btn-sm" id="btnBackToClassHub" onclick="switchClassSubView('hub')" style="display: none;">
-                  🗂️ All 3 Class Options
-                </button>
                 <button class="btn btn-outline btn-sm" onclick="showLabView('subjects')">
                   ⬅️ Back to Subjects
                 </button>
@@ -1198,7 +1195,7 @@
 
             <div class="class-workspace-hub-grid">
               <!-- Option 01: Practical Labs -->
-              <div class="class-module-card module-labs" onclick="switchClassSubView('labs')">
+              <div class="class-module-card module-labs" id="cardClassModuleLabs" onclick="switchClassSubView('labs')">
                 <div>
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">🧪</div>
@@ -1223,7 +1220,7 @@
               </div>
 
               <!-- Option 02: Class Question Bank -->
-              <div class="class-module-card module-qb" onclick="switchClassSubView('questionBank')">
+              <div class="class-module-card module-qb" id="cardClassModuleQB" onclick="switchClassSubView('questionBank')">
                 <div>
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">📚</div>
@@ -1248,7 +1245,7 @@
               </div>
 
               <!-- Option 03: Enrolled Students -->
-              <div class="class-module-card module-students" onclick="switchClassSubView('students')">
+              <div class="class-module-card module-students" id="cardClassModuleStudents" onclick="switchClassSubView('students')">
                 <div>
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">👥</div>
@@ -1273,6 +1270,8 @@
               </div>
             </div>
           </div>
+
+          <div id="classModuleActiveAnchor"></div>
 
           <!-- Subview 1: Practical Labs -->
           <div id="classSubViewLabs" class="class-subview-panel" style="display: none;">
@@ -12676,24 +12675,31 @@ int main() {
     function switchClassSubView(viewName) {
       currentClassSubView = viewName || 'hub';
       const hubView = document.getElementById('classWorkspaceHubView');
+      const cardLabs = document.getElementById('cardClassModuleLabs');
+      const cardQB = document.getElementById('cardClassModuleQB');
+      const cardStudents = document.getElementById('cardClassModuleStudents');
       const subLabs = document.getElementById('classSubViewLabs');
       const subQB = document.getElementById('classSubViewQB');
       const subStudents = document.getElementById('classSubViewStudents');
-      const backToHubBtn = document.getElementById('btnBackToClassHub');
+      const anchor = document.getElementById('classModuleActiveAnchor');
 
-      if (hubView) hubView.style.display = currentClassSubView === 'hub' ? 'block' : 'none';
+      if (hubView) hubView.style.display = 'block';
       if (subLabs) subLabs.style.display = currentClassSubView === 'labs' ? 'block' : 'none';
       if (subQB) subQB.style.display = currentClassSubView === 'questionBank' ? 'block' : 'none';
       if (subStudents) subStudents.style.display = currentClassSubView === 'students' ? 'block' : 'none';
 
-      if (backToHubBtn) {
-        backToHubBtn.style.display = currentClassSubView === 'hub' ? 'none' : 'inline-flex';
-      }
+      cardLabs?.classList.toggle('active', currentClassSubView === 'labs');
+      cardQB?.classList.toggle('active', currentClassSubView === 'questionBank');
+      cardStudents?.classList.toggle('active', currentClassSubView === 'students');
 
       if (currentClassSubView === 'questionBank') {
         renderClassQuestionBank();
       } else if (currentClassSubView === 'students') {
         renderClassStudents();
+      }
+
+      if (currentClassSubView !== 'hub' && anchor && typeof anchor.scrollIntoView === 'function') {
+        anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
 

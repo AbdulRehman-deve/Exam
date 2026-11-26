@@ -12,25 +12,28 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'teacher_port
 
 const requiredIds = [
   'classWorkspaceHubView',
+  'cardClassModuleLabs',
+  'cardClassModuleQB',
+  'cardClassModuleStudents',
   'classHubLabsCount',
   'classHubQBCount',
   'classHubStudentsCount',
   'classSubViewLabs',
   'classSubViewQB',
   'classSubViewStudents',
-  'btnWorkflowSendLab',
-  'btnBackToClassHub'
+  'btnWorkflowSendLab'
 ];
 requiredIds.forEach(id => {
   assert(html.includes(`id="${id}"`), `Missing element id="${id}" in teacher_portal.html`);
 });
 
-// Ensure removed subnav strip stays absent cleanly
+// Ensure removed subnav strip and All 3 Class Options button stay absent cleanly
 assert(!html.includes('id="classSubnavBar"'), 'Subnav strip #classSubnavBar must be removed cleanly');
 assert(!html.includes('id="btnClassSubViewHub"'), 'Subnav All Options button must be removed cleanly');
+assert(!html.includes('id="btnBackToClassHub"') && !html.includes('All 3 Class Options'), 'All 3 Class Options button must be removed cleanly');
 
 assert(css.includes('.class-workspace-hub-grid'), 'Missing .class-workspace-hub-grid in teacher_portal.css');
-assert(css.includes('.class-module-card'), 'Missing .class-module-card in teacher_portal.css');
+assert(css.includes('.class-module-card.active'), 'Missing .class-module-card.active in teacher_portal.css');
 assert(css.includes('.lab-workflow-stepper'), 'Missing .lab-workflow-stepper in teacher_portal.css');
 assert(css.includes('[data-theme="light"] .class-qb-hero-card'), 'Missing Light theme QB hero card rule');
 assert(css.includes('[data-theme="light"] .roster-bulk-bar'), 'Missing Light theme roster bulk bar rule');
@@ -49,10 +52,13 @@ assert(selectBody.includes("switchClassSubView('hub')"), 'selectClassSubject mus
 // Verify switchClassSubView('hub' -> 'labs' -> 'questionBank' -> 'students')
 const ids = [
   'classWorkspaceHubView',
+  'cardClassModuleLabs',
+  'cardClassModuleQB',
+  'cardClassModuleStudents',
   'classSubViewLabs',
   'classSubViewQB',
   'classSubViewStudents',
-  'btnBackToClassHub',
+  'classModuleActiveAnchor',
   'classHubQBCount'
 ];
 const els = {};
@@ -60,7 +66,15 @@ ids.forEach(id => {
   els[id] = {
     style: {},
     innerHTML: '',
-    innerText: ''
+    innerText: '',
+    scrollIntoView() {},
+    classList: {
+      classes: new Set(),
+      toggle(c, f) {
+        if (f) this.classes.add(c);
+        else this.classes.delete(c);
+      }
+    }
   };
 });
 
@@ -89,20 +103,22 @@ assert.strictEqual(els.classWorkspaceHubView.style.display, 'block', 'Hub cards 
 assert.strictEqual(els.classSubViewLabs.style.display, 'none');
 assert.strictEqual(els.classSubViewQB.style.display, 'none');
 assert.strictEqual(els.classSubViewStudents.style.display, 'none');
-assert.strictEqual(els.btnBackToClassHub.style.display, 'none');
 
 sb.switchClassSubView('labs');
-assert.strictEqual(els.classWorkspaceHubView.style.display, 'none');
-assert.strictEqual(els.classSubViewLabs.style.display, 'block', 'Clicking Practical Labs opens dedicated Labs create/send window');
-assert.strictEqual(els.btnBackToClassHub.style.display, 'inline-flex');
+assert.strictEqual(els.classWorkspaceHubView.style.display, 'block', '3 Option Cards stay cleanly available for 1-click switching');
+assert.strictEqual(els.classSubViewLabs.style.display, 'block', 'Clicking Practical Labs opens dedicated Labs create/send window below');
+assert(els.cardClassModuleLabs.classList.classes.has('active'));
 
 sb.switchClassSubView('questionBank');
-assert.strictEqual(els.classSubViewQB.style.display, 'block', 'Clicking Class Question Bank opens QB window');
+assert.strictEqual(els.classSubViewQB.style.display, 'block', 'Clicking Class Question Bank opens QB window below');
 assert.strictEqual(qbRendered, 1);
+assert(els.cardClassModuleQB.classList.classes.has('active'));
+assert(!els.cardClassModuleLabs.classList.classes.has('active'));
 
 sb.switchClassSubView('students');
-assert.strictEqual(els.classSubViewStudents.style.display, 'block', 'Clicking Enrolled Students opens Students roster window');
+assert.strictEqual(els.classSubViewStudents.style.display, 'block', 'Clicking Enrolled Students opens Students roster window below');
 assert.strictEqual(stuRendered, 1);
+assert(els.cardClassModuleStudents.classList.classes.has('active'));
 
 assert.strictEqual(/[\u0600-\u06FF]/.test(html), false, 'Zero Urdu chars allowed in teacher_portal.html');
 
