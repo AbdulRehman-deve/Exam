@@ -1482,11 +1482,71 @@ function sendJSON(res, statusCode, data) {
     'Cache-Control': 'no-cache, no-store, must-revalidate',
     'Pragma': 'no-cache',
     'Expires': '0',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
   });
   res.end(JSON.stringify(data));
+}
+
+// ============================================================================
+// Application-Layer Firewall, Scanner Blocker & Auth Rate Limiter
+// ============================================================================
+const BLOCKED_SCANNER_PATH_REGEX = /(\/\.(env|git|svn|htaccess|htpasswd|aws)|\/wp-(login|admin|content|includes)|\/xmlrpc\.php|\/phpinfo|\/phpmyadmin|\/cgi-bin\/|\/vendor\/phpunit|\/eval-stdin\.php)/i;
+const BLOCKED_AI_SCRAPER_UA_REGEX = /(ai_scraper|gptbot|claudebot|claude-web|bytespider|ccbot|anthropic-ai|perplexitybot|amazonbot|omgilibot)/i;
+const AUTH_RATE_LIMIT_PATHS = new Set([
+  '/api/auth/request-otp',
+  '/api/otp/request',
+  '/api/auth/verify-otp',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/teacher/login',
+  '/api/auth/teacher-login',
+  '/api/student/register',
+  '/api/teacher/register'
+]);
+const authRateLimitBuckets = new Map();
+const AUTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const AUTH_RATE_LIMIT_MAX_REQ = 30;
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function checkAuthRateLimit(req, pathname) {
+  if (req.method !== 'POST' || !AUTH_RATE_LIMIT_PATHS.has(pathname)) {
+    return { allowed: true };
+  }
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const bucketKey = `${ip}::${pathname}`;
+  let entry = authRateLimitBuckets.get(bucketKey);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 1, resetAt: now + AUTH_RATE_LIMIT_WINDOW_MS };
+    authRateLimitBuckets.set(bucketKey, entry);
+  } else {
+    entry.count += 1;
+  }
+
+  // Periodically prune expired buckets to keep memory bounded
+  if (authRateLimitBuckets.size > 2000) {
+    for (const [k, v] of authRateLimitBuckets.entries()) {
+      if (now >= v.resetAt) authRateLimitBuckets.delete(k);
+    }
+  }
+
+  if (entry.count > AUTH_RATE_LIMIT_MAX_REQ) {
+    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    return { allowed: false, retryAfter };
+  }
+  return { allowed: true };
 }
 
 async function requestListener(req, res) {
@@ -1564,6 +1624,27 @@ async function requestListener(req, res) {
   const pathname = resolvedPath;
 
   // --------------------------------------------------------------------------
+  // APPLICATION FIREWALL: BLOCK SCANNERS, AI SCRAPERS & AUTH FLOODING
+  // --------------------------------------------------------------------------
+  const userAgent = String(req.headers['user-agent'] || '');
+  if (BLOCKED_SCANNER_PATH_REGEX.test(pathname) || BLOCKED_SCANNER_PATH_REGEX.test(req.url || '')) {
+    return sendJSON(res, 403, { success: false, error_code: 'BLOCKED_SCANNER_PATH', message: 'Forbidden: Invalid resource path.' });
+  }
+  if (BLOCKED_AI_SCRAPER_UA_REGEX.test(userAgent)) {
+    return sendJSON(res, 403, { success: false, error_code: 'BLOCKED_SCRAPER', message: 'Forbidden: Automated scrapers are not permitted on this examination portal.' });
+  }
+  const rateCheck = checkAuthRateLimit(req, pathname);
+  if (!rateCheck.allowed) {
+    res.setHeader('Retry-After', String(rateCheck.retryAfter));
+    return sendJSON(res, 429, {
+      success: false,
+      error_code: 'RATE_LIMIT_EXCEEDED',
+      retry_after_seconds: rateCheck.retryAfter,
+      message: `Too many authentication requests from this network. Please wait ${rateCheck.retryAfter} second(s) and try again.`
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // API ROUTES
   // --------------------------------------------------------------------------
 
@@ -1571,8 +1652,11 @@ async function requestListener(req, res) {
     await ensureMongoHydrated();
   }
 
-  // Debug route for Vercel inspection
+  // Debug route restricted to local development only
   if (req.method === 'GET' && pathname === '/api/debug') {
+    if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+      return sendJSON(res, 404, { success: false, message: 'Not Found' });
+    }
     return sendJSON(res, 200, {
       url: req.url,
       pathname: pathname,

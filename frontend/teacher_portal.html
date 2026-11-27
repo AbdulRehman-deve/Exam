@@ -10090,6 +10090,75 @@ int main() {
       const description = document.getElementById('subjectModalDesc').value.trim();
 
       if (!code || !name) {
+        alert('Please enter Course Code and Subject Title.');
+        return;
+      }
+
+      // If created while inside an Exam or Lab class view, ensure class is linked!
+      let classes = existingSub?.classes ? [...existingSub.classes] : [];
+      const activeClass = currentExamClass || currentLabClass;
+      if (activeClass && !classes.some(c => (c.name || '').toUpperCase() === activeClass.name.toUpperCase())) {
+        classes.push({
+          id: activeClass.id || `CLS-${activeClass.name}`,
+          name: activeClass.name,
+          session: activeClass.session || '2024-2028',
+          semester: activeClass.semester || 'Semester 4',
+          degree: activeClass.degree || 'BS Computer Science',
+          join_code: activeClass.join_code || `${code}-${activeClass.name}`
+        });
+      }
+
+      const subjId = id || `SUBJ-${code}-${Date.now().toString().slice(-4)}`;
+      const fullSubjObj = {
+        id: subjId,
+        department,
+        description,
+        classes,
+        updated_at: new Date().toISOString()
+      };
+
+      lastTeacherMutationTs = Date.now();
+      // Un-exclude from localStorage tombstone and add to custom subjects WITH classes
+      try {
+        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        if (Array.isArray(stored)) {
+          const codeUpper = code.toUpperCase();
+          const idUpper = subjId.toUpperCase();
+          stored = stored.filter(x => {
+            const u = String(x).trim().toUpperCase();
+            return u !== codeUpper && u !== idUpper;
+          });
+          localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+        }
+
+        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        if (!Array.isArray(customSubjects)) customSubjects = [];
+        const idx = customSubjects.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === subjId));
+        if (idx >= 0) {
+          customSubjects[idx] = { ...customSubjects[idx], ...fullSubjObj };
+        } else {
+          customSubjects.push(fullSubjObj);
+        }
+        localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+      } catch (e) {}
+
+      // Update in-memory labSubjectsList immediately
+      if (!labSubjectsList) labSubjectsList = [];
+      const inMemIdx = labSubjectsList.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === subjId));
+      if (inMemIdx >= 0) {
+        labSubjectsList[inMemIdx] = { ...labSubjectsList[inMemIdx], ...fullSubjObj };
+      } else {
+        labSubjectsList.push(fullSubjObj);
+      }
+
+      // Re-render immediately so teacher sees instant update
+      renderLabSubjects();
+      if (typeof renderExamSubjects === 'function') {
+        renderExamSubjects();
+      }
+
+      const payload = {
+        id: id || undefined,
         code,
         icon,
         name,
