@@ -634,42 +634,6 @@ body {
   margin: 0 auto;
 }
 
-.gateway-header-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.35rem 0.8rem;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 600;
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--success);
-  border: 1px solid rgba(16, 185, 129, 0.28);
-  transition: all 0.25s ease;
-}
-
-.gateway-header-pill.is-standby {
-  background: rgba(99, 102, 241, 0.12);
-  color: var(--primary-light);
-  border-color: rgba(99, 102, 241, 0.28);
-}
-
-.status-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 0 currentColor;
-  animation: statusPulse 2s infinite;
-  flex-shrink: 0;
-}
-
-@keyframes statusPulse {
-  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
-  70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-}
-
 .theme-switch-btn {
   display: inline-flex;
   align-items: center;
@@ -1222,9 +1186,6 @@ body {
   }
   .gateway-card {
     padding: 1.35rem;
-  }
-  .gateway-header-pill {
-    display: none;
   }
   .brand-subtitle {
     display: none;

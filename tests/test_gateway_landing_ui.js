@@ -44,7 +44,6 @@ function fetchLocal(reqPath) {
 
   [
     'portalGatewaySection',
-    'gatewayHealthPill',
     'telemetryGatewayStatus',
     'btnThemeToggle',
     'themeIconSun',
@@ -61,6 +60,8 @@ function fetchLocal(reqPath) {
   ].forEach(marker => {
     assert(html.includes(marker), `index.html missing expected UI marker: ${marker}`);
   });
+  assert(!html.includes('gatewayHealthPill'), 'gatewayHealthPill header badge should be removed');
+  assert(!html.includes('Gateway Online'), 'Gateway Online header text should be removed');
 
   // 2. Validate CSS brace balance and gateway rules
   assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, 'index.css must have balanced braces');
