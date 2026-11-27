@@ -289,13 +289,6 @@
           <div class="split-form-content">
             <!-- Header matching the template image -->
             <div class="split-form-header">
-              <div class="auth-role-chip">
-                <svg class="svg-ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"></path>
-                  <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path>
-                </svg>
-                <span>Candidate Portal &bull; 6-Digit OTP</span>
-              </div>
               <h1 class="split-auth-title" id="authCardTitle">Login</h1>
               <p class="split-auth-subtitle" id="authCardDesc">Enter your account details</p>
             </div>
@@ -417,23 +410,6 @@
             <button type="button" class="split-pill-toggle-btn" onclick="switchAuthMode('register')">
               Sign up
             </button>
-          </div>
-
-          <div class="split-auth-trust-strip">
-            <span class="split-auth-trust-item">
-              <svg class="svg-ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              Single-Device Session Lock
-            </span>
-            <span class="split-auth-trust-item">
-              <svg class="svg-ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
-                <path d="m9 12 2 2 4-4"></path>
-              </svg>
-              OTP Email Verified
-            </span>
           </div>
         </div>
 
@@ -3677,15 +3653,11 @@ Press any key to continue . . .</div>
               const switchPrompt = document.getElementById('authSwitchPrompt');
               if (switchPrompt) switchPrompt.style.display = 'none';
 
-              alertBox.className = 'alert-box success';
-              alertBox.style.display = 'block';
-              alertBox.innerHTML = `✅ <strong>Registration Successful!</strong> 6-digit verification code has been dispatched to <strong>${escapeHtml(email)}</strong>.`;
-              setTimeout(() => {
-                if (alertBox && alertBox.classList.contains('success')) {
-                  alertBox.style.display = 'none';
-                  alertBox.innerHTML = '';
-                }
-              }, 4500);
+              if (alertBox) {
+                alertBox.className = 'alert-box';
+                alertBox.style.display = 'none';
+                alertBox.innerHTML = '';
+              }
 
               startResendCountdown(otpData.resend_cooldown_seconds || 60, false);
               const otpInput = document.getElementById('otpCodeInput');
@@ -3796,16 +3768,11 @@ Press any key to continue . . .</div>
           const switchPrompt = document.getElementById('authSwitchPrompt');
           if (switchPrompt) switchPrompt.style.display = 'none';
 
-          // Code was sent successfully! Show positive confirmation, NOT danger cooldown timer!
-          alertBox.className = 'alert-box success';
-          alertBox.style.display = 'block';
-          alertBox.innerHTML = `✅ A 6-digit verification code has been dispatched to <strong>${escapeHtml(email)}</strong>. Please check your personal inbox (and spam/junk folder) to retrieve your code.`;
-          setTimeout(() => {
-            if (alertBox && alertBox.classList.contains('success')) {
-              alertBox.style.display = 'none';
-              alertBox.innerHTML = '';
-            }
-          }, 6000);
+          if (alertBox) {
+            alertBox.className = 'alert-box';
+            alertBox.style.display = 'none';
+            alertBox.innerHTML = '';
+          }
 
           startResendCountdown(data.resend_cooldown_seconds || 60, false);
 
