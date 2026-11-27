@@ -1897,46 +1897,69 @@ int main() {
   <!-- ========================================================================= -->
   <div id="teacherProfileModal" class="modal-overlay">
     <div class="modal-content" style="max-width: 780px;">
-      <div class="modal-header">
-        <div>
-          <h3 class="modal-title" id="teacherModalTitle">🛡️ Faculty Profile</h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;" id="teacherModalSub">
-            Instructor Credentials &amp; Faculty Management
-          </p>
+      <div class="modal-header" style="align-items: center;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(16, 185, 129, 0.14)); border: 1px solid rgba(99, 102, 241, 0.28); color: var(--primary-light); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <svg class="svg-ui-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </div>
+          <div>
+            <h3 class="modal-title" id="teacherModalTitle">Faculty Profile</h3>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;" id="teacherModalSub">
+              Instructor Credentials &amp; Faculty Management
+            </p>
+          </div>
         </div>
-        <button class="close-modal" onclick="closeModal('teacherProfileModal')">&times;</button>
+        <button class="close-modal" onclick="closeModal('teacherProfileModal')" title="Close" aria-label="Close Faculty Profile">
+          <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg>
+        </button>
       </div>
 
       <!-- Navigation Tabs inside Profile Modal -->
       <div class="profile-tabs">
         <button type="button" class="profile-tab-btn active" id="tabBtnTeacherOverview"
           onclick="switchTeacherModalTab('overview')">
-          👤 Profile Overview
+          <svg class="svg-ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          <span>Profile Overview</span>
         </button>
         <button type="button" class="profile-tab-btn" id="tabBtnTeacherEdit"
           onclick="switchTeacherModalTab('edit')">
-          ✏️ Edit Profile &amp; Photo
+          <svg class="svg-ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+          </svg>
+          <span>Edit Profile &amp; Photo</span>
         </button>
       </div>
 
       <!-- TAB 1: PROFILE OVERVIEW -->
       <div id="tabContentTeacherOverview">
         <!-- Faculty Hero Card -->
-        <div
-          style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+        <div class="teacher-profile-hero-card">
           <div style="display: flex; align-items: center; gap: 1rem;">
             <div id="profHeroAvatarWrap" style="position: relative; cursor: pointer;" onclick="document.getElementById('editTeacherPhotoInput').click()" title="Click to change profile picture">
               <div id="profHeroAvatar"
-                style="width: 62px; height: 62px; border-radius: 14px; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.45rem; font-weight: 800; box-shadow: 0 4px 14px var(--primary-glow); flex-shrink: 0; overflow: hidden; border: 2px solid var(--border-subtle);">
+                style="width: 66px; height: 66px; border-radius: 16px; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.45rem; font-weight: 800; box-shadow: 0 6px 18px var(--primary-glow); flex-shrink: 0; overflow: hidden; border: 2px solid rgba(99, 102, 241, 0.35);">
                 AR
               </div>
-              <div style="position: absolute; bottom: -3px; right: -3px; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: white; display: flex; align-items: center; justify-content: center; font-size: 0.65rem; box-shadow: 0 2px 6px rgba(0,0,0,0.3); border: 1.5px solid var(--bg-surface);" title="Change Photo">
-                📷
+              <div style="position: absolute; bottom: -4px; right: -4px; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: white; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.28); border: 2px solid var(--bg-surface);" title="Change Photo">
+                <svg class="svg-ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                  <circle cx="12" cy="13" r="3"></circle>
+                </svg>
               </div>
             </div>
             <div>
               <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-                <h3 id="profHeroName" style="font-size: 1.2rem; font-weight: 800; color: var(--text-main); margin: 0;">
+                <h3 id="profHeroName" style="font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 0;">
                   Abdul Rehman</h3>
               </div>
               <div id="profHeroDept" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 3px;">
@@ -1946,68 +1969,142 @@ int main() {
           </div>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
             <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('editTeacherPhotoInput').click()" style="display: inline-flex; align-items: center; gap: 6px;">
-              📷 Change Picture
-            </button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchTeacherModalTab('edit')" style="display: inline-flex; align-items: center; gap: 6px;">
-              ✏️ Edit Profile
+              <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                <circle cx="12" cy="13" r="3"></circle>
+              </svg>
+              <span>Change Picture</span>
             </button>
           </div>
         </div>
 
-        <!-- Metric KPI Summary Mini Card -->
-        <div
-          style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem;">
-          <div
-            style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.85rem 1rem;">
-            <div
-              style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
-              Authored Exams</div>
-            <div id="profExamsCount"
-              style="font-size: 1.45rem; font-weight: 800; color: var(--primary-light); margin-top: 2px;">1</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted);">Published assessments</div>
+        <!-- Metric KPI Summary Row -->
+        <div class="teacher-profile-stats-row">
+          <div class="teacher-stat-mini">
+            <div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
+                Authored Exams</div>
+              <div id="profExamsCount"
+                style="font-size: 1.55rem; font-weight: 800; color: var(--primary-light); margin-top: 2px; line-height: 1.1;">1</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">Published assessments</div>
+            </div>
+            <div class="teacher-stat-mini-icon" style="background: rgba(99, 102, 241, 0.12); color: var(--primary-light); border: 1px solid rgba(99, 102, 241, 0.22);" aria-hidden="true">
+              <svg class="svg-ui-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" x2="8" y1="13" y2="13"></line>
+                <line x1="16" x2="8" y1="17" y2="17"></line>
+              </svg>
+            </div>
+          </div>
+
+          <div class="teacher-stat-mini">
+            <div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">
+                Submissions Tracked</div>
+              <div id="profSubmissionsCount"
+                style="font-size: 1.55rem; font-weight: 800; color: var(--success); margin-top: 2px; line-height: 1.1;">0</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">Candidate evaluations</div>
+            </div>
+            <div class="teacher-stat-mini-icon" style="background: rgba(16, 185, 129, 0.12); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.22);" aria-hidden="true">
+              <svg class="svg-ui-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+              </svg>
+            </div>
           </div>
         </div>
 
         <!-- Full Teacher Details Grid -->
         <div
-          style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; margin-bottom: 1.25rem;">
+          style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 14px; overflow: hidden; margin-bottom: 1.25rem;">
           <div
-            style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.02); font-weight: 700; font-size: 0.82rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">
-            Instructor Identification & Account Specs
+            style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border-subtle); background: rgba(99, 102, 241, 0.04); font-weight: 700; font-size: 0.78rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 0.45rem;">
+            <svg class="svg-ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--primary-light)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <span>Instructor Identification &amp; Account Specs</span>
           </div>
           <div
-            style="padding: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Teacher Username / Handle
+            style="padding: 0.9rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 0.75rem;">
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path>
+                </svg>
               </div>
-              <div id="profDetailUsername"
-                style="font-family: var(--font-mono); font-size: 0.95rem; font-weight: 700; color: var(--primary-light);">
-                admin</div>
-            </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Official University Email
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">Teacher Username / Handle</div>
+                <div id="profDetailUsername"
+                  style="font-family: var(--font-mono); font-size: 0.92rem; font-weight: 700; color: var(--primary-light);">
+                  admin</div>
               </div>
-              <div id="profDetailEmail"
-                style="font-size: 0.9rem; font-weight: 600; color: var(--text-main); word-break: break-all;">
-                abdulrehmanhamid107@gmail.com</div>
             </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Faculty / Department</div>
-              <div id="profDetailDept" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main);">Computer
-                Science Dept</div>
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                </svg>
+              </div>
+              <div style="min-width: 0;">
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">Official University Email</div>
+                <div id="profDetailEmail"
+                  style="font-size: 0.88rem; font-weight: 600; color: var(--text-main); word-break: break-all;">
+                  abdulrehmanhamid107@gmail.com</div>
+              </div>
             </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">System Designation</div>
-              <div id="profDetailRole" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main);">Lead Course
-                Examiner & Proctor</div>
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path>
+                  <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path>
+                  <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">Faculty / Department</div>
+                <div id="profDetailDept" style="font-size: 0.88rem; font-weight: 600; color: var(--text-main);">Computer Science Dept</div>
+              </div>
             </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Contact Phone Number</div>
-              <div id="profDetailPhone" style="font-size: 0.9rem; font-weight: 600; color: var(--text-main); font-family: var(--font-mono);">Not provided</div>
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="6"></circle>
+                  <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">System Designation</div>
+                <div id="profDetailRole" style="font-size: 0.88rem; font-weight: 600; color: var(--text-main);">Lead Course Examiner &amp; Proctor</div>
+              </div>
             </div>
-            <div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Faculty Member Since</div>
-              <div id="profDetailJoined" style="font-size: 0.85rem; color: var(--text-muted);">October 2026</div>
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">Contact Phone Number</div>
+                <div id="profDetailPhone" style="font-size: 0.88rem; font-weight: 600; color: var(--text-main); font-family: var(--font-mono);">Not provided</div>
+              </div>
+            </div>
+            <div class="teacher-spec-tile">
+              <div class="teacher-spec-icon" aria-hidden="true">
+                <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect>
+                  <line x1="16" x2="16" y1="2" y2="6"></line>
+                  <line x1="8" x2="8" y1="2" y2="6"></line>
+                  <line x1="3" x2="21" y1="10" y2="10"></line>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 2px;">Faculty Member Since</div>
+                <div id="profDetailJoined" style="font-size: 0.86rem; font-weight: 600; color: var(--text-secondary);">October 2026</div>
+              </div>
             </div>
           </div>
         </div>
@@ -2015,12 +2112,21 @@ int main() {
         <div
           style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 1rem; flex-wrap: wrap; gap: 0.5rem;">
           <button class="btn btn-outline btn-sm" onclick="logoutTeacher()"
-            style="color: var(--danger); border-color: rgba(239, 68, 68, 0.3);">
-            🚪 Sign Out / Switch Account
+            style="color: var(--danger); border-color: rgba(239, 68, 68, 0.35); display: inline-flex; align-items: center; gap: 6px;">
+            <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" x2="9" y1="12" y2="12"></line>
+            </svg>
+            <span>Sign Out / Switch Account</span>
           </button>
           <div style="display: flex; gap: 0.5rem;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchTeacherModalTab('edit')">
-              ✏️ Edit Profile
+            <button type="button" class="btn btn-primary btn-sm" onclick="switchTeacherModalTab('edit')" style="display: inline-flex; align-items: center; gap: 6px;">
+              <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+              <span>Edit Profile</span>
             </button>
             <button class="btn btn-outline btn-sm" onclick="closeModal('teacherProfileModal')">
               Close
@@ -2033,24 +2139,33 @@ int main() {
       <div id="tabContentTeacherEdit" style="display: none;">
         <form id="teacherEditForm" onsubmit="handleTeacherEdit(event)">
           <!-- Profile Picture Upload & Preview -->
-          <div class="form-group" style="margin-bottom: 1.25rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1rem;">
-            <label class="form-label" style="font-weight: 700; display: block; margin-bottom: 0.5rem;">Profile Picture</label>
+          <div class="form-group" style="margin-bottom: 1.25rem; background: linear-gradient(135deg, rgba(99, 102, 241, 0.07) 0%, rgba(16, 185, 129, 0.05) 100%), var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 1.1rem;">
+            <label class="form-label" style="font-weight: 700; display: block; margin-bottom: 0.6rem;">Profile Picture</label>
             <div style="display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
               <div id="editTeacherAvatarPreview"
-                style="width: 68px; height: 68px; border-radius: 14px; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; font-weight: 800; box-shadow: 0 4px 12px var(--primary-glow); overflow: hidden; flex-shrink: 0; border: 2px solid var(--border-subtle);">
+                style="width: 72px; height: 72px; border-radius: 16px; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; font-weight: 800; box-shadow: 0 6px 16px var(--primary-glow); overflow: hidden; flex-shrink: 0; border: 2px solid rgba(99, 102, 241, 0.35);">
                 AR
               </div>
               <div style="flex: 1; min-width: 200px;">
                 <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('editTeacherPhotoInput').click()" style="display: inline-flex; align-items: center; gap: 6px;">
-                    📷 Upload Photo
+                  <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('editTeacherPhotoInput').click()" style="display: inline-flex; align-items: center; gap: 6px;">
+                    <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                      <circle cx="12" cy="13" r="3"></circle>
+                    </svg>
+                    <span>Upload Photo</span>
                   </button>
-                  <button type="button" id="btnRemoveTeacherPhoto" class="btn btn-outline btn-sm" onclick="removeTeacherPhoto()" style="display: none; color: var(--danger); border-color: rgba(239, 68, 68, 0.3);">
-                    🗑️ Remove Photo
+                  <button type="button" id="btnRemoveTeacherPhoto" class="btn btn-outline btn-sm" onclick="removeTeacherPhoto()" style="display: none; color: var(--danger); border-color: rgba(239, 68, 68, 0.35); align-items: center; gap: 6px;">
+                    <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 6h18"></path>
+                      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                    </svg>
+                    <span>Remove Photo</span>
                   </button>
                 </div>
                 <input type="file" id="editTeacherPhotoInput" accept="image/png, image/jpeg, image/webp" style="display: none;" onchange="handleTeacherPhotoSelect(event)" />
-                <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 6px;">
+                <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 7px;">
                   PNG, JPG, or WEBP (Max 5MB). Photo is automatically saved to your profile.
                 </div>
               </div>
@@ -2059,29 +2174,59 @@ int main() {
 
           <div class="form-group">
             <label class="form-label" for="editTeacherUsername">Username</label>
-            <input type="text" id="editTeacherUsername" class="form-control" readonly disabled
-              style="opacity: 0.7; font-family: var(--font-mono);" />
+            <div class="profile-input-wrap">
+              <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path>
+              </svg>
+              <input type="text" id="editTeacherUsername" class="form-control" readonly disabled
+                style="opacity: 0.75; font-family: var(--font-mono); cursor: not-allowed;" />
+            </div>
           </div>
 
           <div class="form-group">
             <label class="form-label" for="editTeacherFullName">Full Name *</label>
-            <input type="text" id="editTeacherFullName" class="form-control" required />
+            <div class="profile-input-wrap">
+              <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+              <input type="text" id="editTeacherFullName" class="form-control" required />
+            </div>
           </div>
 
           <div class="responsive-form-row-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
             <div class="form-group">
               <label class="form-label" for="editTeacherEmail">Official Email *</label>
-              <input type="email" id="editTeacherEmail" class="form-control" required />
+              <div class="profile-input-wrap">
+                <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                </svg>
+                <input type="email" id="editTeacherEmail" class="form-control" required />
+              </div>
             </div>
             <div class="form-group">
               <label class="form-label" for="editTeacherDept">Department / Faculty *</label>
-              <input type="text" id="editTeacherDept" class="form-control" required />
+              <div class="profile-input-wrap">
+                <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path>
+                  <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path>
+                  <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path>
+                </svg>
+                <input type="text" id="editTeacherDept" class="form-control" required />
+              </div>
             </div>
           </div>
 
           <div class="form-group">
             <label class="form-label" for="editTeacherPhone">Contact Phone Number</label>
-            <input type="text" id="editTeacherPhone" class="form-control" placeholder="e.g. +92 300 1234567" />
+            <div class="profile-input-wrap">
+              <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+              </svg>
+              <input type="text" id="editTeacherPhone" class="form-control" placeholder="e.g. +92 300 1234567" />
+            </div>
           </div>
 
           <div id="teacherEditStatus"
@@ -2090,11 +2235,20 @@ int main() {
 
           <div
             style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
-            <button type="button" class="btn btn-outline" onclick="switchTeacherModalTab('overview')">
-              ← Cancel
+            <button type="button" class="btn btn-outline" onclick="switchTeacherModalTab('overview')" style="display: inline-flex; align-items: center; gap: 6px;">
+              <svg class="svg-ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12 19-7-7 7-7"></path>
+                <path d="M19 12H5"></path>
+              </svg>
+              <span>Cancel</span>
             </button>
-            <button type="submit" id="btnSubmitTeacherEdit" class="btn btn-primary">
-              💾 Save Profile Updates
+            <button type="submit" id="btnSubmitTeacherEdit" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 7px;">
+              <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                <polyline points="7 3 7 8 15 8"></polyline>
+              </svg>
+              <span>Save Profile Updates</span>
             </button>
           </div>
         </form>
@@ -4424,6 +4578,7 @@ int main() {
         return;
       }
 
+      const saveBtnHtml = `<svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg><span>Save Profile Updates</span>`;
       submitBtn.disabled = true;
       submitBtn.innerText = 'Saving...';
 
@@ -4488,7 +4643,7 @@ int main() {
             await fetchTeacherProfile();
             switchTeacherModalTab('overview');
             submitBtn.disabled = false;
-            submitBtn.innerText = '💾 Save Profile Updates';
+            submitBtn.innerHTML = saveBtnHtml;
           }, 800);
         } else {
           statusBox.style.display = 'block';
@@ -4496,7 +4651,7 @@ int main() {
           statusBox.style.color = 'var(--danger)';
           statusBox.innerText = '❌ ' + (data.message || 'Failed to update profile.');
           submitBtn.disabled = false;
-          submitBtn.innerText = '💾 Save Profile Updates';
+          submitBtn.innerHTML = saveBtnHtml;
         }
       } catch (err) {
         statusBox.style.display = 'block';
@@ -4505,7 +4660,7 @@ int main() {
         statusBox.innerText = '❌ Network error while updating profile.';
       } finally {
         submitBtn.disabled = false;
-        submitBtn.innerText = '💾 Save Profile Updates';
+        submitBtn.innerHTML = saveBtnHtml;
       }
     }
 

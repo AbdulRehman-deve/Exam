@@ -2891,17 +2891,19 @@ Press any key to continue . . .</div>
 
   <!-- Student Profile & Identity Modal -->
   <div id="studentProfileModal" class="detail-modal-backdrop">
-    <div class="detail-modal-card" style="max-width: 580px; padding: 2rem;">
-      <div
-        style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border-subtle); padding-bottom: 1rem; margin-bottom: 1.5rem;">
+    <div class="detail-modal-card profile-modal-shell">
+      <div class="profile-modal-header">
         <div style="display: flex; align-items: center; gap: 12px;">
-          <div
-            style="width: 42px; height: 42px; border-radius: 10px; background: rgba(99, 102, 241, 0.15); display: flex; align-items: center; justify-content: center; font-size: 1.4rem;">
-            🎓
+          <div class="profile-modal-emblem" aria-hidden="true">
+            <svg class="svg-ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"></path>
+              <path d="M22 10v6"></path>
+              <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path>
+            </svg>
           </div>
           <div>
             <h3
-              style="font-family: var(--font-heading); font-size: 1.25rem; font-weight: 700; color: var(--text-main); margin: 0;">
+              style="font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 0; letter-spacing: -0.02em;">
               Student Profile &amp; Identity
             </h3>
             <p style="font-size: 0.8rem; color: var(--text-muted); margin: 2px 0 0 0;">
@@ -2909,25 +2911,26 @@ Press any key to continue . . .</div>
             </p>
           </div>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeStudentProfileModal()"
-          style="font-size: 1.2rem; line-height: 1; padding: 4px 10px;">
-          &times;
+        <button type="button" class="profile-modal-close-btn" onclick="closeStudentProfileModal()" title="Close Profile" aria-label="Close Profile Modal">
+          <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg>
         </button>
       </div>
 
       <!-- Avatar Photo Section -->
-      <div
-        style="display: flex; align-items: center; gap: 1.5rem; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1.25rem; margin-bottom: 1.5rem;">
+      <div class="profile-photo-banner">
         <div
-          style="position: relative; width: 84px; height: 84px; border-radius: 50%; overflow: hidden; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); border: 3px solid var(--border-subtle); flex-shrink: 0; display: flex; align-items: center; justify-content: center;"
+          style="position: relative; width: 84px; height: 84px; border-radius: 50%; overflow: hidden; background: linear-gradient(135deg, var(--primary), var(--accent-purple)); border: 3px solid rgba(99, 102, 241, 0.35); box-shadow: 0 6px 18px var(--primary-glow); flex-shrink: 0; display: flex; align-items: center; justify-content: center;"
           id="modalProfileAvatarPreview">
           <span id="modalProfileAvatarText" style="font-size: 1.75rem; font-weight: 800; color: #ffffff;">AR</span>
         </div>
-        <div style="flex: 1;">
+        <div style="flex: 1; min-width: 210px;">
           <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-main); margin-bottom: 4px;">
             Candidate Profile Photo
           </div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 10px; line-height: 1.4;">
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 10px; line-height: 1.45;">
             Upload your formal university portrait. Supports PNG, JPG or WEBP (Max 2MB).
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -2936,11 +2939,20 @@ Press any key to continue . . .</div>
             <button type="button" class="btn btn-primary btn-sm"
               onclick="document.getElementById('studentAvatarFileInput').click()"
               style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem;">
-              📷 Upload Photo
+              <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                <circle cx="12" cy="13" r="3"></circle>
+              </svg>
+              <span>Upload Photo</span>
             </button>
             <button type="button" class="btn btn-outline btn-sm" id="btnRemoveAvatar" onclick="removeStudentPhoto()"
-              style="font-size: 0.8rem; color: var(--danger); border-color: rgba(239, 68, 68, 0.3);">
-              🗑️ Remove
+              style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--danger); border-color: rgba(239, 68, 68, 0.35);">
+              <svg class="svg-ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18"></path>
+                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+              </svg>
+              <span>Remove</span>
             </button>
           </div>
         </div>
@@ -2950,65 +2962,103 @@ Press any key to continue . . .</div>
       <div id="profileAlertBox" class="alert-box success" style="display: none; margin-bottom: 1rem;"></div>
 
       <!-- Form Inputs Grid -->
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;">
+      <div class="profile-form-grid-2">
         <div class="form-group" style="margin-bottom: 0;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Full Name
           </label>
-          <input type="text" id="profileFullName" class="form-input" placeholder="e.g. Abdul Rehman"
-            style="width: 100%;">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <input type="text" id="profileFullName" class="form-input" placeholder="e.g. Abdul Rehman">
+          </div>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Roll Number (Locked)
           </label>
-          <input type="text" id="profileStudentId" class="form-input" disabled
-            style="width: 100%; opacity: 0.75; background: var(--bg-surface); cursor: not-allowed; font-family: var(--font-code);">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <input type="text" id="profileStudentId" class="form-input" disabled
+              style="opacity: 0.78; background: var(--bg-surface); cursor: not-allowed; font-family: var(--font-code);">
+          </div>
         </div>
-        <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
+        <div class="form-group span-2-mobile-1" style="margin-bottom: 0; grid-column: span 2;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Personal Email
           </label>
-          <input type="email" id="profileEmail" class="form-input" placeholder="e.g. student@university.edu.pk"
-            style="width: 100%;">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+            </svg>
+            <input type="email" id="profileEmail" class="form-input" placeholder="e.g. student@university.edu.pk">
+          </div>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Academic Section
           </label>
-          <input type="text" id="profileSection" class="form-input" placeholder="e.g. BSCS-4A" style="width: 100%;">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+              <polyline points="2 17 12 22 22 17"></polyline>
+              <polyline points="2 12 12 17 22 12"></polyline>
+            </svg>
+            <input type="text" id="profileSection" class="form-input" placeholder="e.g. BSCS-4A">
+          </div>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Department
           </label>
-          <input type="text" id="profileDept" class="form-input" placeholder="e.g. Computer Science"
-            style="width: 100%;">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path>
+              <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path>
+              <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path>
+            </svg>
+            <input type="text" id="profileDept" class="form-input" placeholder="e.g. Computer Science">
+          </div>
         </div>
-        <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
+        <div class="form-group span-2-mobile-1" style="margin-bottom: 0; grid-column: span 2;">
           <label
-            style="display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
+            style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">
             Phone Number
           </label>
-          <input type="text" id="profilePhone" class="form-input" placeholder="e.g. +92 300 1234567"
-            style="width: 100%;">
+          <div class="profile-input-wrap">
+            <svg class="profile-input-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+            <input type="text" id="profilePhone" class="form-input" placeholder="e.g. +92 300 1234567">
+          </div>
         </div>
       </div>
 
       <!-- Action Footer -->
       <div
-        style="display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; border-top: 1px solid var(--border-subtle); padding-top: 1.25rem;">
+        style="display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; border-top: 1px solid var(--border-subtle); padding-top: 1.15rem;">
         <button type="button" class="btn btn-outline" onclick="closeStudentProfileModal()">
           Close
         </button>
         <button type="button" class="btn btn-primary" id="btnSaveStudentProfile" onclick="saveStudentProfile()"
-          style="display: inline-flex; align-items: center; gap: 6px;">
-          💾 Save Profile Changes
+          style="display: inline-flex; align-items: center; gap: 7px;">
+          <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+            <polyline points="17 21 17 13 7 13 7 21"></polyline>
+            <polyline points="7 3 7 8 15 8"></polyline>
+          </svg>
+          <span>Save Profile Changes</span>
         </button>
       </div>
     </div>

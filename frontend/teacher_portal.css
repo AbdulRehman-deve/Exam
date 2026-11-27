@@ -239,38 +239,139 @@
     /* Modal Sub-tabs for Teacher Profile / Registration / Edit */
     .profile-tabs {
       display: flex;
-      gap: 0.5rem;
+      gap: 0.45rem;
       border-bottom: 1px solid var(--border-subtle);
       margin-bottom: 1.25rem;
-      padding-bottom: 0.25rem;
+      padding: 0.3rem;
+      background: var(--bg-surface);
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
       overflow-x: auto;
     }
 
     .profile-tab-btn {
       background: transparent;
-      border: none;
-      padding: 0.6rem 1rem;
+      border: 1px solid transparent;
+      padding: 0.55rem 1rem;
       color: var(--text-muted);
       font-weight: 600;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       cursor: pointer;
-      border-radius: var(--radius-sm);
+      border-radius: 9px;
       transition: all 0.2s ease;
       display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.45rem;
       white-space: nowrap;
+      flex: 1;
+      justify-content: center;
     }
 
     .profile-tab-btn:hover {
       color: var(--text-main);
-      background: rgba(255, 255, 255, 0.05);
+      background: rgba(99, 102, 241, 0.06);
     }
 
     .profile-tab-btn.active {
-      color: var(--primary);
-      background: rgba(99, 102, 241, 0.12);
-      border-bottom: 2px solid var(--primary);
+      color: var(--primary-light);
+      background: var(--bg-card);
+      border-color: var(--border-highlight);
+      box-shadow: 0 2px 10px rgba(79, 70, 229, 0.12);
+    }
+
+    .teacher-profile-hero-card {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.09) 0%, rgba(16, 185, 129, 0.07) 100%), var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+      margin-bottom: 1.15rem;
+      flex-wrap: wrap;
+    }
+
+    .teacher-profile-stats-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .teacher-stat-mini {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .teacher-stat-mini-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .teacher-spec-tile {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.7rem;
+      padding: 0.75rem 0.85rem;
+      border-radius: 10px;
+      background: var(--bg-main);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .teacher-spec-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: rgba(99, 102, 241, 0.1);
+      color: var(--primary-light);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .profile-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+
+    .profile-input-svg {
+      position: absolute;
+      left: 12px;
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      pointer-events: none;
+      transition: color 0.2s ease;
+    }
+
+    .profile-input-wrap:focus-within .profile-input-svg {
+      color: var(--primary-light);
+    }
+
+    .profile-input-wrap .form-control {
+      padding-left: 2.35rem;
+    }
+
+    @media (max-width: 560px) {
+      .teacher-profile-stats-row {
+        grid-template-columns: 1fr;
+      }
     }
 
     .btn {
