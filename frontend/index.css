@@ -192,14 +192,6 @@ body {
   gap: 0.5rem;
 }
 
-.brand-subtitle {
-  font-size: 0.68rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .spa-badge {
   font-size: 0.65rem;
   padding: 2px 8px;
@@ -1186,8 +1178,5 @@ body {
   }
   .gateway-card {
     padding: 1.35rem;
-  }
-  .brand-subtitle {
-    display: none;
   }
 }

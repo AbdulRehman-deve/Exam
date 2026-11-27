@@ -62,6 +62,7 @@ function fetchLocal(reqPath) {
   });
   assert(!html.includes('gatewayHealthPill'), 'gatewayHealthPill header badge should be removed');
   assert(!html.includes('Gateway Online'), 'Gateway Online header text should be removed');
+  assert(!html.includes('Assessment Cloud'), 'Assessment Cloud header subtitle should be removed');
 
   // 2. Validate CSS brace balance and gateway rules
   assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, 'index.css must have balanced braces');
