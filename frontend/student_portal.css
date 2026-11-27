@@ -129,23 +129,25 @@
     .brand-icon {
       width: 38px;
       height: 38px;
-      border-radius: var(--radius-md);
-      background: linear-gradient(135deg, var(--primary), var(--accent-cyan));
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid var(--border-highlight);
+      padding: 3px;
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 1.2rem;
       overflow: hidden;
       flex-shrink: 0;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      box-shadow: 0 4px 12px var(--primary-glow);
     }
 
     .brand-logo-img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
-      border-radius: inherit;
+      border-radius: 7px;
     }
 
     .brand-title {
@@ -292,27 +294,47 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 3rem 1.5rem;
-      background: radial-gradient(circle at 50% 30%, rgba(139, 92, 246, 0.14) 0%, transparent 60%), var(--bg-main);
+      padding: 2.5rem 1.25rem;
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 18% 18%, rgba(99, 102, 241, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 82% 80%, rgba(6, 182, 212, 0.12) 0%, transparent 45%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        var(--bg-main);
+      background-size: auto, auto, 40px 40px, 40px 40px, auto;
     }
 
     .split-auth-card {
       width: 100%;
-      max-width: 380px;
+      max-width: 436px;
       display: flex;
       flex-direction: column;
-      background: #16171d;
-      border-radius: 28px;
+      background: #141724;
+      border-radius: 24px;
       overflow: hidden;
-      box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      position: relative;
+      box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .split-auth-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 50%, #06b6d4 100%);
+      z-index: 4;
     }
 
     /* Dark Auth Form Panel */
     .split-auth-form-panel {
-      background: #16171d;
-      padding: 2.25rem 2rem 2rem 2rem;
+      background: #141724;
+      padding: 2.2rem 2rem 1.85rem 2rem;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -328,61 +350,102 @@
     }
 
     .split-form-header {
-      margin-bottom: 2rem;
+      margin-bottom: 1.55rem;
+    }
+
+    .auth-role-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      padding: 0.3rem 0.78rem;
+      border-radius: 999px;
+      font-size: 0.69rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #a5b4fc;
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(99, 102, 241, 0.32);
+      margin-bottom: 0.85rem;
     }
 
     .split-auth-title {
       font-family: var(--font-heading);
-      font-size: 2.4rem;
-      font-weight: 700;
+      font-size: 2.15rem;
+      font-weight: 800;
       color: #ffffff;
-      margin: 0 0 0.35rem 0;
-      letter-spacing: -0.5px;
+      margin: 0 0 0.3rem 0;
+      letter-spacing: -0.03em;
     }
 
     .split-auth-subtitle {
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       color: #94a3b8;
       margin: 0;
       font-weight: 400;
     }
 
-    /* Minimalist Underline Form Inputs matching template */
+    /* Modern Outlined Form Inputs with Icon Support */
     .split-input-group {
-      margin-bottom: 1.35rem;
+      margin-bottom: 1.2rem;
       display: flex;
       flex-direction: column;
     }
 
     .split-input-group label {
-      font-size: 0.82rem;
-      color: #94a3b8;
-      font-weight: 500;
-      margin-bottom: 0.2rem;
-      letter-spacing: 0.2px;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      font-weight: 600;
+      margin-bottom: 0.45rem;
+      letter-spacing: 0.15px;
+    }
+
+    .split-input-icon-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+
+    .split-input-leading-svg {
+      position: absolute;
+      left: 13px;
+      width: 16px;
+      height: 16px;
+      color: #64748b;
+      pointer-events: none;
+      transition: color 0.2s ease;
+    }
+
+    .split-input-icon-wrap:focus-within .split-input-leading-svg {
+      color: #818cf8;
     }
 
     .split-input-control {
       width: 100%;
-      border: none;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-      background: transparent;
+      border: 1.5px solid rgba(255, 255, 255, 0.13);
+      background: rgba(255, 255, 255, 0.035);
       color: #ffffff;
-      font-size: 0.95rem;
+      font-size: 0.94rem;
       font-family: var(--font-body);
-      padding: 0.6rem 0;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-      border-radius: 0;
+      padding: 0.72rem 0.9rem;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+      border-radius: 12px;
+    }
+
+    .split-input-control.has-leading-icon {
+      padding-left: 2.55rem;
     }
 
     .split-input-control:focus {
       outline: none;
-      border-bottom-color: #8b5cf6;
-      box-shadow: 0 1px 0 0 #8b5cf6;
+      border-color: #8b5cf6;
+      background: rgba(99, 102, 241, 0.08);
+      box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
     }
 
     .split-input-control::placeholder {
-      color: rgba(148, 163, 184, 0.45);
+      color: rgba(148, 163, 184, 0.55);
       font-size: 0.88rem;
     }
 
@@ -395,18 +458,38 @@
 
     .pass-toggle-btn {
       position: absolute;
-      right: 0;
-      bottom: 6px;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
       background: transparent;
       border: none;
-      padding: 4px;
-      color: rgba(255, 255, 255, 0.45);
+      padding: 5px;
+      color: rgba(255, 255, 255, 0.5);
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       transition: color 0.2s ease, opacity 0.2s ease;
       line-height: 1;
+    }
+
+    .split-auth-trust-strip {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.73rem;
+      color: #94a3b8;
+    }
+
+    .split-auth-trust-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
     }
 
     .pass-toggle-btn:hover {
@@ -503,17 +586,29 @@
 
     /* Light Theme Overrides for Login Box & Elements */
     [data-theme="light"] .split-auth-container {
-      background: radial-gradient(circle at 50% 30%, rgba(139, 92, 246, 0.1) 0%, transparent 60%), #f8fafc;
+      background:
+        radial-gradient(circle at 18% 18%, rgba(99, 102, 241, 0.1) 0%, transparent 45%),
+        radial-gradient(circle at 82% 80%, rgba(6, 182, 212, 0.08) 0%, transparent 45%),
+        linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+        #f8fafc;
+      background-size: auto, auto, 40px 40px, 40px 40px, auto;
     }
 
     [data-theme="light"] .split-auth-card {
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      box-shadow: 0 20px 60px -15px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.04);
+      box-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.04);
     }
 
     [data-theme="light"] .split-auth-form-panel {
       background: #ffffff;
+    }
+
+    [data-theme="light"] .auth-role-chip {
+      color: #4338ca;
+      background: #eef2ff;
+      border-color: #c7d2fe;
     }
 
     [data-theme="light"] .split-auth-title {
@@ -529,13 +624,28 @@
     }
 
     [data-theme="light"] .split-input-control {
-      border-bottom: 1.5px solid #cbd5e1;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
       color: #0f172a;
     }
 
     [data-theme="light"] .split-input-control:focus {
-      border-bottom-color: #7c3aed;
-      box-shadow: 0 1px 0 0 #7c3aed;
+      border-color: #6366f1;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
+
+    [data-theme="light"] .split-input-leading-svg {
+      color: #64748b;
+    }
+
+    [data-theme="light"] .split-input-icon-wrap:focus-within .split-input-leading-svg {
+      color: #4f46e5;
+    }
+
+    [data-theme="light"] .split-auth-trust-strip {
+      border-top-color: #e2e8f0;
+      color: #64748b;
     }
 
     [data-theme="light"] .split-input-control::placeholder {
@@ -1932,6 +2042,71 @@
       margin-top: 0.5rem;
     }
 
+    .locked-workflow-steps {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      margin-top: 1.5rem;
+    }
+
+    .locked-step-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .locked-step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: rgba(99, 102, 241, 0.18);
+      color: var(--primary-light);
+      font-size: 0.7rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    [data-theme="light"] .locked-step-chip {
+      background: #ffffff;
+      border-color: #e2e8f0;
+      color: #334155;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+
+    .svg-ui-icon {
+      display: inline-block;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .access-key-heading {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .access-key-prefix-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary-light);
+    }
+
+    .access-key-header-badge {
+      color: var(--primary-light);
+    }
+
     /* Coursework Gateway Overview Card & Cards Grid */
     .gate-subject-summary-card {
       background: var(--bg-card);
@@ -2198,9 +2373,10 @@
     }
 
     [data-theme="light"] .locked-icon-shield {
-      background: radial-gradient(circle, #fef3c7 0%, #fffbeb 60%, #ffffff 100%);
-      border: 1.5px solid #fde68a;
-      box-shadow: 0 0 25px rgba(245, 158, 11, 0.18);
+      background: radial-gradient(circle, #eef2ff 0%, #e0e7ff 60%, #ffffff 100%);
+      border: 1.5px solid #c7d2fe;
+      color: #4f46e5;
+      box-shadow: 0 0 28px rgba(99, 102, 241, 0.18);
     }
 
     [data-theme="light"] .gate-lock-status-pill {
