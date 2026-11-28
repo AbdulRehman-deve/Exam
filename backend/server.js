@@ -3017,7 +3017,7 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && (pathname === '/api/auth/request-otp' || pathname === '/api/otp/request')) {
     try {
       const body = await parseJSONBody(req);
-      const { student_id, email, full_name, section, department, quiz_id, is_registration } = body;
+      const { student_id, email, full_name, section, section_updated_at, department, quiz_id, is_registration } = body;
       const rawReqPhone = body.phone !== undefined ? body.phone : body.phone_number;
       let normPhone = String(rawReqPhone || "").trim();
       if (normPhone === 'N/A') normPhone = '';
@@ -3043,12 +3043,10 @@ async function requestListener(req, res) {
       let normFullName = (full_name || "").trim();
       let normSection = (section || "").trim();
       let normDept = (department || "").trim();
+      const nowIso = new Date().toISOString();
 
-      // Look up student in registered roster
-      // 1. Match by entered email
+      // Look up student in registered roster (email first, then student_id)
       let matchedStudent = db.students.find(s => s.email && s.email.toLowerCase() === normEmail);
-
-      // 2. If not found by email, match by student_id if provided
       if (!matchedStudent && normStudentId) {
         matchedStudent = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
       }
@@ -3061,10 +3059,12 @@ async function requestListener(req, res) {
           });
         }
         if (matchedStudent) {
-          // If already registered, seamlessly update email and details
           matchedStudent.email = normEmail;
           matchedStudent.full_name = normFullName;
-          if (normSection) matchedStudent.section = normSection;
+          if (normSection) {
+            matchedStudent.section = normSection;
+            matchedStudent.section_updated_at = nowIso;
+          }
           if (normDept) matchedStudent.department = normDept;
           if (normPhone) {
             matchedStudent.phone = normPhone;
@@ -3072,7 +3072,7 @@ async function requestListener(req, res) {
           } else {
             normPhone = matchedStudent.phone || matchedStudent.phone_number || '';
           }
-          matchedStudent.updated_at = new Date().toISOString();
+          matchedStudent.updated_at = nowIso;
           await flushWriteDB(db);
         } else {
           normSection = normSection || "BSCS-4A";
@@ -3085,7 +3085,9 @@ async function requestListener(req, res) {
             phone_number: normPhone,
             department: normDept,
             section: normSection,
-            created_at: new Date().toISOString()
+            section_updated_at: nowIso,
+            created_at: nowIso,
+            updated_at: nowIso
           };
           db.students.push(newStudent);
           await flushWriteDB(db);
@@ -3095,7 +3097,6 @@ async function requestListener(req, res) {
         // Returning candidate login flow
         if (matchedStudent) {
           let dirtyStudent = false;
-          // Always ensure the student's email matches the login email entered
           if (!matchedStudent.email || matchedStudent.email.toLowerCase() !== normEmail) {
             console.log(`📧 Updating student [${matchedStudent.student_id}] email from [${matchedStudent.email}] to [${normEmail}]`);
             matchedStudent.email = normEmail;
@@ -3104,6 +3105,15 @@ async function requestListener(req, res) {
           if (normPhone && matchedStudent.phone !== normPhone) {
             matchedStudent.phone = normPhone;
             matchedStudent.phone_number = normPhone;
+            dirtyStudent = true;
+          }
+          // Preserve stored student section unless missing or client carries a strictly newer profile update
+          const srvSecTs = new Date(matchedStudent.section_updated_at || matchedStudent.updated_at || 0).getTime();
+          const cliSecTs = new Date(section_updated_at || 0).getTime();
+          if (normSection && (!matchedStudent.section || (cliSecTs > srvSecTs))) {
+            matchedStudent.section = normSection;
+            matchedStudent.section_updated_at = section_updated_at || nowIso;
+            matchedStudent.updated_at = nowIso;
             dirtyStudent = true;
           }
           if (dirtyStudent) await flushWriteDB(db);
@@ -3124,7 +3134,9 @@ async function requestListener(req, res) {
             phone_number: normPhone,
             department: normDept,
             section: normSection,
-            created_at: new Date().toISOString()
+            section_updated_at: section_updated_at || nowIso,
+            created_at: nowIso,
+            updated_at: nowIso
           };
           db.students.push(newStudent);
           await flushWriteDB(db);
@@ -3239,6 +3251,7 @@ async function requestListener(req, res) {
         phone: normPhone,
         phone_number: normPhone,
         section: normSection || "BSCS-4A",
+        section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
         department: normDept || "Computer Science",
         is_registration: !!is_registration,
         expires_at: expiresAt,
@@ -3255,7 +3268,9 @@ async function requestListener(req, res) {
         full_name: normFullName || "Student",
         phone: normPhone,
         section: normSection || "BSCS-4A",
+        section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
         department: normDept || "Computer Science",
+        is_registration: !!is_registration,
         hash: hashedCode,
         exp: Date.now() + 5 * 60 * 1000
       });
@@ -3277,6 +3292,7 @@ async function requestListener(req, res) {
           phone: normPhone,
           phone_number: normPhone,
           section: normSection || "BSCS-4A",
+          section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
           department: normDept || "Computer Science",
           is_new_registration: !!is_registration
         }
@@ -3345,8 +3361,8 @@ async function requestListener(req, res) {
 
       const normStudentId = ((student_id || record.student_id) || "").trim().toUpperCase();
       const studentName = (full_name || record.full_name || "Student").trim();
-      const studentSection = record.section || "BSCS-4A";
-      const studentDept = record.department || "Computer Science";
+      let studentSection = record.section || "BSCS-4A";
+      let studentDept = record.department || "Computer Science";
       const otpRecordPhone = String(incomingVerifyPhone || record.phone || record.phone_number || "").trim();
 
       // Check concurrent login again
@@ -3464,22 +3480,32 @@ async function requestListener(req, res) {
       );
 
       let resolvedStudentPhone = otpRecordPhone;
+      let resolvedSectionTs = record.section_updated_at || nowIso;
       if (existingStudentIdx >= 0) {
-        db.students[existingStudentIdx].email = normEmail;
-        db.students[existingStudentIdx].last_login = nowIso;
-        if (studentSection && !db.students[existingStudentIdx].section) {
-          db.students[existingStudentIdx].section = studentSection;
+        const existingStudent = db.students[existingStudentIdx];
+        existingStudent.email = normEmail;
+        existingStudent.last_login = nowIso;
+        const srvSecTs = new Date(existingStudent.section_updated_at || existingStudent.updated_at || 0).getTime();
+        const recSecTs = new Date(record.section_updated_at || 0).getTime();
+        if (!existingStudent.section || (record.is_registration && studentSection) || (recSecTs > srvSecTs && studentSection)) {
+          existingStudent.section = studentSection;
+          existingStudent.section_updated_at = record.section_updated_at || nowIso;
+        } else {
+          studentSection = existingStudent.section;
         }
-        if (studentDept && !db.students[existingStudentIdx].department) {
-          db.students[existingStudentIdx].department = studentDept;
+        resolvedSectionTs = existingStudent.section_updated_at || existingStudent.updated_at || resolvedSectionTs;
+        if (existingStudent.department) {
+          studentDept = existingStudent.department;
+        } else if (studentDept) {
+          existingStudent.department = studentDept;
         }
         if (otpRecordPhone) {
-          db.students[existingStudentIdx].phone = otpRecordPhone;
-          db.students[existingStudentIdx].phone_number = otpRecordPhone;
+          existingStudent.phone = otpRecordPhone;
+          existingStudent.phone_number = otpRecordPhone;
         }
-        resolvedStudentPhone = (db.students[existingStudentIdx].phone && db.students[existingStudentIdx].phone !== 'N/A')
-          ? db.students[existingStudentIdx].phone
-          : (db.students[existingStudentIdx].phone_number || otpRecordPhone || '');
+        resolvedStudentPhone = (existingStudent.phone && existingStudent.phone !== 'N/A')
+          ? existingStudent.phone
+          : (existingStudent.phone_number || otpRecordPhone || '');
       } else {
         db.students.push({
           student_id: normStudentId,
@@ -3489,10 +3515,14 @@ async function requestListener(req, res) {
           phone_number: otpRecordPhone,
           department: studentDept,
           section: studentSection,
+          section_updated_at: resolvedSectionTs,
           created_at: nowIso,
+          updated_at: nowIso,
           last_login: nowIso
         });
       }
+      newSession.section = studentSection;
+      newSession.department = studentDept;
       newSession.phone = resolvedStudentPhone;
 
       await flushWriteDB(db);
@@ -3512,6 +3542,7 @@ async function requestListener(req, res) {
           phone: resolvedStudentPhone,
           phone_number: resolvedStudentPhone,
           section: studentSection,
+          section_updated_at: resolvedSectionTs,
           department: studentDept
         }
       });
@@ -3550,16 +3581,20 @@ async function requestListener(req, res) {
       if (!db.students) db.students = [];
 
       const existing = db.students.find(s => (s.student_id && s.student_id.toUpperCase() === normId) || (s.email && s.email.toLowerCase() === normEmail));
+      const nowRegIso = new Date().toISOString();
       if (existing) {
         existing.email = normEmail;
         if (full_name) existing.full_name = full_name;
         if (department) existing.department = department;
-        if (section) existing.section = section;
+        if (section) {
+          existing.section = section;
+          existing.section_updated_at = nowRegIso;
+        }
         if (phone) {
           existing.phone = phone;
           existing.phone_number = phone;
         }
-        existing.updated_at = new Date().toISOString();
+        existing.updated_at = nowRegIso;
         await flushWriteDB(db);
         if (pgDb && typeof pgDb.saveStudent === 'function') {
           pgDb.saveStudent(existing).catch(e => console.warn("⚠️ [PostgreSQL] Student registration update warning:", e.message));
@@ -3579,8 +3614,9 @@ async function requestListener(req, res) {
         phone_number: phone,
         department: department,
         section: section,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        section_updated_at: nowRegIso,
+        created_at: nowRegIso,
+        updated_at: nowRegIso
       };
 
       db.students.push(newStudent);
@@ -4035,17 +4071,26 @@ async function requestListener(req, res) {
         (studentIdParam && s.student_id && s.student_id.toUpperCase() === studentIdParam) ||
         (emailParam && s.email && s.email.toLowerCase() === emailParam)
       );
+      const foundInRoster = Boolean(student);
 
       if (!student) {
+        const activeSess = Object.values(db.active_sessions || {}).find(s =>
+          (studentIdParam && s.student_id && s.student_id.toUpperCase() === studentIdParam) ||
+          (emailParam && s.email && s.email.toLowerCase() === emailParam)
+        );
+        const subRec = (db.submissions || []).find(s =>
+          (studentIdParam && s.student_id && s.student_id.toUpperCase() === studentIdParam) ||
+          (emailParam && s.student_email && s.student_email.toLowerCase() === emailParam)
+        );
         student = {
-          student_id: studentIdParam || "STU-UNKNOWN",
-          full_name: "Student",
-          email: emailParam || "student@university.edu.pk",
-          department: "Computer Science",
+          student_id: studentIdParam || (activeSess && activeSess.student_id) || "STU-UNKNOWN",
+          full_name: (activeSess && activeSess.student_name) || (subRec && subRec.student_name) || "Student",
+          email: emailParam || (activeSess && activeSess.email) || (subRec && subRec.student_email) || "student@university.edu.pk",
+          department: (activeSess && activeSess.department) || "Computer Science",
           academic_batch: "BS Computer Science (4th Semester)",
-          section: "BSCS-4A",
-          phone: "",
-          phone_number: "",
+          section: (activeSess && (activeSess.section || activeSess.class_section)) || (subRec && subRec.class_section) || "BSCS-4A",
+          phone: (activeSess && activeSess.phone) || "",
+          phone_number: (activeSess && activeSess.phone) || "",
           created_at: new Date().toISOString()
         };
       }
@@ -4084,6 +4129,7 @@ async function requestListener(req, res) {
 
       return sendJSON(res, 200, {
         success: true,
+        is_fallback: !foundInRoster,
         student: {
           student_id: student.student_id,
           full_name: student.full_name,
@@ -4093,6 +4139,9 @@ async function requestListener(req, res) {
           department: student.department || "Computer Science",
           academic_batch: student.academic_batch || "BS Computer Science (4th Semester)",
           section: student.section || "BSCS-4A",
+          section_updated_at: student.section_updated_at || student.updated_at || student.created_at || null,
+          updated_at: student.updated_at || student.created_at || null,
+          is_fallback: !foundInRoster,
           phone: (student.phone && student.phone !== "N/A") ? student.phone : ((student.phone_number && student.phone_number !== "N/A") ? student.phone_number : ""),
           phone_number: (student.phone && student.phone !== "N/A") ? student.phone : ((student.phone_number && student.phone_number !== "N/A") ? student.phone_number : ""),
           created_at: student.created_at,
@@ -4146,49 +4195,79 @@ async function requestListener(req, res) {
 
       const db = readDB();
       if (!db.students) db.students = [];
+      const nowIso = new Date().toISOString();
+      const normEmailBody = (body.email || "").trim().toLowerCase();
 
-      let student = db.students.find(s => s.student_id && s.student_id.toUpperCase() === studentId);
+      const matchingStudents = db.students.filter(s =>
+        (s.student_id && s.student_id.toUpperCase() === studentId) ||
+        (normEmailBody && s.email && s.email.toLowerCase() === normEmailBody)
+      );
+      let student = matchingStudents.find(s => s.student_id && s.student_id.toUpperCase() === studentId) || matchingStudents[0];
+
+      const applyUpdates = (rec) => {
+        rec.student_id = rec.student_id || studentId;
+        rec.full_name = fullName;
+        if (department) rec.department = department;
+        if (academicBatch) rec.academic_batch = academicBatch;
+        if (section) {
+          rec.section = section;
+          rec.section_updated_at = nowIso;
+        }
+        if (hasPhoneField) {
+          rec.phone = phone;
+          rec.phone_number = phone;
+        }
+        if (normEmailBody) rec.email = normEmailBody;
+        if (avatarUrl !== undefined) {
+          rec.avatar = avatarUrl;
+          rec.profile_picture = avatarUrl;
+        }
+        rec.updated_at = nowIso;
+      };
+
       if (!student) {
         student = {
           student_id: studentId,
           full_name: fullName,
-          email: (body.email || "").trim().toLowerCase() || `${studentId.toLowerCase()}@university.edu.pk`,
+          email: normEmailBody || `${studentId.toLowerCase()}@university.edu.pk`,
           avatar: avatarUrl || "",
           profile_picture: avatarUrl || "",
           department: department || "Computer Science",
           academic_batch: academicBatch || "BS Computer Science (4th Semester)",
           section: section || "BSCS-4A",
+          section_updated_at: nowIso,
           phone: phone || "",
           phone_number: phone || "",
-          created_at: new Date().toISOString()
+          created_at: nowIso,
+          updated_at: nowIso
         };
         db.students.push(student);
       } else {
-        student.full_name = fullName;
-        if (department) student.department = department;
-        if (academicBatch) student.academic_batch = academicBatch;
-        if (section) student.section = section;
-        if (hasPhoneField) {
-          student.phone = phone;
-          student.phone_number = phone;
-        }
-        if (body.email) student.email = body.email.trim().toLowerCase();
-        if (avatarUrl !== undefined) {
-          student.avatar = avatarUrl;
-          student.profile_picture = avatarUrl;
-        }
-        student.updated_at = new Date().toISOString();
+        matchingStudents.forEach(applyUpdates);
       }
 
-      // Sync active session if student is logged in
-      if (db.active_sessions && db.active_sessions[studentId]) {
-        db.active_sessions[studentId].student_name = fullName;
-        if (hasPhoneField) db.active_sessions[studentId].phone = student.phone;
-        if (body.email) db.active_sessions[studentId].email = student.email;
-        if (avatarUrl !== undefined) {
-          db.active_sessions[studentId].avatar = student.avatar;
-          db.active_sessions[studentId].profile_picture = student.profile_picture;
-        }
+      // Sync active session(s) if student is logged in so live surveillance and reloads preserve changes
+      if (db.active_sessions) {
+        Object.keys(db.active_sessions).forEach(k => {
+          const sess = db.active_sessions[k];
+          if (!sess) return;
+          const idMatch = k.toUpperCase() === studentId || (sess.student_id && sess.student_id.toUpperCase() === studentId);
+          const emailMatch = normEmailBody && sess.email && sess.email.toLowerCase() === normEmailBody;
+          if (idMatch || emailMatch) {
+            sess.student_name = fullName;
+            if (section) {
+              sess.section = section;
+              sess.class_section = section;
+            }
+            if (department) sess.department = department;
+            if (hasPhoneField) sess.phone = student.phone;
+            if (normEmailBody) sess.email = student.email;
+            if (avatarUrl !== undefined) {
+              sess.avatar = student.avatar;
+              sess.profile_picture = student.profile_picture;
+            }
+          }
+        });
       }
 
       // Sync submissions student_name
@@ -4476,7 +4555,12 @@ async function requestListener(req, res) {
       }
 
       session.last_heartbeat = new Date().toISOString();
-      if (body.section || body.class_section) session.section = (body.section || body.class_section).trim();
+      if (body.section || body.class_section) {
+        session.section = (body.section || body.class_section).trim();
+      } else if (!session.section) {
+        const hbStd = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+        if (hbStd && hbStd.section) session.section = hbStd.section;
+      }
       let matchedQuizForEnroll = null;
       if (body.quiz_id) {
         session.quiz_id = body.quiz_id;

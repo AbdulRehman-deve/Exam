@@ -3568,14 +3568,35 @@ Press any key to continue . . .</div>
       }
     }
 
+    function getCachedStudentProfileRecord(email, studentId) {
+      try {
+        const normEmail = String(email || '').trim().toLowerCase();
+        const normId = String(studentId || '').trim().toUpperCase();
+        const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
+        if (normEmail && regMap[normEmail]) return regMap[normEmail];
+        if (normId && regMap[normId]) return regMap[normId];
+        const single = JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
+        if (single) {
+          const singleEmail = String(single.email || '').trim().toLowerCase();
+          const singleId = String(single.student_id || '').trim().toUpperCase();
+          if ((normEmail && singleEmail === normEmail) || (normId && singleId === normId) || (!normEmail && !normId)) {
+            return single;
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
     // Step 1: Request OTP from Server
     async function requestStudentOTP() {
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
       const student_id = document.getElementById('studentIdInput').value.trim().toUpperCase();
       const full_name = document.getElementById('studentNameInput').value.trim();
       const phone = (document.getElementById('studentPhoneInput')?.value || '').trim();
-      const section = (document.getElementById('studentSectionInput')?.value || 'BSCS-4A').trim();
-      const department = (document.getElementById('studentDeptInput')?.value || 'Computer Science').trim();
+      const rawSectionInput = (document.getElementById('studentSectionInput')?.value || '').trim();
+      const rawDeptInput = (document.getElementById('studentDeptInput')?.value || '').trim();
+      const section = currentAuthMode === 'register' ? (rawSectionInput || 'BSCS-4A') : '';
+      const department = currentAuthMode === 'register' ? (rawDeptInput || 'Computer Science') : '';
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnRequestOtp');
 
@@ -3643,14 +3664,20 @@ Press any key to continue . . .</div>
           }
 
           if (regRes.status === 200 && regData.success) {
+            const regStudent = regData.student || {};
+            const confirmedSection = (regStudent.section || section || 'BSCS-4A').trim();
+            const confirmedDept = (regStudent.department || department || 'Computer Science').trim();
+            const confirmedSectionTs = regStudent.section_updated_at || regStudent.updated_at || new Date().toISOString();
             // Permanently cache registered student profile in localStorage
             const savedProfile = {
               student_id,
               full_name,
               email,
               phone,
-              section,
-              department
+              section: confirmedSection,
+              section_updated_at: confirmedSectionTs,
+              updated_at: regStudent.updated_at || confirmedSectionTs,
+              department: confirmedDept
             };
             try {
               localStorage.setItem('nigraan_student_profile', JSON.stringify(savedProfile));
@@ -3672,8 +3699,9 @@ Press any key to continue . . .</div>
                 full_name,
                 phone,
                 phone_number: phone,
-                section,
-                department,
+                section: confirmedSection,
+                section_updated_at: confirmedSectionTs,
+                department: confirmedDept,
                 is_registration: false
               })
             });
@@ -3761,17 +3789,14 @@ Press any key to continue . . .</div>
       btn.innerText = '⏳ Verifying & Dispatching OTP...';
 
       // Check if we have registered student profile cached in localStorage
-      let cachedProfile = null;
-      try {
-        const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
-        cachedProfile = regMap[email.toLowerCase()] || JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
-      } catch(e){}
+      const cachedProfile = getCachedStudentProfileRecord(email, student_id);
 
       const effectiveStudentId = student_id || (cachedProfile && cachedProfile.student_id) || undefined;
       const effectiveFullName = full_name || (cachedProfile && cachedProfile.full_name) || undefined;
       const effectivePhone = phone || (cachedProfile && cachedProfile.phone) || undefined;
-      const effectiveSection = section || (cachedProfile && cachedProfile.section) || 'BSCS-4A';
-      const effectiveDept = department || (cachedProfile && cachedProfile.department) || 'Computer Science';
+      const effectiveSection = section || (cachedProfile && cachedProfile.section) || '';
+      const effectiveSectionTs = (cachedProfile && (cachedProfile.section_updated_at || cachedProfile.updated_at)) || undefined;
+      const effectiveDept = department || (cachedProfile && cachedProfile.department) || '';
 
       try {
         const payload = {
@@ -3780,8 +3805,9 @@ Press any key to continue . . .</div>
           full_name: effectiveFullName,
           phone: effectivePhone,
           phone_number: effectivePhone,
-          section: effectiveSection,
-          department: effectiveDept,
+          section: effectiveSection || undefined,
+          section_updated_at: effectiveSectionTs,
+          department: effectiveDept || undefined,
           is_registration: false
         };
 
@@ -3850,8 +3876,8 @@ Press any key to continue . . .</div>
                     email: email,
                     phone: cachedProfile.phone,
                     phone_number: cachedProfile.phone,
-                    section: cachedProfile.section || 'BSCS-4A',
-                    department: cachedProfile.department || 'Computer Science'
+                    section: (cachedProfile && cachedProfile.section) || effectiveSection || 'BSCS-4A',
+                    department: (cachedProfile && cachedProfile.department) || effectiveDept || 'Computer Science'
                   })
                 });
                 if (autoRegRes.ok) {
@@ -3890,8 +3916,15 @@ Press any key to continue . . .</div>
       const student_id = document.getElementById('studentIdInput').value.trim().toUpperCase() || (currentCandidateData && currentCandidateData.student_id);
       const full_name = document.getElementById('studentNameInput').value.trim() || (currentCandidateData && currentCandidateData.full_name);
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
-      const section = (document.getElementById('studentSectionInput')?.value || (currentCandidateData && currentCandidateData.section) || 'BSCS-4A').trim();
-      const department = (document.getElementById('studentDeptInput')?.value || (currentCandidateData && currentCandidateData.department) || 'Computer Science').trim();
+      const cachedProfile = getCachedStudentProfileRecord(email, student_id);
+      const rawSectionInput = (document.getElementById('studentSectionInput')?.value || '').trim();
+      const rawDeptInput = (document.getElementById('studentDeptInput')?.value || '').trim();
+      const section = currentAuthMode === 'register'
+        ? (rawSectionInput || 'BSCS-4A')
+        : ((currentCandidateData && currentCandidateData.section) || (cachedProfile && cachedProfile.section) || '');
+      const department = currentAuthMode === 'register'
+        ? (rawDeptInput || 'Computer Science')
+        : ((currentCandidateData && currentCandidateData.department) || (cachedProfile && cachedProfile.department) || '');
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnResendOtp');
 
@@ -3917,8 +3950,9 @@ Press any key to continue . . .</div>
             student_id,
             full_name,
             email,
-            section,
-            department,
+            section: section || undefined,
+            section_updated_at: (cachedProfile && (cachedProfile.section_updated_at || cachedProfile.updated_at)) || undefined,
+            department: department || undefined,
             is_registration: currentAuthMode === 'register'
           })
         });
@@ -3979,12 +4013,8 @@ Press any key to continue . . .</div>
       const student_id = document.getElementById('studentIdInput').value.trim().toUpperCase() || (currentCandidateData && currentCandidateData.student_id);
       const full_name = document.getElementById('studentNameInput').value.trim() || (currentCandidateData && currentCandidateData.full_name);
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
-      let cachedPhone = '';
-      try {
-        const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
-        const prof = regMap[email] || JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
-        cachedPhone = (prof && prof.phone && prof.phone !== 'N/A') ? prof.phone : '';
-      } catch (e) {}
+      const prof = getCachedStudentProfileRecord(email, student_id);
+      const cachedPhone = (prof && prof.phone && prof.phone !== 'N/A') ? prof.phone : '';
       const inputPhone = (document.getElementById('studentPhoneInput')?.value || '').trim();
       const candidatePhone = (currentCandidateData && currentCandidateData.phone && currentCandidateData.phone !== 'N/A') ? currentCandidateData.phone : '';
       const verifyPhone = inputPhone || candidatePhone || cachedPhone || '';
@@ -4035,11 +4065,29 @@ Press any key to continue . . .</div>
           sessionStorage.removeItem('nigraan_otp_token');
           localStorage.removeItem('nigraan_otp_token');
           studentSession = data.session || {};
-          const srvPhone = (data.student && data.student.phone && data.student.phone !== 'N/A')
-            ? data.student.phone
+          const srvStudent = data.student || {};
+          const srvPhone = (srvStudent.phone && srvStudent.phone !== 'N/A')
+            ? srvStudent.phone
             : ((studentSession.phone && studentSession.phone !== 'N/A') ? studentSession.phone : verifyPhone);
           studentSession.phone = srvPhone || '';
           studentSession.phone_number = srvPhone || '';
+
+          const cachedProfile = getCachedStudentProfileRecord(email, studentSession.student_id || student_id);
+          const srvSec = (srvStudent.section || studentSession.section || '').trim();
+          const srvSecTs = new Date(srvStudent.section_updated_at || srvStudent.updated_at || 0).getTime();
+          const locSec = (cachedProfile && cachedProfile.section) ? String(cachedProfile.section).trim() : '';
+          const locSecTs = new Date((cachedProfile && (cachedProfile.section_updated_at || cachedProfile.updated_at)) || 0).getTime();
+          const resolvedSection = (locSec && locSecTs > srvSecTs)
+            ? locSec
+            : (srvSec || locSec || 'BSCS-4A');
+
+          studentSession.section = resolvedSection;
+          studentSession.class_section = resolvedSection;
+          studentSession.section_updated_at = (locSec && locSecTs > srvSecTs)
+            ? (cachedProfile.section_updated_at || cachedProfile.updated_at)
+            : (srvStudent.section_updated_at || srvStudent.updated_at || studentSession.section_updated_at || '');
+          studentSession.department = srvStudent.department || studentSession.department || (cachedProfile && cachedProfile.department) || 'Computer Science';
+
           persistStudentSessionLocally();
           try {
             localStorage.setItem('nigraan_student_email', email);
@@ -4749,14 +4797,11 @@ int main() {
         if (res.ok && data.success) {
           if (data.class && data.class.name && studentSession) {
             studentSession.section = data.class.name;
+            studentSession.class_section = data.class.name;
             studentSession.class_id = data.class.id;
-            try {
-              localStorage.setItem('nigraan_student_session', JSON.stringify(studentSession));
-            } catch(e){}
-            const heroSec = document.getElementById('heroStudentSection');
-            if (heroSec) heroSec.innerText = `Section: ${studentSession.section}`;
-            const profSec = document.getElementById('profileSection');
-            if (profSec) profSec.value = studentSession.section;
+            studentSession.section_updated_at = new Date().toISOString();
+            persistStudentSessionLocally();
+            applyStudentProfileToUI();
           }
           if (succBox) {
             succBox.innerHTML = `<strong>🎉 Success!</strong> You have joined <strong>${escapeHtml(data.subject?.name || 'Course')}</strong> (${escapeHtml(data.class?.name || 'Class')})!`;
@@ -6441,14 +6486,22 @@ int main() {
     function persistStudentSessionLocally() {
       if (!studentSession) return;
       try {
+        const resolvedSection = (studentSession.section || '').trim() || 'BSCS-4A';
+        studentSession.section = resolvedSection;
+        studentSession.class_section = resolvedSection;
         localStorage.setItem('nigraan_student_session', JSON.stringify(studentSession));
+        if (studentSession.email) {
+          localStorage.setItem('nigraan_student_email', studentSession.email);
+        }
         const profileObj = {
           student_id: studentSession.student_id,
           full_name: studentSession.student_name || studentSession.full_name || 'Student',
           email: studentSession.email || '',
           phone: (studentSession.phone && studentSession.phone !== 'N/A') ? studentSession.phone : '',
           phone_number: (studentSession.phone && studentSession.phone !== 'N/A') ? studentSession.phone : '',
-          section: studentSession.section || 'BSCS-4A',
+          section: resolvedSection,
+          section_updated_at: studentSession.section_updated_at || studentSession.updated_at || '',
+          updated_at: studentSession.updated_at || studentSession.section_updated_at || '',
           department: studentSession.department || 'Computer Science'
         };
         localStorage.setItem('nigraan_student_profile', JSON.stringify(profileObj));
@@ -6460,26 +6513,66 @@ int main() {
       } catch (e) {}
     }
 
+    function applyStudentProfileToUI() {
+      if (!studentSession) return;
+      const name = studentSession.student_name || 'Candidate';
+      const resolvedSection = (studentSession.section || '').trim() || 'BSCS-4A';
+      const resolvedDept = (studentSession.department || '').trim() || 'Computer Science';
+
+      const briefName = document.getElementById('briefingStudentName');
+      if (briefName) briefName.innerText = name;
+      const briefId = document.getElementById('briefingStudentId');
+      if (briefId) briefId.innerText = `(${studentSession.student_id})`;
+
+      const heroName = document.getElementById('heroStudentName');
+      if (heroName) heroName.innerText = name;
+      const heroId = document.getElementById('heroStudentId');
+      if (heroId) heroId.innerText = studentSession.student_id || '';
+      const heroSec = document.getElementById('heroStudentSection');
+      if (heroSec) heroSec.innerText = `Section: ${resolvedSection}`;
+      const heroDept = document.getElementById('heroStudentDept');
+      if (heroDept) heroDept.innerText = resolvedDept;
+      const heroEmail = document.getElementById('heroStudentEmail');
+      if (heroEmail) heroEmail.innerText = studentSession.email || '';
+
+      const regSecEl = document.getElementById('studentSectionInput');
+      if (regSecEl) regSecEl.value = resolvedSection;
+      const profSecEl = document.getElementById('profileSection');
+      if (profSecEl && document.activeElement !== profSecEl) {
+        const modal = document.getElementById('studentProfileModal');
+        if (!modal || !modal.classList.contains('active')) {
+          profSecEl.value = resolvedSection;
+        }
+      }
+    }
+
     async function openStudentProfileModal() {
       if (!studentSession) return;
+      const cached = getCachedStudentProfileRecord(studentSession.email, studentSession.student_id);
       let cachedPhone = (studentSession.phone && studentSession.phone !== 'N/A') ? studentSession.phone : '';
-      if (!cachedPhone) {
-        try {
-          const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
-          const cached = regMap[(studentSession.email || '').toLowerCase()] || regMap[(studentSession.student_id || '').toUpperCase()] || JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
-          if (cached && cached.phone && cached.phone !== 'N/A') {
-            cachedPhone = cached.phone;
-            studentSession.phone = cachedPhone;
-          }
-        } catch (e) {}
+      if (!cachedPhone && cached && cached.phone && cached.phone !== 'N/A') {
+        cachedPhone = cached.phone;
+        studentSession.phone = cachedPhone;
+      }
+      if ((!studentSession.section || !String(studentSession.section).trim()) && cached && cached.section) {
+        studentSession.section = String(cached.section).trim();
+      }
+      if (!studentSession.section_updated_at && cached && (cached.section_updated_at || cached.updated_at)) {
+        studentSession.section_updated_at = cached.section_updated_at || cached.updated_at;
       }
 
-      document.getElementById('profileFullName').value = studentSession.student_name || '';
+      const initialFullName = studentSession.student_name || '';
+      const initialEmail = studentSession.email || '';
+      const initialSection = (studentSession.section || '').trim() || 'BSCS-4A';
+      const initialDept = studentSession.department || 'Computer Science';
+      const initialPhone = cachedPhone || '';
+
+      document.getElementById('profileFullName').value = initialFullName;
       document.getElementById('profileStudentId').value = studentSession.student_id || '';
-      document.getElementById('profileEmail').value = studentSession.email || '';
-      document.getElementById('profileSection').value = studentSession.section || 'BSCS-4A';
-      document.getElementById('profileDept').value = studentSession.department || 'Computer Science';
-      document.getElementById('profilePhone').value = cachedPhone || '';
+      document.getElementById('profileEmail').value = initialEmail;
+      document.getElementById('profileSection').value = initialSection;
+      document.getElementById('profileDept').value = initialDept;
+      document.getElementById('profilePhone').value = initialPhone;
 
       const initials = (studentSession.student_name || 'Candidate').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
       const avatarUrl = studentSession.avatar || localStorage.getItem(`student_avatar_${studentSession.student_id}`) || "";
@@ -6491,19 +6584,60 @@ int main() {
       const modal = document.getElementById('studentProfileModal');
       if (modal) modal.classList.add('active');
 
-      // Refresh live record from backend database so permanently saved phone number always appears
+      // Refresh live record from backend database without letting fallback defaults overwrite user changes
       try {
         const res = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data && data.success && data.student) {
-            const srvPhone = (data.student.phone && data.student.phone !== 'N/A') ? data.student.phone : (data.student.phone_number || '');
+            const srv = data.student;
+            const isFallback = Boolean(data.is_fallback || srv.is_fallback);
+            let sessionUpdated = false;
+
+            const srvPhone = (srv.phone && srv.phone !== 'N/A') ? srv.phone : (srv.phone_number || '');
             if (srvPhone) {
               studentSession.phone = srvPhone;
               studentSession.phone_number = srvPhone;
+              sessionUpdated = true;
               const pInput = document.getElementById('profilePhone');
-              if (pInput && !pInput.value.trim()) pInput.value = srvPhone;
-              else if (pInput && srvPhone !== cachedPhone) pInput.value = srvPhone;
+              if (pInput && document.activeElement !== pInput && (pInput.value.trim() === initialPhone.trim() || !pInput.value.trim())) {
+                pInput.value = srvPhone;
+              }
+            }
+
+            if (!isFallback) {
+              const srvSec = (srv.section || '').trim();
+              const srvSecTs = new Date(srv.section_updated_at || srv.updated_at || 0).getTime();
+              const locSecTs = new Date(studentSession.section_updated_at || (cached && (cached.section_updated_at || cached.updated_at)) || 0).getTime();
+              if (srvSec && (!studentSession.section || srvSecTs >= locSecTs)) {
+                studentSession.section = srvSec;
+                studentSession.class_section = srvSec;
+                studentSession.section_updated_at = srv.section_updated_at || srv.updated_at || studentSession.section_updated_at;
+                sessionUpdated = true;
+                const sInput = document.getElementById('profileSection');
+                if (sInput && document.activeElement !== sInput && sInput.value.trim() === initialSection) {
+                  sInput.value = srvSec;
+                }
+              }
+              if (srv.department && (!studentSession.department || srvSecTs >= locSecTs)) {
+                studentSession.department = srv.department;
+                sessionUpdated = true;
+                const dInput = document.getElementById('profileDept');
+                if (dInput && document.activeElement !== dInput && dInput.value.trim() === initialDept) {
+                  dInput.value = srv.department;
+                }
+              }
+              if (srv.full_name && srv.full_name !== 'Student' && (!studentSession.student_name || srvSecTs >= locSecTs)) {
+                studentSession.student_name = srv.full_name;
+                sessionUpdated = true;
+                const nInput = document.getElementById('profileFullName');
+                if (nInput && document.activeElement !== nInput && nInput.value.trim() === initialFullName) {
+                  nInput.value = srv.full_name;
+                }
+              }
+            }
+
+            if (sessionUpdated) {
               persistStudentSessionLocally();
             }
           }
@@ -6635,6 +6769,16 @@ int main() {
         return;
       }
 
+      if (!section) {
+        if (alertBox) {
+          alertBox.className = 'alert-box danger';
+          alertBox.style.display = 'block';
+          alertBox.innerText = 'Academic section is required (e.g. BSCS-4A).';
+        }
+        document.getElementById('profileSection')?.focus();
+        return;
+      }
+
       const btn = document.getElementById('btnSaveStudentProfile');
       if (btn) btn.disabled = true;
 
@@ -6660,19 +6804,33 @@ int main() {
           data = { success: false, message: 'Server responded with status ' + res.status };
         }
         if (data.success) {
-          studentSession.student_name = fullName;
-          studentSession.email = email;
-          studentSession.section = section;
-          studentSession.department = dept;
+          const savedStudent = data.student || {};
+          const confirmedSection = (savedStudent.section || section).trim();
+          const confirmedDept = (savedStudent.department || dept || studentSession.department || 'Computer Science').trim();
+          const confirmedName = (savedStudent.full_name || fullName).trim();
+          const confirmedEmail = (savedStudent.email || email).trim();
+          const nowTs = savedStudent.section_updated_at || savedStudent.updated_at || new Date().toISOString();
+
+          studentSession.student_name = confirmedName;
+          studentSession.email = confirmedEmail;
+          studentSession.section = confirmedSection;
+          studentSession.class_section = confirmedSection;
+          studentSession.section_updated_at = nowTs;
+          studentSession.updated_at = savedStudent.updated_at || nowTs;
+          studentSession.department = confirmedDept;
           studentSession.phone = phone;
           studentSession.phone_number = phone;
+
+          if (currentCandidateData) {
+            currentCandidateData.section = confirmedSection;
+            currentCandidateData.department = confirmedDept;
+            currentCandidateData.full_name = confirmedName;
+          }
+
           persistStudentSessionLocally();
+          applyStudentProfileToUI();
 
-          document.getElementById('briefingStudentName').innerText = fullName;
-          const heroStudentNameEl = document.getElementById('heroStudentName');
-          if (heroStudentNameEl) heroStudentNameEl.innerText = fullName;
-
-          const initials = fullName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
+          const initials = confirmedName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
           updateAvatarDisplays(studentSession.avatar, initials);
 
           if (alertBox) {
@@ -6706,30 +6864,68 @@ int main() {
     async function initCandidateDashboard() {
       if (!studentSession) return;
 
-      // Fetch profile from backend to ensure organized photo & phone number stay permanently synchronized
+      const cachedRec = getCachedStudentProfileRecord(studentSession.email, studentSession.student_id);
       let cachedLocalPhone = (studentSession.phone && studentSession.phone !== 'N/A') ? studentSession.phone : '';
-      if (!cachedLocalPhone) {
-        try {
-          const regMap = JSON.parse(localStorage.getItem('nigraan_registered_students') || '{}');
-          const cachedRec = regMap[(studentSession.email || '').toLowerCase()] || regMap[(studentSession.student_id || '').toUpperCase()] || JSON.parse(localStorage.getItem('nigraan_student_profile') || 'null');
-          if (cachedRec && cachedRec.phone && cachedRec.phone !== 'N/A') {
-            cachedLocalPhone = cachedRec.phone;
-            studentSession.phone = cachedLocalPhone;
-          }
-        } catch (e) {}
+      if (!cachedLocalPhone && cachedRec && cachedRec.phone && cachedRec.phone !== 'N/A') {
+        cachedLocalPhone = cachedRec.phone;
+        studentSession.phone = cachedLocalPhone;
       }
+
+      const cachedLocalSection = (studentSession.section && String(studentSession.section).trim())
+        || (cachedRec && cachedRec.section ? String(cachedRec.section).trim() : '');
+      const localSecTs = new Date(
+        studentSession.section_updated_at ||
+        studentSession.updated_at ||
+        (cachedRec && (cachedRec.section_updated_at || cachedRec.updated_at)) ||
+        0
+      ).getTime();
 
       try {
         const pRes = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, { cache: 'no-store' });
         if (pRes.ok) {
           const pData = await pRes.json();
           if (pData.success && pData.student) {
-            if (pData.student.avatar || pData.student.profile_picture) {
-              studentSession.avatar = pData.student.avatar || pData.student.profile_picture;
+            const srv = pData.student;
+            const isFallback = Boolean(pData.is_fallback || srv.is_fallback);
+            const srvSecTs = new Date(srv.section_updated_at || srv.updated_at || 0).getTime();
+            let needsServerRepair = false;
+
+            if (srv.avatar || srv.profile_picture) {
+              studentSession.avatar = srv.avatar || srv.profile_picture;
               studentSession.profile_picture = studentSession.avatar;
             }
-            if (pData.student.section) studentSession.section = pData.student.section;
-            if (pData.student.department) studentSession.department = pData.student.department;
+
+            if (isFallback) {
+              // Serverless container didn't have the student record: keep saved local section/dept/name and re-sync server
+              if (cachedLocalSection) {
+                studentSession.section = cachedLocalSection;
+                studentSession.class_section = cachedLocalSection;
+                needsServerRepair = true;
+              }
+              if (!studentSession.department && cachedRec && cachedRec.department) {
+                studentSession.department = cachedRec.department;
+              }
+            } else {
+              const srvSection = (srv.section || '').trim();
+              if (srvSection && (!cachedLocalSection || srvSecTs >= localSecTs)) {
+                studentSession.section = srvSection;
+                studentSession.class_section = srvSection;
+                studentSession.section_updated_at = srv.section_updated_at || srv.updated_at || studentSession.section_updated_at;
+                studentSession.updated_at = srv.updated_at || studentSession.updated_at;
+              } else if (cachedLocalSection && localSecTs > srvSecTs) {
+                studentSession.section = cachedLocalSection;
+                studentSession.class_section = cachedLocalSection;
+                if (srvSection !== cachedLocalSection) needsServerRepair = true;
+              }
+
+              if (srv.department && (!studentSession.department || srvSecTs >= localSecTs)) {
+                studentSession.department = srv.department;
+              }
+              if (srv.full_name && srv.full_name !== 'Student' && (!studentSession.student_name || srvSecTs >= localSecTs)) {
+                studentSession.student_name = srv.full_name;
+              }
+            }
+
             const srvPhone = (pData.student.phone && pData.student.phone !== 'N/A') ? pData.student.phone : (pData.student.phone_number || '');
             if (srvPhone) {
               studentSession.phone = srvPhone;
@@ -6737,15 +6933,21 @@ int main() {
             } else if (cachedLocalPhone) {
               studentSession.phone = cachedLocalPhone;
               studentSession.phone_number = cachedLocalPhone;
+              needsServerRepair = true;
+            }
+
+            if (needsServerRepair && studentSession.student_id) {
               fetch('/api/student/profile/update', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   student_id: studentSession.student_id,
-                  full_name: studentSession.student_name || pData.student.full_name || 'Student',
-                  email: studentSession.email || pData.student.email,
-                  phone: cachedLocalPhone,
-                  phone_number: cachedLocalPhone
+                  full_name: studentSession.student_name || srv.full_name || 'Student',
+                  email: studentSession.email || srv.email,
+                  section: studentSession.section || cachedLocalSection || 'BSCS-4A',
+                  department: studentSession.department || 'Computer Science',
+                  phone: studentSession.phone || cachedLocalPhone || '',
+                  phone_number: studentSession.phone || cachedLocalPhone || ''
                 })
               }).catch(() => {});
             }
@@ -6765,19 +6967,7 @@ int main() {
       updateAvatarDisplays(studentSession.avatar, initials);
 
       // Populate Navbar & Hero Profile Banner
-      document.getElementById('briefingStudentName').innerText = name;
-      document.getElementById('briefingStudentId').innerText = `(${studentSession.student_id})`;
-
-      const heroName = document.getElementById('heroStudentName');
-      if (heroName) heroName.innerText = name;
-      const heroId = document.getElementById('heroStudentId');
-      if (heroId) heroId.innerText = studentSession.student_id;
-      const heroSec = document.getElementById('heroStudentSection');
-      if (heroSec) heroSec.innerText = `Section: ${studentSession.section || 'BSCS-4A'}`;
-      const heroDept = document.getElementById('heroStudentDept');
-      if (heroDept) heroDept.innerText = studentSession.department || 'Computer Science';
-      const heroEmail = document.getElementById('heroStudentEmail');
-      if (heroEmail) heroEmail.innerText = studentSession.email || '';
+      applyStudentProfileToUI();
 
       // Reset access key input & alert
       const input = document.getElementById('examAccessKeyInput');
@@ -12656,12 +12846,17 @@ ${doc.innerHTML}
             console.warn('Session parse error:', e);
           }
         } else {
-          // Pre-fill email from last registered/logged in student
+          // Pre-fill email & section from last registered/logged in student
           try {
-            const lastEmail = localStorage.getItem('nigraan_student_email') || (JSON.parse(localStorage.getItem('nigraan_student_profile') || '{}').email);
+            const cached = JSON.parse(localStorage.getItem('nigraan_student_profile') || '{}');
+            const lastEmail = localStorage.getItem('nigraan_student_email') || cached.email;
             if (lastEmail) {
               const emailEl = document.getElementById('studentEmailInput');
               if (emailEl && !emailEl.value) emailEl.value = lastEmail;
+            }
+            if (cached && cached.section) {
+              const secEl = document.getElementById('studentSectionInput');
+              if (secEl && (!secEl.value || secEl.value.trim() === 'BSCS-4A')) secEl.value = cached.section;
             }
           } catch (e) {}
         }
