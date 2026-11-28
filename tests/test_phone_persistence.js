@@ -62,6 +62,7 @@ function request(method, reqPath, body) {
 
     // 1. Student registration & OTP login preserve phone permanently in DB
     console.log('\n[TEST 1] Student signup + OTP verify + DB flush phone persistence...');
+    await request('POST', '/api/test/mock-smtp', { mode: 'success' });
     const regRes = await request('POST', '/api/student/register', {
       student_id: stdId,
       full_name: 'Phone Persistence Student',
@@ -191,6 +192,7 @@ function request(method, reqPath, body) {
     console.log('🏁 ALL PERMANENT PHONE PERSISTENCE TESTS PASSED!');
     console.log('================================================================');
   } finally {
+    await request('POST', '/api/test/mock-smtp', { mode: 'reset' }).catch(() => {});
     await new Promise(resolve => server.close(resolve));
     if (backupMain !== null) fs.writeFileSync(DB_PATH, backupMain, 'utf8');
     if (backupFrontend !== null) fs.writeFileSync(FRONTEND_DB_PATH, backupFrontend, 'utf8');

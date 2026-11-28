@@ -351,91 +351,135 @@
 
             <!-- Authentication Form -->
             <form id="teacherAuthForm" action="javascript:void(0);" method="POST" onsubmit="handleTeacherAuthSubmit(event); return false;">
-              <!-- Registration Fields (hidden in Login mode) -->
-              <div id="teacherAuthRegFields" style="display: none;">
-                <div class="split-input-group">
-                  <label for="authRegFullName">Full Name *</label>
-                  <div class="split-input-icon-wrap">
-                    <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
-                      <circle cx="12" cy="7" r="4"></circle>
-                    </svg>
-                    <input type="text" id="authRegFullName" class="split-input-control has-leading-icon"
-                      placeholder="e.g. Abdul Rehman" />
+              <div id="teacherAuthMainFields">
+                <!-- Registration Fields (hidden in Login mode) -->
+                <div id="teacherAuthRegFields" style="display: none;">
+                  <div class="split-input-group">
+                    <label for="authRegFullName">Full Name *</label>
+                    <div class="split-input-icon-wrap">
+                      <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="12" cy="7" r="4"></circle>
+                      </svg>
+                      <input type="text" id="authRegFullName" class="split-input-control has-leading-icon"
+                        placeholder="e.g. Abdul Rehman" />
+                    </div>
+                  </div>
+
+                  <div class="split-input-group">
+                    <label for="authRegDept">Academic Department *</label>
+                    <div class="split-input-icon-wrap">
+                      <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M22 10v6"></path><path d="M2 10l10-5 10 5-10 5z"></path>
+                        <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+                      </svg>
+                      <input type="text" id="authRegDept" class="split-input-control has-leading-icon"
+                        placeholder="e.g. Computer Science & Engineering" />
+                    </div>
+                  </div>
+
+                  <div class="split-input-group">
+                    <label for="authRegPhone">Phone Number</label>
+                    <div class="split-input-icon-wrap">
+                      <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                      </svg>
+                      <input type="tel" id="authRegPhone" class="split-input-control has-leading-icon"
+                        placeholder="e.g. +92 300 1234567" />
+                    </div>
                   </div>
                 </div>
 
+                <!-- Username / Email Field (as in template) -->
                 <div class="split-input-group">
-                  <label for="authRegDept">Academic Department *</label>
+                  <label id="labelAuthUser" for="authUsernameInput">Email</label>
                   <div class="split-input-icon-wrap">
                     <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M22 10v6"></path><path d="M2 10l10-5 10 5-10 5z"></path>
-                      <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+                      <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
                     </svg>
-                    <input type="text" id="authRegDept" class="split-input-control has-leading-icon"
-                      placeholder="e.g. Computer Science & Engineering" />
+                    <input type="text" id="authUsernameInput" class="split-input-control has-leading-icon" required
+                      placeholder="Enter your personal email" autocomplete="username" />
                   </div>
                 </div>
 
-                <div class="split-input-group">
-                  <label for="authRegPhone">Phone Number</label>
-                  <div class="split-input-icon-wrap">
+                <!-- Password Field (with Eye Icon toggle from template) -->
+                <div class="split-input-group" style="margin-top: 1rem;">
+                  <label id="labelAuthPass" for="authPasswordInput">Password</label>
+                  <div class="split-input-wrapper split-input-icon-wrap">
                     <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                     </svg>
-                    <input type="tel" id="authRegPhone" class="split-input-control has-leading-icon"
-                      placeholder="e.g. +92 300 1234567" />
+                    <input type="password" id="authPasswordInput" class="split-input-control has-leading-icon" required
+                      placeholder="Enter your password" autocomplete="current-password" style="padding-right: 40px;" />
+                    <button type="button" id="teacherPassToggle" class="pass-toggle-btn"
+                      onclick="toggleTeacherPasswordVisibility()" title="Toggle password visibility">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path
+                          d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24">
+                        </path>
+                        <line x1="1" y1="1" x2="23" y2="23"></line>
+                      </svg>
+                    </button>
                   </div>
                 </div>
-              </div>
 
-              <!-- Username / Email Field (as in template) -->
-              <div class="split-input-group">
-                <label id="labelAuthUser" for="authUsernameInput">Email</label>
-                <div class="split-input-icon-wrap">
-                  <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect width="20" height="16" x="2" y="4" rx="2"></rect>
-                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
-                  </svg>
-                  <input type="text" id="authUsernameInput" class="split-input-control has-leading-icon" required
-                    placeholder="Enter your personal email" autocomplete="username" />
-                </div>
-              </div>
-
-              <!-- Password Field (with Eye Icon toggle from template) -->
-              <div class="split-input-group" style="margin-top: 1rem;">
-                <label id="labelAuthPass" for="authPasswordInput">Password</label>
-                <div class="split-input-wrapper split-input-icon-wrap">
-                  <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                  </svg>
-                  <input type="password" id="authPasswordInput" class="split-input-control has-leading-icon" required
-                    placeholder="Enter your password" autocomplete="current-password" style="padding-right: 40px;" />
-                  <button type="button" id="teacherPassToggle" class="pass-toggle-btn"
-                    onclick="toggleTeacherPasswordVisibility()" title="Toggle password visibility">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-                      stroke-linecap="round" stroke-linejoin="round">
-                      <path
-                        d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24">
-                      </path>
-                      <line x1="1" y1="1" x2="23" y2="23"></line>
+                <!-- Confirm Password Field (shown during registration only) -->
+                <div id="teacherConfirmPassGroup" class="split-input-group" style="display: none; margin-top: 1rem;">
+                  <label for="authRegConfirmPassword">Confirm Password *</label>
+                  <div class="split-input-wrapper split-input-icon-wrap">
+                    <svg class="split-input-leading-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                     </svg>
-                  </button>
+                    <input type="password" id="authRegConfirmPassword" class="split-input-control has-leading-icon"
+                      placeholder="Re-enter your password" autocomplete="new-password" style="padding-right: 40px;" />
+                    <button type="button" id="teacherConfirmPassToggle" class="pass-toggle-btn"
+                      onclick="togglePasswordInputVisibility('authRegConfirmPassword', 'teacherConfirmPassToggle')" title="Toggle password visibility">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path
+                          d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24">
+                        </path>
+                        <line x1="1" y1="1" x2="23" y2="23"></line>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Forgot Password Link -->
+                <div id="teacherForgotLinkWrap" style="display: flex; justify-content: flex-end; margin-top: 0.65rem; margin-bottom: 1.5rem;">
+                  <a href="javascript:void(0)" onclick="openTeacherForgotPasswordModal()" class="forgot-pass-link">
+                    Forgot Password?
+                  </a>
+                </div>
+
+                <!-- Primary Purple Pill Button matching the screenshot -->
+                <button type="submit" id="btnSubmitTeacherAuth" class="btn-split-purple">
+                  Login
+                </button>
+              </div>
+
+              <!-- Step 2: 6-Digit Email OTP Verification for New Faculty Registration -->
+              <div id="teacherOtpStep" style="display: none;">
+                <div style="background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.28); border-radius: 10px; padding: 0.9rem; margin-bottom: 1rem; font-size: 0.84rem; line-height: 1.5; color: var(--text-main);">
+                  We sent a 6-digit verification code to <strong id="teacherOtpSentEmail"></strong>. Enter it below to verify your email and activate your account.
+                </div>
+                <div class="split-input-group">
+                  <label for="teacherRegOtpInput">6-Digit Email Verification Code *</label>
+                  <input type="text" id="teacherRegOtpInput" class="split-input-control" maxlength="6" inputmode="numeric"
+                    placeholder="000000" style="text-align: center; font-family: monospace; font-size: 1.35rem; font-weight: 800; letter-spacing: 0.4rem;" />
+                </div>
+                <button type="button" id="btnVerifyTeacherOtp" class="btn-split-purple" style="margin-top: 1rem;" onclick="verifyTeacherOtpAndRegister()">
+                  Verify Email & Create Account
+                </button>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.9rem; gap: 0.5rem;">
+                  <button type="button" class="split-pill-toggle-btn" onclick="backToTeacherRegForm()">← Edit Details</button>
+                  <button type="button" id="btnResendTeacherOtp" class="split-pill-toggle-btn" onclick="resendTeacherRegisterOtp()">Resend Code</button>
                 </div>
               </div>
-
-              <!-- Forgot Password Link -->
-              <div style="display: flex; justify-content: flex-end; margin-top: 0.65rem; margin-bottom: 1.5rem;">
-                <a href="javascript:void(0)" onclick="openTeacherForgotPasswordModal()" class="forgot-pass-link">
-                  Forgot Password?
-                </a>
-              </div>
-
-              <!-- Primary Purple Pill Button matching the screenshot -->
-              <button type="submit" id="btnSubmitTeacherAuth" class="btn-split-purple">
-                Login
-              </button>
             </form>
           </div>
 
@@ -3075,18 +3119,90 @@ int main() {
     }
 
     function isCurrentUserAdmin() {
-      if (!currentTeacher) return false;
-      const u = (currentTeacher.username || '').toLowerCase();
-      const r = (currentTeacher.role || '').toLowerCase();
-      return u === 'admin' || r.includes('admin');
+      // Strict per-teacher isolation: no instructor shares or sees another teacher's private classes, subjects, or exams
+      return false;
+    }
+
+    function getTeacherStorageScopeKey() {
+      if (!currentTeacher) return '';
+      const raw = (currentTeacher.email || currentTeacher.username || currentTeacher.teacher_id || currentTeacher.id || '')
+        .toString()
+        .trim()
+        .toLowerCase();
+      return raw.replace(/[^a-z0-9]/g, '_');
+    }
+
+    function scopedLocalKey(baseKey) {
+      const scope = getTeacherStorageScopeKey();
+      return scope ? `${baseKey}__${scope}` : baseKey;
+    }
+
+    function isTeacherIdentityMaster(teacher) {
+      if (!teacher) return false;
+      const u = (teacher.username || '').trim().toLowerCase();
+      const e = (teacher.email || '').trim().toLowerCase();
+      return u === 'admin' || e === 'abdulrehmanhamid107@gmail.com';
+    }
+
+    function isRecordOwnedByCurrentTeacher(rec, teacher) {
+      const t = teacher || currentTeacher;
+      if (!rec) return false;
+      if (!t) return true;
+      const tUser = (t.username || '').trim().toLowerCase();
+      const tEmail = (t.email || '').trim().toLowerCase();
+      const tId = (t.teacher_id || t.id || '').toString().trim().toLowerCase();
+      const tName = cleanFacultyName(t.full_name || t.name || '');
+
+      const rUser = (rec.teacher_username || rec.instructor_username || rec.author_username || rec.created_by || rec.username || '').trim().toLowerCase();
+      const rEmail = (rec.teacher_email || '').trim().toLowerCase();
+      const rTid = (rec.teacher_id || '').toString().trim().toLowerCase();
+      const rawRName = (rec.teacher_name || rec.assigned_by || rec.instructor || rec.author || '').trim();
+      const rName = cleanFacultyName(rawRName);
+
+      if (rEmail || rUser || rTid) {
+        if (tEmail && rEmail && tEmail === rEmail) return true;
+        if (tUser && rUser && tUser === rUser) return true;
+        if (tEmail && rUser && tEmail === rUser) return true;
+        if (tUser && rEmail && tUser === rEmail) return true;
+        if (tId && rTid && tId === rTid) return true;
+        return false;
+      }
+
+      if (rName === 'courseinstructor' || rName === 'facultyinstructor' || !rName) return false;
+      return Boolean(tName && rName === tName);
+    }
+
+    function isSubjectOwnedByTeacher(subj, teacher) {
+      return isRecordOwnedByCurrentTeacher(subj, teacher);
+    }
+
+    function isClassOwnedByTeacher(cls, teacher) {
+      const t = teacher || currentTeacher;
+      if (!cls) return false;
+      if (!t) return true;
+      if (cls.teacher_email || cls.teacher_username || cls.teacher_id) {
+        return isRecordOwnedByCurrentTeacher(cls, t);
+      }
+      const cNameUpper = (cls.name || '').trim().toUpperCase();
+      const cId = String(cls.id || '').trim();
+      const mySubjects = getTeacherSubjects();
+      if (mySubjects.some(s => (s.classes || []).some(sc => (cId && sc.id === cId) || (cNameUpper && (sc.name || '').trim().toUpperCase() === cNameUpper)))) {
+        return true;
+      }
+      const myQuizzes = getTeacherQuizzes();
+      if (myQuizzes.some(q => (cId && q.class_id === cId) || (cNameUpper && (q.class_section || '').trim().toUpperCase() === cNameUpper))) {
+        return true;
+      }
+      const myLabs = getTeacherLabs();
+      if (myLabs.some(l => (cId && l.class_id === cId) || (cNameUpper && (l.class_section || '').trim().toUpperCase() === cNameUpper))) {
+        return true;
+      }
+      return false;
     }
 
     function isQuizOwnedByTeacher(quiz, teacher) {
       if (!quiz) return false;
       if (!teacher) return true;
-      const u = (teacher.username || '').toLowerCase();
-      const r = (teacher.role || '').toLowerCase();
-      if (u === 'admin' || r.includes('admin')) return true;
 
       const tUser = (teacher.username || '').trim().toLowerCase();
       const tEmail = (teacher.email || '').trim().toLowerCase();
@@ -3100,8 +3216,13 @@ int main() {
       // Exclude generic template/seed placeholder authors from matching regular teachers
       if (qName === 'courseinstructor' || qName === 'facultyinstructor') return false;
 
-      if (tUser && qUser && tUser === qUser) return true;
-      if (tEmail && qEmail && tEmail === qEmail) return true;
+      if (qEmail || qUser) {
+        if (tUser && qUser && tUser === qUser) return true;
+        if (tEmail && qEmail && tEmail === qEmail) return true;
+        if (tEmail && qUser && tEmail === qUser) return true;
+        if (tUser && qEmail && tUser === qEmail) return true;
+        return false;
+      }
       if (tName && qName && (tName === qName)) return true;
 
       return false;
@@ -3110,9 +3231,6 @@ int main() {
     function isLabOwnedByTeacher(lab, teacher) {
       if (!lab) return false;
       if (!teacher) return true;
-      const u = (teacher.username || '').toLowerCase();
-      const r = (teacher.role || '').toLowerCase();
-      if (u === 'admin' || r.includes('admin')) return true;
 
       const tUser = (teacher.username || '').trim().toLowerCase();
       const tEmail = (teacher.email || '').trim().toLowerCase();
@@ -3125,8 +3243,13 @@ int main() {
 
       if (lName === 'courseinstructor' || lName === 'facultyinstructor') return false;
 
-      if (tUser && lUser && tUser === lUser) return true;
-      if (tEmail && lEmail && tEmail === lEmail) return true;
+      if (lEmail || lUser) {
+        if (tUser && lUser && tUser === lUser) return true;
+        if (tEmail && lEmail && tEmail === lEmail) return true;
+        if (tEmail && lUser && tEmail === lUser) return true;
+        if (tUser && lEmail && tUser === lEmail) return true;
+        return false;
+      }
       if (tName && lName && (tName === lName)) return true;
 
       return false;
@@ -3135,21 +3258,19 @@ int main() {
     function isSubmissionOwnedByTeacher(sub, teacher) {
       if (!sub) return false;
       if (!teacher) return true;
-      const u = (teacher.username || '').toLowerCase();
-      const r = (teacher.role || '').toLowerCase();
-      if (u === 'admin' || r.includes('admin')) return true;
+      const u = (teacher.username || '').trim().toLowerCase();
 
       // Direct teacher properties on submission
-      if (sub.teacher_username && sub.teacher_username.toLowerCase() === u) return true;
+      if (sub.teacher_username && u && sub.teacher_username.toLowerCase() === u) return true;
       if (sub.teacher_email && (teacher.email || '').toLowerCase() === sub.teacher_email.toLowerCase()) return true;
       if (sub.teacher_name) {
         const tName = typeof cleanFacultyName === 'function' ? cleanFacultyName(teacher.name || teacher.full_name || '') : (teacher.name || teacher.full_name || '').toLowerCase();
         const sName = typeof cleanFacultyName === 'function' ? cleanFacultyName(sub.teacher_name) : sub.teacher_name.toLowerCase();
-        if (tName && sName && tName === sName) return true;
+        if (tName && sName && sName !== 'courseinstructor' && sName !== 'facultyinstructor' && tName === sName) return true;
       }
 
       if (sub.quiz_id) {
-        if (currentQuiz && currentQuiz.id === sub.quiz_id) return true;
+        if (currentQuiz && currentQuiz.id === sub.quiz_id && isQuizOwnedByTeacher(currentQuiz, teacher)) return true;
         const matchedQuiz = (allQuizzesList || []).find(q => q.id === sub.quiz_id);
         if (matchedQuiz) return isQuizOwnedByTeacher(matchedQuiz, teacher);
       }
@@ -3157,30 +3278,36 @@ int main() {
         const matchedLab = (labsList || []).find(l => l.id === sub.lab_id);
         if (matchedLab) return isLabOwnedByTeacher(matchedLab, teacher);
       }
-      if (sub.class_section) {
-        const myClasses = typeof getTeacherClasses === 'function' ? getTeacherClasses() : [];
-        if (myClasses.some(c => (c.name || '').toLowerCase() === sub.class_section.toLowerCase())) return true;
-      }
       return false;
     }
 
     function getTeacherQuizzes() {
-      if (!currentTeacher || isCurrentUserAdmin()) return allQuizzesList || [];
+      if (!currentTeacher) return allQuizzesList || [];
       return (allQuizzesList || []).filter(q => isQuizOwnedByTeacher(q, currentTeacher));
     }
 
     function getTeacherLabs() {
-      if (!currentTeacher || isCurrentUserAdmin()) return labsList || [];
+      if (!currentTeacher) return labsList || [];
       return (labsList || []).filter(l => isLabOwnedByTeacher(l, currentTeacher));
     }
 
+    function getTeacherSubjects() {
+      if (!currentTeacher) return labSubjectsList || [];
+      return (labSubjectsList || []).filter(s => isSubjectOwnedByTeacher(s, currentTeacher));
+    }
+
+    function getTeacherClasses() {
+      if (!currentTeacher) return academicClassesList || [];
+      return (academicClassesList || []).filter(c => isClassOwnedByTeacher(c, currentTeacher));
+    }
+
     function getTeacherSubmissions() {
-      if (!currentTeacher || isCurrentUserAdmin()) return submissionsList || [];
+      if (!currentTeacher) return submissionsList || [];
       return (submissionsList || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
     }
 
     function getTeacherLabSubmissions() {
-      if (!currentTeacher || isCurrentUserAdmin()) return allLabSubmissions || [];
+      if (!currentTeacher) return allLabSubmissions || [];
       return (allLabSubmissions || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
     }
 
@@ -3195,9 +3322,7 @@ int main() {
         sess.draft_dev_cpp
       );
       if (!hasExamActive) return false;
-
-      // Administrator can view all active candidates taking exams
-      if (!teacher || isCurrentUserAdmin()) return true;
+      if (!teacher) return true;
 
       const tUser = (teacher.username || '').trim().toLowerCase();
       const tEmail = (teacher.email || '').trim().toLowerCase();
@@ -3326,11 +3451,62 @@ int main() {
       refreshQuestionBankCount();
     }
 
+    let pendingTeacherRegistration = null;
+    let teacherOtpResendInterval = null;
+
+    function resetTeacherOtpStepUI() {
+      const mainFields = document.getElementById('teacherAuthMainFields');
+      const otpStep = document.getElementById('teacherOtpStep');
+      const otpInput = document.getElementById('teacherRegOtpInput');
+      if (mainFields) mainFields.style.display = 'block';
+      if (otpStep) otpStep.style.display = 'none';
+      if (otpInput) otpInput.value = '';
+      if (teacherOtpResendInterval) {
+        clearInterval(teacherOtpResendInterval);
+        teacherOtpResendInterval = null;
+      }
+      pendingTeacherRegistration = null;
+    }
+
+    function startTeacherOtpResendTimer() {
+      const btn = document.getElementById('btnResendTeacherOtp');
+      if (!btn) return;
+      if (teacherOtpResendInterval) clearInterval(teacherOtpResendInterval);
+      let secs = 60;
+      btn.disabled = true;
+      btn.innerText = `Resend Code (${secs}s)`;
+      teacherOtpResendInterval = setInterval(() => {
+        secs -= 1;
+        if (secs <= 0) {
+          clearInterval(teacherOtpResendInterval);
+          teacherOtpResendInterval = null;
+          btn.disabled = false;
+          btn.innerText = 'Resend Code';
+        } else {
+          btn.innerText = `Resend Code (${secs}s)`;
+        }
+      }, 1000);
+    }
+
+    function backToTeacherRegForm() {
+      const mainFields = document.getElementById('teacherAuthMainFields');
+      const otpStep = document.getElementById('teacherOtpStep');
+      if (mainFields) mainFields.style.display = 'block';
+      if (otpStep) otpStep.style.display = 'none';
+      if (teacherOtpResendInterval) {
+        clearInterval(teacherOtpResendInterval);
+        teacherOtpResendInterval = null;
+      }
+    }
+
     function switchTeacherAuthGate(mode) {
       authGateMode = mode;
+      resetTeacherOtpStepUI();
       const tabLogin = document.getElementById('tabTeacherAuthLogin');
       const tabRegister = document.getElementById('tabTeacherAuthRegister');
       const regFields = document.getElementById('teacherAuthRegFields');
+      const confirmPassGroup = document.getElementById('teacherConfirmPassGroup');
+      const forgotLinkWrap = document.getElementById('teacherForgotLinkWrap');
       const title = document.getElementById('teacherAuthTitle');
       const desc = document.getElementById('teacherAuthDesc');
       const labelUser = document.getElementById('labelAuthUser');
@@ -3355,12 +3531,16 @@ int main() {
       const deptInput = document.getElementById('authRegDept');
       const labelPass = document.getElementById('labelAuthPass');
       const passInput = document.getElementById('authPasswordInput');
+      const confirmPassInput = document.getElementById('authRegConfirmPassword');
 
       if (mode === 'login') {
         if (tabLogin) tabLogin.classList.add('active');
         if (tabRegister) tabRegister.classList.remove('active');
         if (regFields) regFields.style.display = 'none';
+        if (confirmPassGroup) confirmPassGroup.style.display = 'none';
+        if (forgotLinkWrap) forgotLinkWrap.style.display = 'flex';
         if (fullNameInput) fullNameInput.required = false;
+        if (confirmPassInput) { confirmPassInput.required = false; confirmPassInput.value = ''; }
         if (emailInput) {
           emailInput.required = false;
           emailInput.placeholder = 'Enter your email address';
@@ -3378,7 +3558,10 @@ int main() {
         if (tabLogin) tabLogin.classList.remove('active');
         if (tabRegister) tabRegister.classList.add('active');
         if (regFields) regFields.style.display = 'block';
+        if (confirmPassGroup) confirmPassGroup.style.display = 'block';
+        if (forgotLinkWrap) forgotLinkWrap.style.display = 'none';
         if (fullNameInput) fullNameInput.required = true;
+        if (confirmPassInput) confirmPassInput.required = true;
         if (emailInput) {
           emailInput.required = false;
           emailInput.placeholder = 'Enter your personal email';
@@ -3760,7 +3943,7 @@ int main() {
           const res = await fetch('/api/teacher/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify({ username, email: username, password })
           });
           let data = {};
           try {
@@ -3771,15 +3954,16 @@ int main() {
           if (data.success && data.teacher) {
             const emailKey = (data.teacher.email || username).toLowerCase();
             const userKey = (data.teacher.username || username || '').toLowerCase();
+            const isMasterAcct = isTeacherIdentityMaster(data.teacher);
             const srvPhoto = (data.teacher.profile_picture && data.teacher.profile_picture.startsWith('data:image/'))
               ? data.teacher.profile_picture
               : (data.teacher.avatar && data.teacher.avatar.startsWith('data:image/') ? data.teacher.avatar : '');
             const locPhoto = getCachedTeacherAvatarFromLocal(data.teacher) ||
               localStorage.getItem('teacher_avatar_' + emailKey) ||
               (userKey ? localStorage.getItem('teacher_avatar_' + userKey) : '') ||
-              localStorage.getItem('teacher_avatar_master') || '';
+              (isMasterAcct ? (localStorage.getItem('teacher_avatar_master') || '') : '');
             const removedAt = (emailKey && localStorage.getItem('teacher_avatar_removed_' + emailKey)) ||
-                              localStorage.getItem('teacher_avatar_removed_master') || '';
+                              (isMasterAcct ? (localStorage.getItem('teacher_avatar_removed_master') || '') : '');
             const srvTs = new Date(data.teacher.photo_updated_at || data.teacher.updated_at || 0).getTime();
             const locTs = new Date(localStorage.getItem('teacher_avatar_updated_at') || 0).getTime();
             const wasRemoved = removedAt && new Date(removedAt).getTime() > srvTs;
@@ -3790,6 +3974,8 @@ int main() {
             }
 
             currentTeacher = {
+              id: data.teacher.id || data.teacher.teacher_id || '',
+              teacher_id: data.teacher.teacher_id || data.teacher.id || '',
               username: data.teacher.username,
               full_name: data.teacher.name || data.teacher.full_name,
               email: data.teacher.email,
@@ -3802,6 +3988,12 @@ int main() {
               profile_picture: cachedPhoto,
               avatar: cachedPhoto
             };
+            lastTeacherDashDigest = '';
+            currentQuiz = null;
+            currentExamClass = null;
+            currentExamSubject = null;
+            currentLabClass = null;
+            currentLabSubject = null;
             if (cachedPhoto) {
               await persistTeacherAvatarEverywhere(currentTeacher, cachedPhoto);
             } else {
@@ -3824,26 +4016,6 @@ int main() {
               alertBox.style.display = 'block';
               alertBox.className = 'auth-alert error';
               if (res.status === 404 || data.not_registered) {
-                // Auto-repair from cached registration credentials if present
-                let savedCred = null;
-                try {
-                  const regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
-                  savedCred = regTeachers[username.toLowerCase()];
-                } catch(e){}
-                if (savedCred && savedCred.password === password) {
-                  submitBtn.innerHTML = '⏳ Restoring Account...';
-                  try {
-                    const autoReg = await fetch('/api/teacher/register', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify(savedCred)
-                    });
-                    if (autoReg.ok) {
-                      return loginTeacher();
-                    }
-                  } catch(e){}
-                }
-
                 const notRegTeacherMsg = (data.message && !data.message.includes('Server responded with status'))
                   ? data.message
                   : `Instructor account [${username}] was not found in registered faculty. Please register first.`;
@@ -3865,20 +4037,21 @@ int main() {
           submitBtn.innerHTML = 'Login';
         }
       } else {
-        // Registration Mode
+        // Registration Mode (Step 1: Security Validation + Email OTP Dispatch)
         const fullNameInput = document.getElementById('authRegFullName');
         const emailInput = document.getElementById('authUsernameInput');
         const deptInput = document.getElementById('authRegDept');
         const phoneInput = document.getElementById('authRegPhone');
+        const confirmPassInput = document.getElementById('authRegConfirmPassword');
         const usernameInput = document.getElementById('authUsernameInput');
 
         let full_name = fullNameInput ? fullNameInput.value.trim() : '';
         let email = emailInput ? emailInput.value.trim() : '';
         let department = deptInput ? deptInput.value.trim() : '';
         let phone = phoneInput ? phoneInput.value.trim() : '';
+        const confirmPassword = confirmPassInput ? confirmPassInput.value.trim() : '';
         let userVal = username || '';
 
-        // Smart field fallback: auto-detect email/username from auth inputs
         if (!email && userVal) {
           email = userVal;
         }
@@ -3889,104 +4062,92 @@ int main() {
           department = 'Computer Science & Engineering';
         }
 
-        if (!full_name || !email || !userVal || !password) {
+        const showRegError = (msg, focusEl) => {
           if (alertBox) {
             alertBox.style.display = 'block';
             alertBox.className = 'auth-alert error';
-            alertBox.innerText = 'Please fill out all registration fields: Full Name, Department, Email, and Password.';
+            alertBox.innerText = msg;
           }
-          if (!full_name && fullNameInput) fullNameInput.focus();
-          else if (!userVal && usernameInput) usernameInput.focus();
-          else if (!password) document.getElementById('authPasswordInput')?.focus();
+          if (focusEl) focusEl.focus();
           submitBtn.disabled = false;
           submitBtn.innerHTML = 'Sign up';
-          return;
+        };
+
+        if (!full_name || !email || !userVal || !password) {
+          return showRegError(
+            'Please fill out all registration fields: Full Name, Department, Email, and Password.',
+            !full_name ? fullNameInput : (!userVal ? usernameInput : document.getElementById('authPasswordInput'))
+          );
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+          return showRegError('⚠️ Please enter a valid faculty email address.', emailInput);
         }
 
         if (password.length < 8) {
-          if (alertBox) {
-            alertBox.style.display = 'block';
-            alertBox.className = 'auth-alert error';
-            alertBox.innerText = '⚠️ Password must be at least 8 characters long.';
-          }
-          document.getElementById('authPasswordInput')?.focus();
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = 'Sign up';
-          return;
+          return showRegError('⚠️ Password must be at least 8 characters long.', document.getElementById('authPasswordInput'));
         }
 
         if (!/[A-Z]/.test(password)) {
-          if (alertBox) {
-            alertBox.style.display = 'block';
-            alertBox.className = 'auth-alert error';
-            alertBox.innerText = '⚠️ Password must contain at least one uppercase letter (A-Z).';
-          }
-          document.getElementById('authPasswordInput')?.focus();
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = 'Sign up';
-          return;
+          return showRegError('⚠️ Password must contain at least one uppercase letter (A-Z).', document.getElementById('authPasswordInput'));
         }
 
+        if (confirmPassInput && password !== confirmPassword) {
+          return showRegError('⚠️ Password and Confirm Password do not match.', confirmPassInput);
+        }
+
+        const regPayload = {
+          full_name,
+          email: email.toLowerCase(),
+          department,
+          username: userVal.toLowerCase(),
+          password,
+          confirm_password: confirmPassword || password,
+          phone
+        };
+
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '⏳ Registering Account...';
+        submitBtn.innerHTML = '⏳ Sending Verification Code...';
         try {
-          const res = await fetch('/api/teacher/register', {
+          const otpRes = await fetch('/api/teacher/request-otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ full_name, email, department, username: userVal, password, phone })
+            body: JSON.stringify(regPayload)
           });
-          let data = {};
+          let otpData = {};
           try {
-            data = await res.json();
+            otpData = await otpRes.json();
           } catch (e) {
-            data = { success: false, message: 'Server responded with status ' + res.status };
+            otpData = { success: false, message: 'Server responded with status ' + otpRes.status };
           }
-          if (data.success && data.teacher) {
-            const emailKey = (data.teacher.email || userVal).toLowerCase();
-            const cachedPhoto = currentTeacher?.profile_picture ||
-              data.teacher.profile_picture ||
-              data.teacher.avatar ||
-              localStorage.getItem('teacher_avatar_' + emailKey) ||
-              localStorage.getItem('teacher_avatar_master') || '';
-
-            currentTeacher = {
-              username: data.teacher.username,
-              full_name: data.teacher.full_name,
-              email: data.teacher.email,
-              department: data.teacher.department,
-              role: 'Instructor / Examiner',
-              profile_picture: cachedPhoto,
-              avatar: cachedPhoto
+          if (otpRes.ok && otpData.success) {
+            pendingTeacherRegistration = {
+              payload: regPayload,
+              otp_token: otpData.otp_token || ''
             };
-            if (cachedPhoto) {
-              try {
-                localStorage.setItem('teacher_avatar_' + emailKey, cachedPhoto);
-                localStorage.setItem('teacher_avatar_master', cachedPhoto);
-              } catch(e) {}
+            const mainFields = document.getElementById('teacherAuthMainFields');
+            const otpStep = document.getElementById('teacherOtpStep');
+            const sentEmailEl = document.getElementById('teacherOtpSentEmail');
+            const otpInputEl = document.getElementById('teacherRegOtpInput');
+            if (mainFields) mainFields.style.display = 'none';
+            if (otpStep) otpStep.style.display = 'block';
+            if (sentEmailEl) sentEmailEl.innerText = regPayload.email;
+            if (otpInputEl) {
+              otpInputEl.value = '';
+              setTimeout(() => otpInputEl.focus(), 50);
             }
-            localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
-            // Cache credentials and profile for zero-friction persistence
-            const teacherCred = {
-              username: userVal,
-              email,
-              full_name,
-              department,
-              phone,
-              password
-            };
-            try {
-              let regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
-              regTeachers[email.toLowerCase()] = teacherCred;
-              regTeachers[userVal.toLowerCase()] = teacherCred;
-              localStorage.setItem('nigraan_registered_teachers', JSON.stringify(regTeachers));
-            } catch(e){}
-            showTeacherDashboard();
-            showToast(`Faculty [${currentTeacher.full_name}] registered successfully!`);
+            if (alertBox) {
+              alertBox.style.display = 'block';
+              alertBox.className = 'auth-alert info';
+              alertBox.innerText = otpData.message || `Verification code sent to ${regPayload.email}.`;
+            }
+            startTeacherOtpResendTimer();
+            showToast(`Verification code sent to ${regPayload.email}`);
           } else {
             if (alertBox) {
               alertBox.style.display = 'block';
               alertBox.className = 'auth-alert error';
-              alertBox.innerText = '❌ ' + (data.message || 'Registration failed.');
+              alertBox.innerText = '❌ ' + (otpData.message || 'Could not send email verification code.');
             }
           }
         } catch (err) {
@@ -4002,15 +4163,164 @@ int main() {
       }
     }
 
+    async function resendTeacherRegisterOtp() {
+      if (!pendingTeacherRegistration || !pendingTeacherRegistration.payload) return;
+      const btn = document.getElementById('btnResendTeacherOtp');
+      const alertBox = document.getElementById('teacherAuthAlert');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/teacher/request-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pendingTeacherRegistration.payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          pendingTeacherRegistration.otp_token = data.otp_token || '';
+          startTeacherOtpResendTimer();
+          if (alertBox) {
+            alertBox.style.display = 'block';
+            alertBox.className = 'auth-alert info';
+            alertBox.innerText = data.message || 'Verification code re-sent.';
+          }
+          showToast('New verification code dispatched!');
+        } else {
+          if (btn) btn.disabled = false;
+          if (alertBox) {
+            alertBox.style.display = 'block';
+            alertBox.className = 'auth-alert error';
+            alertBox.innerText = '❌ ' + (data.message || 'Failed to resend code.');
+          }
+        }
+      } catch (err) {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function verifyTeacherOtpAndRegister() {
+      if (!pendingTeacherRegistration || !pendingTeacherRegistration.payload) {
+        backToTeacherRegForm();
+        return;
+      }
+      const alertBox = document.getElementById('teacherAuthAlert');
+      const verifyBtn = document.getElementById('btnVerifyTeacherOtp');
+      const otpInput = document.getElementById('teacherRegOtpInput');
+      const otpCode = (otpInput ? otpInput.value : '').trim();
+      if (!/^\d{6}$/.test(otpCode)) {
+        if (alertBox) {
+          alertBox.style.display = 'block';
+          alertBox.className = 'auth-alert error';
+          alertBox.innerText = '⚠️ Please enter the 6-digit verification code from your email.';
+        }
+        if (otpInput) otpInput.focus();
+        return;
+      }
+
+      if (verifyBtn) {
+        verifyBtn.disabled = true;
+        verifyBtn.innerHTML = '⏳ Verifying & Creating Account...';
+      }
+      try {
+        const payload = pendingTeacherRegistration.payload;
+        const res = await fetch('/api/teacher/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...payload,
+            otp: otpCode,
+            otp_token: pendingTeacherRegistration.otp_token,
+            require_otp: true
+          })
+        });
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
+        if (data.success && data.teacher) {
+          const emailKey = (data.teacher.email || payload.email).toLowerCase();
+          const isMasterAcct = isTeacherIdentityMaster(data.teacher);
+          const cachedPhoto = data.teacher.profile_picture ||
+            data.teacher.avatar ||
+            localStorage.getItem('teacher_avatar_' + emailKey) ||
+            (isMasterAcct ? (localStorage.getItem('teacher_avatar_master') || '') : '');
+
+          currentTeacher = {
+            id: data.teacher.id || data.teacher.teacher_id || '',
+            teacher_id: data.teacher.teacher_id || data.teacher.id || '',
+            username: data.teacher.username,
+            full_name: data.teacher.full_name,
+            email: data.teacher.email,
+            department: data.teacher.department,
+            phone: data.teacher.phone || payload.phone || '',
+            role: 'Instructor / Examiner',
+            profile_picture: cachedPhoto,
+            avatar: cachedPhoto
+          };
+          lastTeacherDashDigest = '';
+          currentQuiz = null;
+          currentExamClass = null;
+          currentExamSubject = null;
+          currentLabClass = null;
+          currentLabSubject = null;
+          if (cachedPhoto) {
+            try {
+              localStorage.setItem('teacher_avatar_' + emailKey, cachedPhoto);
+              if (isMasterAcct) localStorage.setItem('teacher_avatar_master', cachedPhoto);
+            } catch(e) {}
+          }
+          localStorage.setItem('nigraan_teacher', JSON.stringify(currentTeacher));
+          resetTeacherOtpStepUI();
+          showTeacherDashboard();
+          showToast(`Faculty [${currentTeacher.full_name}] verified & registered successfully!`);
+        } else {
+          if (alertBox) {
+            alertBox.style.display = 'block';
+            alertBox.className = 'auth-alert error';
+            alertBox.innerText = '❌ ' + (data.message || 'Verification failed.');
+          }
+        }
+      } catch (err) {
+        if (alertBox) {
+          alertBox.style.display = 'block';
+          alertBox.className = 'auth-alert error';
+          alertBox.innerText = '❌ Network error connecting to server: ' + err.message;
+        }
+      } finally {
+        if (verifyBtn) {
+          verifyBtn.disabled = false;
+          verifyBtn.innerHTML = 'Verify Email & Create Account';
+        }
+      }
+    }
+
     function logoutTeacher() {
       localStorage.removeItem('nigraan_teacher');
       localStorage.removeItem('eduguard_teacher');
+      localStorage.removeItem('nigraan_teacher_auth_token');
       currentTeacher = null;
       currentQuiz = null;
       currentExamClass = null;
       currentExamSubject = null;
       currentLabClass = null;
       currentLabSubject = null;
+      academicClassesList = [];
+      labSubjectsList = [];
+      allQuizzesList = [];
+      labsList = [];
+      questionBankData = [];
+      questionBankTopics = [];
+      submissionsList = [];
+      allLabSubmissions = [];
+      currentClassStudents = [];
+      currentLabSubmissions = [];
+      studentsList = [];
+      activeSessions = {};
+      classRosterCountsList = [];
+      activeLabId = null;
+      lastTeacherDashDigest = '';
+      resetTeacherOtpStepUI();
       closeModal('teacherProfileModal');
       showTeacherAuthGate('login');
       const alertBox = document.getElementById('teacherAuthAlert');
@@ -4727,14 +5037,21 @@ int main() {
       } catch (err) { }
     }
 
+    let isFetchingTeacherData = false;
+    let lastTeacherDashDigest = '';
+
     // Fetch All Data from Shared Server & nigraan_database.json
-    async function fetchTeacherData() {
+    async function fetchTeacherData(force = false) {
       if (!currentTeacher) return;
+      if (!force && document.hidden) return;
+      if (isFetchingTeacherData) return;
+      isFetchingTeacherData = true;
       const pollStartTime = Date.now();
       try {
         const tEmail = encodeURIComponent(currentTeacher.email || '');
         const tUser = encodeURIComponent(currentTeacher.username || '');
-        const res = await fetch(`/api/teacher/dashboard-data?teacher_email=${tEmail}&teacher_username=${tUser}&t=${pollStartTime}`, { cache: 'no-store' });
+        const tId = encodeURIComponent(currentTeacher.id || currentTeacher.teacher_id || '');
+        const res = await fetch(`/api/teacher/dashboard-data?teacher_email=${tEmail}&teacher_username=${tUser}&teacher_id=${tId}&t=${pollStartTime}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to fetch data');
         const data = await res.json();
 
@@ -4742,6 +5059,20 @@ int main() {
         if (pollStartTime < lastTeacherMutationTs) return;
 
         if (data.success) {
+          const nextDigest = JSON.stringify({
+            as: Object.keys(data.active_sessions || {}).length,
+            sub: (data.submissions || []).length,
+            q: (data.quizzes || []).map(x => `${x.id}:${x.updated_at || ''}`),
+            l: (data.labs || []).map(x => `${x.id}:${x.updated_at || ''}`),
+            ls: (data.lab_subjects || []).map(x => `${x.id}:${(x.classes || []).length}:${x.updated_at || ''}`),
+            c: (data.classes || []).map(x => `${x.id}:${x.name}:${x.updated_at || ''}`),
+            lsub: (data.lab_submissions || []).length,
+            qb: (data.question_bank || []).length,
+            crc: data.class_roster_counts || []
+          });
+          const hasDataChanged = force || nextDigest !== lastTeacherDashDigest;
+          lastTeacherDashDigest = nextDigest;
+
           activeSessions = data.active_sessions || {};
           submissionsList = data.submissions || [];
           studentsList = data.students || [];
@@ -4749,7 +5080,7 @@ int main() {
           labsList = data.labs || [];
           labSubjectsList = data.lab_subjects || [];
           academicClassesList = data.classes || [];
-          if (Array.isArray(data.class_roster_counts)) {
+          if (hasDataChanged && Array.isArray(data.class_roster_counts)) {
             classRosterCountsList = data.class_roster_counts;
             if (typeof renderClassWiseCountsBar === 'function') {
               renderClassWiseCountsBar();
@@ -4793,7 +5124,7 @@ int main() {
           }
 
           if (!Array.isArray(data.question_bank)) {
-            fetch('/api/question-bank?limit=all', { cache: 'no-store' })
+            fetch(`/api/question-bank?limit=all&teacher_email=${tEmail}&teacher_username=${tUser}`, { cache: 'no-store' })
               .then(r => r.json())
               .then(qbRes => {
                 if (qbRes && qbRes.success) {
@@ -4816,7 +5147,7 @@ int main() {
             }
             if (!currentQuiz) {
               const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
-              const defClass = allClasses.length > 0 ? allClasses[0].name : 'BSCS-4A';
+              const defClass = allClasses.length > 0 ? allClasses[0].name : '';
               currentQuiz = {
                 id: `QUIZ-${Date.now().toString().slice(-6)}`,
                 title: 'New Examination Paper',
@@ -4826,6 +5157,7 @@ int main() {
                 teacher_name: currentTeacher?.full_name || currentTeacher?.name || currentTeacher?.username || 'Faculty Instructor',
                 teacher_username: currentTeacher?.username || '',
                 teacher_email: currentTeacher?.email || '',
+                teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
                 duration_minutes: 60,
                 access_code: Math.floor(100000 + Math.random() * 900000).toString(),
                 instructions: 'Strict exam lock active. Late submissions will be flagged.',
@@ -4838,14 +5170,18 @@ int main() {
             }
           }
 
-          renderAll();
-          refreshQuestionBankCount();
+          if (hasDataChanged || !examViewsInitialized) {
+            renderAll();
+            refreshQuestionBankCount();
+          }
           if (typeof reconcileServerStateIfNeeded === 'function') {
             reconcileServerStateIfNeeded(data);
           }
         }
       } catch (err) {
         console.error('Error fetching teacher data:', err);
+      } finally {
+        isFetchingTeacherData = false;
       }
     }
 
@@ -5980,14 +6316,12 @@ int main() {
         if (force || !instEl.value) instEl.value = currentQuiz.instructions || '';
       }
 
-      // CRITICAL PRESERVATION: If field already has user-typed value, NEVER wipe it out unless force === true!
+      // CRITICAL PRESERVATION: Only reflect saved schedule values cleanly; never pull stale leftover DOM values onto another unscheduled quiz!
       if (dateEl && (force || activeEl !== dateEl)) {
         if (force) {
           dateEl.value = effectiveDate;
         } else if (!dateEl.value && effectiveDate) {
           dateEl.value = effectiveDate;
-        } else if (dateEl.value && !currentQuiz.exam_date) {
-          currentQuiz.exam_date = dateEl.value;
         }
       }
       if (startEl && (force || activeEl !== startEl)) {
@@ -5995,8 +6329,6 @@ int main() {
           startEl.value = effectiveStart;
         } else if (!startEl.value && effectiveStart) {
           startEl.value = effectiveStart;
-        } else if (startEl.value && !currentQuiz.start_time) {
-          currentQuiz.start_time = startEl.value;
         }
       }
       if (endEl && (force || activeEl !== endEl)) {
@@ -6004,8 +6336,6 @@ int main() {
           endEl.value = effectiveEnd;
         } else if (!endEl.value && effectiveEnd) {
           endEl.value = effectiveEnd;
-        } else if (endEl.value && !currentQuiz.end_time) {
-          currentQuiz.end_time = endEl.value;
         }
       }
       onExamScheduleChange();
@@ -6088,6 +6418,7 @@ int main() {
         end_time: examEndTime,
         utc_offset_minutes: -new Date().getTimezoneOffset(),
         instructions,
+        teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
         teacher_name: currentTeacher ? (currentTeacher.full_name || currentTeacher.username) : undefined,
         teacher_username: currentTeacher?.username || undefined,
         teacher_email: currentTeacher?.email || undefined,
@@ -6283,6 +6614,9 @@ int main() {
             course_code: currentQuiz?.course_code || currentExamSubject?.code || '',
             class_section: currentQuiz?.class_section || currentExamClass?.name || '',
             title: currentQuiz?.title || '',
+            teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+            teacher_username: currentTeacher?.username || '',
+            teacher_email: currentTeacher?.email || '',
             teacher_name: currentQuiz?.teacher_name || currentTeacher?.full_name || '',
             questions
           })
@@ -6393,6 +6727,12 @@ int main() {
 
     function showExamView(viewName) {
       currentExamView = viewName || 'classes';
+      if (currentExamView === 'classes') {
+        currentExamClass = null;
+        currentExamSubject = null;
+      } else if (currentExamView === 'subjects') {
+        currentExamSubject = null;
+      }
 
       const viewClassesEl = document.getElementById('examViewClasses');
       const viewSubjectsEl = document.getElementById('examViewSubjects');
@@ -9436,6 +9776,12 @@ int main() {
     // Switch between 3 hierarchical views: 'classes', 'subjects', 'workspace'
     function showLabView(viewName) {
       currentLabView = viewName;
+      if (currentLabView === 'classes') {
+        currentLabClass = null;
+        currentLabSubject = null;
+      } else if (currentLabView === 'subjects') {
+        currentLabSubject = null;
+      }
 
       const viewClassesEl = document.getElementById('labViewClasses');
       const viewSubjectsEl = document.getElementById('labViewSubjects');
@@ -9526,21 +9872,27 @@ int main() {
       lastTeacherMutationTs = Date.now();
       const copy = JSON.parse(JSON.stringify(quizObj));
       copy.updated_at = copy.updated_at || new Date().toISOString();
+      if (currentTeacher) {
+        copy.teacher_id = copy.teacher_id || currentTeacher.id || currentTeacher.teacher_id || '';
+        copy.teacher_username = copy.teacher_username || currentTeacher.username || '';
+        copy.teacher_email = copy.teacher_email || currentTeacher.email || '';
+        copy.teacher_name = copy.teacher_name || currentTeacher.full_name || '';
+      }
 
       // Remove from excluded quizzes tombstone
-      let excluded = readLocalJsonArray('nigraan_excluded_quizzes');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes'));
       excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
-      writeLocalJsonArray('nigraan_excluded_quizzes', excluded);
+      writeLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes'), excluded);
 
       // Save/update in custom quizzes cache
-      let custom = readLocalJsonArray('nigraan_custom_quizzes');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'));
       const idx = custom.findIndex(q => q.id === copy.id);
       if (idx >= 0) {
         custom[idx] = { ...custom[idx], ...copy };
       } else {
         custom.unshift(copy);
       }
-      writeLocalJsonArray('nigraan_custom_quizzes', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'), custom);
 
       if (Array.isArray(allQuizzesList)) {
         const memIdx = allQuizzesList.findIndex(q => q.id === copy.id);
@@ -9557,15 +9909,15 @@ int main() {
       lastTeacherMutationTs = Date.now();
       const targetId = String(quizId).trim();
 
-      let excluded = readLocalJsonArray('nigraan_excluded_quizzes');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes'));
       if (!excluded.includes(targetId)) {
         excluded.push(targetId);
-        writeLocalJsonArray('nigraan_excluded_quizzes', excluded);
+        writeLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes'), excluded);
       }
 
-      let custom = readLocalJsonArray('nigraan_custom_quizzes');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'));
       custom = custom.filter(q => String(q.id || '').trim() !== targetId);
-      writeLocalJsonArray('nigraan_custom_quizzes', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'), custom);
 
       if (Array.isArray(allQuizzesList)) {
         allQuizzesList = allQuizzesList.filter(q => String(q.id || '').trim() !== targetId);
@@ -9577,19 +9929,25 @@ int main() {
       lastTeacherMutationTs = Date.now();
       const copy = JSON.parse(JSON.stringify(labObj));
       copy.updated_at = copy.updated_at || new Date().toISOString();
+      if (currentTeacher) {
+        copy.teacher_id = copy.teacher_id || currentTeacher.id || currentTeacher.teacher_id || '';
+        copy.teacher_username = copy.teacher_username || currentTeacher.username || '';
+        copy.teacher_email = copy.teacher_email || currentTeacher.email || '';
+        copy.teacher_name = copy.teacher_name || currentTeacher.full_name || '';
+      }
 
-      let excluded = readLocalJsonArray('nigraan_excluded_labs');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_labs'));
       excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
-      writeLocalJsonArray('nigraan_excluded_labs', excluded);
+      writeLocalJsonArray(scopedLocalKey('nigraan_excluded_labs'), excluded);
 
-      let custom = readLocalJsonArray('nigraan_custom_labs');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_labs'));
       const idx = custom.findIndex(l => l.id === copy.id);
       if (idx >= 0) {
         custom[idx] = { ...custom[idx], ...copy };
       } else {
         custom.unshift(copy);
       }
-      writeLocalJsonArray('nigraan_custom_labs', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_labs'), custom);
 
       if (Array.isArray(labsList)) {
         const memIdx = labsList.findIndex(l => l.id === copy.id);
@@ -9606,15 +9964,15 @@ int main() {
       lastTeacherMutationTs = Date.now();
       const targetId = String(labId).trim();
 
-      let excluded = readLocalJsonArray('nigraan_excluded_labs');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_labs'));
       if (!excluded.includes(targetId)) {
         excluded.push(targetId);
-        writeLocalJsonArray('nigraan_excluded_labs', excluded);
+        writeLocalJsonArray(scopedLocalKey('nigraan_excluded_labs'), excluded);
       }
 
-      let custom = readLocalJsonArray('nigraan_custom_labs');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_labs'));
       custom = custom.filter(l => String(l.id || '').trim() !== targetId);
-      writeLocalJsonArray('nigraan_custom_labs', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_labs'), custom);
 
       if (Array.isArray(labsList)) {
         labsList = labsList.filter(l => String(l.id || '').trim() !== targetId);
@@ -9622,17 +9980,17 @@ int main() {
     }
 
     function applyQuizAndLabPersistence() {
-      const exQuizSet = new Set(readLocalJsonArray('nigraan_excluded_quizzes').map(id => String(id).trim()));
-      const customQuizzes = readLocalJsonArray('nigraan_custom_quizzes');
-      const exLabSet = new Set(readLocalJsonArray('nigraan_excluded_labs').map(id => String(id).trim()));
-      const customLabs = readLocalJsonArray('nigraan_custom_labs');
+      const exQuizSet = new Set(readLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes')).map(id => String(id).trim()));
+      const customQuizzes = readLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'));
+      const exLabSet = new Set(readLocalJsonArray(scopedLocalKey('nigraan_excluded_labs')).map(id => String(id).trim()));
+      const customLabs = readLocalJsonArray(scopedLocalKey('nigraan_custom_labs'));
 
-      // 1. Filter & merge quizzes
+      // 1. Filter & merge quizzes strictly owned by current teacher
       if (!Array.isArray(allQuizzesList)) allQuizzesList = [];
-      allQuizzesList = allQuizzesList.filter(q => q && !exQuizSet.has(String(q.id || '').trim()));
+      allQuizzesList = allQuizzesList.filter(q => q && !exQuizSet.has(String(q.id || '').trim()) && isQuizOwnedByTeacher(q, currentTeacher));
 
       customQuizzes.forEach(cq => {
-        if (!cq || !cq.id || exQuizSet.has(String(cq.id).trim())) return;
+        if (!cq || !cq.id || exQuizSet.has(String(cq.id).trim()) || !isQuizOwnedByTeacher(cq, currentTeacher)) return;
         const idx = allQuizzesList.findIndex(sq => sq.id === cq.id);
         if (idx >= 0) {
           const sq = allQuizzesList[idx];
@@ -9646,12 +10004,12 @@ int main() {
         }
       });
 
-      // 2. Filter & merge labs
+      // 2. Filter & merge labs strictly owned by current teacher
       if (!Array.isArray(labsList)) labsList = [];
-      labsList = labsList.filter(l => l && !exLabSet.has(String(l.id || '').trim()));
+      labsList = labsList.filter(l => l && !exLabSet.has(String(l.id || '').trim()) && isLabOwnedByTeacher(l, currentTeacher));
 
       customLabs.forEach(cl => {
-        if (!cl || !cl.id || exLabSet.has(String(cl.id).trim())) return;
+        if (!cl || !cl.id || exLabSet.has(String(cl.id).trim()) || !isLabOwnedByTeacher(cl, currentTeacher)) return;
         const idx = labsList.findIndex(sl => sl.id === cl.id);
         if (idx >= 0) {
           const sl = labsList[idx];
@@ -9699,15 +10057,15 @@ int main() {
       lastTeacherMutationTs = Date.now();
       const targetId = String(qId).trim();
 
-      let excluded = readLocalJsonArray('nigraan_excluded_question_bank');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank'));
       if (!excluded.includes(targetId)) {
         excluded.push(targetId);
-        writeLocalJsonArray('nigraan_excluded_question_bank', excluded);
+        writeLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank'), excluded);
       }
 
-      let custom = readLocalJsonArray('nigraan_custom_question_bank');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'));
       custom = custom.filter(q => String(q.id || '').trim() !== targetId);
-      writeLocalJsonArray('nigraan_custom_question_bank', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'), custom);
 
       if (Array.isArray(questionBankData)) {
         questionBankData = questionBankData.filter(q => String(q.id || '').trim() !== targetId);
@@ -9715,8 +10073,8 @@ int main() {
     }
 
     function applyQuestionBankPersistence() {
-      const exQbSet = new Set(readLocalJsonArray('nigraan_excluded_question_bank').map(id => String(id).trim()));
-      const customQb = readLocalJsonArray('nigraan_custom_question_bank');
+      const exQbSet = new Set(readLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank')).map(id => String(id).trim()));
+      const customQb = readLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'));
       if (!Array.isArray(questionBankData)) questionBankData = [];
       questionBankData = questionBankData.filter(q => q && !exQbSet.has(String(q.id || '').trim()));
       customQb.forEach(cq => {
@@ -9735,9 +10093,19 @@ int main() {
       });
     }
 
+    function getTeacherQueryParams() {
+      if (!currentTeacher) return '';
+      const p = new URLSearchParams();
+      if (currentTeacher.email) p.append('teacher_email', currentTeacher.email);
+      if (currentTeacher.username) p.append('teacher_username', currentTeacher.username);
+      if (currentTeacher.id || currentTeacher.teacher_id) p.append('teacher_id', currentTeacher.id || currentTeacher.teacher_id);
+      return p.toString();
+    }
+
     async function refreshGlobalAndClassQuestionBank() {
       try {
-        const res = await fetch('/api/question-bank?limit=all&t=' + Date.now(), { cache: 'no-store' });
+        const tParams = getTeacherQueryParams();
+        const res = await fetch(`/api/question-bank?limit=all${tParams ? '&' + tParams : ''}&t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const qbRes = await res.json();
           if (qbRes && qbRes.success) {
@@ -9757,20 +10125,20 @@ int main() {
     }
 
     async function reconcileServerStateIfNeeded(serverData) {
-      if (!currentTeacher || !serverData || isReconcilingState) return;
+      if (!currentTeacher || !serverData || isReconcilingServerState) return;
       if (Date.now() - lastReconcileAttemptTs < 3000) return;
 
-      const customClasses = readLocalJsonArray('nigraan_custom_classes');
-      const excludedClasses = readLocalJsonArray('nigraan_excluded_classes');
-      const customSubjects = readLocalJsonArray('nigraan_custom_subjects');
-      const excludedSubjects = readLocalJsonArray('nigraan_excluded_subjects');
-      const customQuizzes = readLocalJsonArray('nigraan_custom_quizzes');
-      const excludedQuizzes = readLocalJsonArray('nigraan_excluded_quizzes');
-      const customLabs = readLocalJsonArray('nigraan_custom_labs');
-      const excludedLabs = readLocalJsonArray('nigraan_excluded_labs');
-      const customQuestionBank = readLocalJsonArray('nigraan_custom_question_bank');
-      const excludedQuestionBank = readLocalJsonArray('nigraan_excluded_question_bank');
-      const excludedStudents = readLocalJsonArray('nigraan_excluded_students');
+      const customClasses = readLocalJsonArray(scopedLocalKey('nigraan_custom_classes'));
+      const excludedClasses = readLocalJsonArray(scopedLocalKey('nigraan_excluded_classes'));
+      const customSubjects = readLocalJsonArray(scopedLocalKey('nigraan_custom_subjects'));
+      const excludedSubjects = readLocalJsonArray(scopedLocalKey('nigraan_excluded_subjects'));
+      const customQuizzes = readLocalJsonArray(scopedLocalKey('nigraan_custom_quizzes'));
+      const excludedQuizzes = readLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes'));
+      const customLabs = readLocalJsonArray(scopedLocalKey('nigraan_custom_labs'));
+      const excludedLabs = readLocalJsonArray(scopedLocalKey('nigraan_excluded_labs'));
+      const customQuestionBank = readLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'));
+      const excludedQuestionBank = readLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank'));
+      const excludedStudents = readLocalJsonArray(scopedLocalKey('nigraan_excluded_students'));
 
       const sQuizMap = new Map((serverData.quizzes || []).map(q => [q.id, q]));
       const sLabMap = new Map((serverData.labs || []).map(l => [l.id, l]));
@@ -9870,7 +10238,7 @@ int main() {
 
       if (!needsSync) return;
 
-      isReconcilingState = true;
+      isReconcilingServerState = true;
       lastReconcileAttemptTs = Date.now();
       try {
         await fetch('/api/teacher/sync-state', {
@@ -9878,6 +10246,10 @@ int main() {
           headers: { 'Content-Type': 'application/json' },
           cache: 'no-store',
           body: JSON.stringify({
+            teacher_id: currentTeacher.id || currentTeacher.teacher_id || '',
+            teacher_username: currentTeacher.username || '',
+            teacher_email: currentTeacher.email || '',
+            teacher_name: currentTeacher.full_name || '',
             custom_classes: customClasses,
             excluded_classes: excludedClasses,
             custom_subjects: customSubjects,
@@ -9889,17 +10261,22 @@ int main() {
             custom_question_bank: customQuestionBank,
             excluded_question_bank: excludedQuestionBank,
             excluded_students: excludedStudents,
-            teacher_profile: syncTeacherProfile
+            teacher_profile: syncTeacherProfile || {
+              id: currentTeacher.id || currentTeacher.teacher_id || '',
+              username: currentTeacher.username || '',
+              email: currentTeacher.email || '',
+              full_name: currentTeacher.full_name || ''
+            }
           })
         });
       } catch (e) {
         // Non-fatal background reconciliation
       } finally {
-        isReconcilingState = false;
+        isReconcilingServerState = false;
       }
     }
 
-    // Exclusions and Custom Persistence for Classes and Subjects
+    // Exclusions and Custom Persistence for Classes and Subjects (Strictly Per-Teacher Scoped!)
     function applyClassAndSubjectExclusions() {
       let exClasses = [];
       let exSubjects = [];
@@ -9907,28 +10284,30 @@ int main() {
       let customSubjects = [];
 
       try {
-        exClasses = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        exClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_classes')) || '[]');
         if (!Array.isArray(exClasses)) exClasses = [];
       } catch (e) {}
       try {
-        exSubjects = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        exSubjects = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_subjects')) || '[]');
         if (!Array.isArray(exSubjects)) exSubjects = [];
       } catch (e) {}
       try {
-        customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        customClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_classes')) || '[]');
         if (!Array.isArray(customClasses)) customClasses = [];
       } catch (e) {}
       try {
-        customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        customSubjects = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_subjects')) || '[]');
         if (!Array.isArray(customSubjects)) customSubjects = [];
       } catch (e) {}
 
       const exClassSet = new Set(exClasses.map(c => String(c).trim().toUpperCase()));
       const exSubjSet = new Set(exSubjects.map(s => String(s).trim().toUpperCase()));
 
-      // 1. Filter out excluded classes from academicClassesList
+      // 1. Filter out excluded classes & other teachers' classes from academicClassesList
       if (Array.isArray(academicClassesList)) {
-        academicClassesList = academicClassesList.filter(c => 
+        academicClassesList = academicClassesList.filter(c =>
+          c &&
+          isClassOwnedByTeacher(c, currentTeacher) &&
           !exClassSet.has(String(c.id || '').toUpperCase()) &&
           !exClassSet.has(String(c.name || '').trim().toUpperCase())
         );
@@ -9939,7 +10318,7 @@ int main() {
       // Merge customClasses into academicClassesList
       customClasses.forEach(cc => {
         const ccName = String(cc.name || '').trim().toUpperCase();
-        if (!ccName || exClassSet.has(ccName) || exClassSet.has(String(cc.id || '').toUpperCase())) return;
+        if (!ccName || !isClassOwnedByTeacher(cc, currentTeacher) || exClassSet.has(ccName) || exClassSet.has(String(cc.id || '').toUpperCase())) return;
         const idx = academicClassesList.findIndex(c => (c.name || '').trim().toUpperCase() === ccName || (c.id && c.id === cc.id));
         if (idx >= 0) {
           academicClassesList[idx] = { ...academicClassesList[idx], ...cc };
@@ -9948,15 +10327,17 @@ int main() {
         }
       });
 
-      // 2. Filter out excluded subjects from labSubjectsList and excluded classes inside each subject
+      // 2. Filter out excluded subjects & other teachers' subjects from labSubjectsList
       if (Array.isArray(labSubjectsList)) {
-        labSubjectsList = labSubjectsList.filter(s => 
+        labSubjectsList = labSubjectsList.filter(s =>
+          s &&
+          isSubjectOwnedByTeacher(s, currentTeacher) &&
           !exSubjSet.has(String(s.id || '').trim().toUpperCase()) &&
           !exSubjSet.has(String(s.code || '').trim().toUpperCase())
         );
         labSubjectsList.forEach(s => {
           if (Array.isArray(s.classes)) {
-            s.classes = s.classes.filter(c => 
+            s.classes = s.classes.filter(c =>
               !exClassSet.has(String(c.id || '').toUpperCase()) &&
               !exClassSet.has(String(c.name || '').trim().toUpperCase())
             );
@@ -9966,11 +10347,11 @@ int main() {
         labSubjectsList = [];
       }
 
-      // Merge customSubjects into labSubjectsList (ensuring classes are preserved)
+      // Merge customSubjects into labSubjectsList (ensuring classes & metadata are preserved)
       customSubjects.forEach(cs => {
         const csCode = String(cs.code || '').trim().toUpperCase();
         const csId = String(cs.id || '').trim().toUpperCase();
-        if (exSubjSet.has(csCode) || exSubjSet.has(csId)) return;
+        if (!isSubjectOwnedByTeacher(cs, currentTeacher) || exSubjSet.has(csCode) || exSubjSet.has(csId)) return;
         const idx = labSubjectsList.findIndex(s => (s.code || '').trim().toUpperCase() === csCode || (s.id && s.id.toUpperCase() === csId));
         if (idx >= 0) {
           const existingClasses = labSubjectsList[idx].classes || [];
@@ -9989,20 +10370,20 @@ int main() {
       });
     }
 
-    // Helper: Collect all distinct academic classes across all subjects and classes list
+    // Helper: Collect all distinct academic classes belonging ONLY to current teacher
     function getAllDistinctClasses() {
       applyClassAndSubjectExclusions();
       const classMap = new Map();
       let exClasses = [];
       try {
-        exClasses = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        exClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_classes')) || '[]');
         if (!Array.isArray(exClasses)) exClasses = [];
       } catch (e) {}
       const exClassSet = new Set(exClasses.map(c => String(c).trim().toUpperCase()));
 
-      // 1. Include all standalone created academic classes
+      // 1. Include all standalone created academic classes belonging to current teacher
       (academicClassesList || []).forEach(cls => {
-        if (!cls || !cls.name) return;
+        if (!cls || !cls.name || !isClassOwnedByTeacher(cls, currentTeacher)) return;
         const key = cls.name.trim().toUpperCase();
         if (exClassSet.has(key) || exClassSet.has(String(cls.id || '').toUpperCase())) return;
         if (!classMap.has(key)) {
@@ -10018,8 +10399,9 @@ int main() {
         }
       });
 
-      // 2. Include all classes linked in course subjects
+      // 2. Include all classes linked in current teacher's course subjects
       (labSubjectsList || []).forEach(subj => {
+        if (!isSubjectOwnedByTeacher(subj, currentTeacher)) return;
         (subj.classes || []).forEach(cls => {
           const key = cls.name ? cls.name.trim().toUpperCase() : (cls.id || 'CLS');
           if (exClassSet.has(key) || exClassSet.has(String(cls.id || '').toUpperCase())) return;
@@ -10404,9 +10786,13 @@ int main() {
         return;
       }
 
-      // If created while inside an Exam or Lab class view, ensure class is linked!
+      // Link ONLY to the class actively open inside the current workspace view (never attach stale classes from another tab)
       let classes = existingSub?.classes ? [...existingSub.classes] : [];
-      const activeClass = currentExamClass || currentLabClass;
+      const inLabsTab = document.getElementById('tabLabs')?.classList.contains('active');
+      const inExamsTab = document.getElementById('tabQuizzes')?.classList.contains('active');
+      const activeClass = inLabsTab
+        ? (currentLabView !== 'classes' ? currentLabClass : null)
+        : (inExamsTab ? (currentExamView !== 'classes' ? currentExamClass : null) : (currentLabClass || currentExamClass));
       if (activeClass && !classes.some(c => (c.name || '').toUpperCase() === activeClass.name.toUpperCase())) {
         classes.push({
           id: activeClass.id || `CLS-${activeClass.name}`,
@@ -10421,16 +10807,23 @@ int main() {
       const subjId = id || `SUBJ-${code}-${Date.now().toString().slice(-4)}`;
       const fullSubjObj = {
         id: subjId,
+        code,
+        name,
+        icon,
         department,
         description,
         classes,
+        teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+        teacher_username: currentTeacher?.username || '',
+        teacher_email: currentTeacher?.email || '',
+        teacher_name: currentTeacher?.full_name || '',
         updated_at: new Date().toISOString()
       };
 
       lastTeacherMutationTs = Date.now();
-      // Un-exclude from localStorage tombstone and add to custom subjects WITH classes
+      // Un-exclude from teacher-scoped localStorage tombstone and add to custom subjects WITH full fields
       try {
-        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        let stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_subjects')) || '[]');
         if (Array.isArray(stored)) {
           const codeUpper = code.toUpperCase();
           const idUpper = subjId.toUpperCase();
@@ -10438,10 +10831,10 @@ int main() {
             const u = String(x).trim().toUpperCase();
             return u !== codeUpper && u !== idUpper;
           });
-          localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+          localStorage.setItem(scopedLocalKey('nigraan_excluded_subjects'), JSON.stringify(stored));
         }
 
-        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        let customSubjects = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_subjects')) || '[]');
         if (!Array.isArray(customSubjects)) customSubjects = [];
         const idx = customSubjects.findIndex(s => (s.code || '').toUpperCase() === code || (s.id && s.id === subjId));
         if (idx >= 0) {
@@ -10449,7 +10842,7 @@ int main() {
         } else {
           customSubjects.push(fullSubjObj);
         }
-        localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+        localStorage.setItem(scopedLocalKey('nigraan_custom_subjects'), JSON.stringify(customSubjects));
       } catch (e) {}
 
       // Update in-memory labSubjectsList immediately
@@ -10475,6 +10868,10 @@ int main() {
         department,
         description,
         classes,
+        teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+        teacher_username: currentTeacher?.username || '',
+        teacher_email: currentTeacher?.email || '',
+        teacher_name: currentTeacher?.full_name || '',
         class_name: activeClass ? activeClass.name : undefined,
         class_id: activeClass ? activeClass.id : undefined
       };
@@ -10493,14 +10890,14 @@ int main() {
           } else {
             labSubjectsList.push(data.subject);
           }
-          // Update custom subjects in localStorage with server response
+          // Update custom subjects in scoped localStorage with authoritative server response
           try {
-            let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+            let customSubjects = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_subjects')) || '[]');
             if (Array.isArray(customSubjects)) {
               const csIdx = customSubjects.findIndex(s => s.id === data.subject.id || s.code === data.subject.code);
               if (csIdx >= 0) customSubjects[csIdx] = data.subject;
               else customSubjects.push(data.subject);
-              localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+              localStorage.setItem(scopedLocalKey('nigraan_custom_subjects'), JSON.stringify(customSubjects));
             }
           } catch (e) {}
 
@@ -10534,41 +10931,41 @@ int main() {
       const targetId = (subj?.id || subjId || '').trim();
       const targetCode = (subj?.code || subjId || '').trim().toUpperCase();
 
-      // Immediately persist tombstone in localStorage
+      // Immediately persist tombstone in teacher-scoped localStorage
       try {
-        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_subjects') || '[]');
+        let stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_subjects')) || '[]');
         if (!Array.isArray(stored)) stored = [];
         if (targetId && !stored.includes(targetId)) stored.push(targetId);
         if (targetCode && !stored.includes(targetCode)) stored.push(targetCode);
         if (targetCode.toLowerCase() && !stored.includes(targetCode.toLowerCase())) stored.push(targetCode.toLowerCase());
-        localStorage.setItem('nigraan_excluded_subjects', JSON.stringify(stored));
+        localStorage.setItem(scopedLocalKey('nigraan_excluded_subjects'), JSON.stringify(stored));
 
         // Remove from custom subjects
-        let customSubjects = JSON.parse(localStorage.getItem('nigraan_custom_subjects') || '[]');
+        let customSubjects = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_subjects')) || '[]');
         if (Array.isArray(customSubjects)) {
-          customSubjects = customSubjects.filter(s => 
+          customSubjects = customSubjects.filter(s =>
             String(s.id || '').toUpperCase() !== targetId.toUpperCase() &&
             String(s.code || '').trim().toUpperCase() !== targetCode
           );
-          localStorage.setItem('nigraan_custom_subjects', JSON.stringify(customSubjects));
+          localStorage.setItem(scopedLocalKey('nigraan_custom_subjects'), JSON.stringify(customSubjects));
         }
       } catch (e) {}
 
       // Immediately purge from in-memory state
-      labSubjectsList = (labSubjectsList || []).filter(s => 
-        String(s.id || '').toUpperCase() !== targetId.toUpperCase() && 
-        String(s.subject_id || '').toUpperCase() !== targetId.toUpperCase() && 
+      labSubjectsList = (labSubjectsList || []).filter(s =>
+        String(s.id || '').toUpperCase() !== targetId.toUpperCase() &&
+        String(s.subject_id || '').toUpperCase() !== targetId.toUpperCase() &&
         String(s.code || '').trim().toUpperCase() !== targetCode
       );
 
       if (currentLabSubject && (
-        String(currentLabSubject.id || '').toUpperCase() === targetId.toUpperCase() || 
+        String(currentLabSubject.id || '').toUpperCase() === targetId.toUpperCase() ||
         String(currentLabSubject.code || '').trim().toUpperCase() === targetCode
       )) {
         currentLabSubject = null;
       }
       if (currentExamSubject && (
-        String(currentExamSubject.id || '').toUpperCase() === targetId.toUpperCase() || 
+        String(currentExamSubject.id || '').toUpperCase() === targetId.toUpperCase() ||
         String(currentExamSubject.code || '').trim().toUpperCase() === targetCode
       )) {
         currentExamSubject = null;
@@ -10584,7 +10981,13 @@ int main() {
         const res = await fetch('/api/lab-subjects/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: targetId, code: targetCode })
+          body: JSON.stringify({
+            id: targetId,
+            code: targetCode,
+            teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+            teacher_username: currentTeacher?.username || '',
+            teacher_email: currentTeacher?.email || ''
+          })
         });
         const data = await res.json();
         if (data.success) {
@@ -10615,7 +11018,9 @@ int main() {
       const semInput = document.getElementById('classModalSemester');
       const degInput = document.getElementById('classModalDegree');
 
-      const activeSubject = currentExamSubject || currentLabSubject;
+      const inLabsWorkspace = document.getElementById('tabLabs')?.classList.contains('active') && currentLabView === 'workspace';
+      const inExamsWorkspace = document.getElementById('tabQuizzes')?.classList.contains('active') && (currentExamView === 'workspace' || currentExamView === 'builder');
+      const activeSubject = inLabsWorkspace ? currentLabSubject : (inExamsWorkspace ? currentExamSubject : null);
       subjIdInput.value = activeSubject ? activeSubject.id : 'all';
 
       if (mode === 'create') {
@@ -10657,28 +11062,35 @@ int main() {
         return;
       }
 
-      const classId = id || `CLS-${name.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const scopeSuffix = getTeacherStorageScopeKey() ? `-${getTeacherStorageScopeKey().slice(-6).toUpperCase()}` : '';
+      const classId = id || `CLS-${name.replace(/[^a-zA-Z0-9]/g, '')}${scopeSuffix}`;
       const newClassObj = {
         id: classId,
         name: name,
         session: session,
         semester: semester,
         degree: degree,
-        join_code: `${name}-${session.slice(-2)}`
+        join_code: `${name}-${session.slice(-2)}`,
+        teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+        teacher_username: currentTeacher?.username || '',
+        teacher_email: currentTeacher?.email || '',
+        teacher_name: currentTeacher?.full_name || '',
+        updated_at: new Date().toISOString()
       };
 
-      // Un-exclude from localStorage tombstone and add to custom classes
+      lastTeacherMutationTs = Date.now();
+      // Un-exclude from teacher-scoped localStorage tombstone and add to custom classes
       try {
-        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        let stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_classes')) || '[]');
         if (Array.isArray(stored)) {
-          stored = stored.filter(x => 
-            String(x).toUpperCase() !== name && 
+          stored = stored.filter(x =>
+            String(x).toUpperCase() !== name &&
             String(x).toUpperCase() !== classId.toUpperCase()
           );
-          localStorage.setItem('nigraan_excluded_classes', JSON.stringify(stored));
+          localStorage.setItem(scopedLocalKey('nigraan_excluded_classes'), JSON.stringify(stored));
         }
 
-        let customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        let customClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_classes')) || '[]');
         if (!Array.isArray(customClasses)) customClasses = [];
         const idx = customClasses.findIndex(c => (c.name || '').toUpperCase() === name || (c.id && c.id === classId));
         if (idx >= 0) {
@@ -10686,7 +11098,7 @@ int main() {
         } else {
           customClasses.push(newClassObj);
         }
-        localStorage.setItem('nigraan_custom_classes', JSON.stringify(customClasses));
+        localStorage.setItem(scopedLocalKey('nigraan_custom_classes'), JSON.stringify(customClasses));
       } catch (e) {}
 
       // Update in-memory academicClassesList immediately
@@ -10708,10 +11120,32 @@ int main() {
         const res = await fetch('/api/lab-classes/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subject_id, id: id || undefined, name, session, semester, degree })
+          body: JSON.stringify({
+            subject_id,
+            id: id || undefined,
+            name,
+            session,
+            semester,
+            degree,
+            teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+            teacher_username: currentTeacher?.username || '',
+            teacher_email: currentTeacher?.email || '',
+            teacher_name: currentTeacher?.full_name || ''
+          })
         });
         const data = await res.json();
         if (data.success) {
+          if (data.class) {
+            try {
+              let customClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_classes')) || '[]');
+              if (Array.isArray(customClasses)) {
+                const cIdx = customClasses.findIndex(c => (c.name || '').toUpperCase() === data.class.name || c.id === data.class.id);
+                if (cIdx >= 0) customClasses[cIdx] = data.class;
+                else customClasses.push(data.class);
+                localStorage.setItem(scopedLocalKey('nigraan_custom_classes'), JSON.stringify(customClasses));
+              }
+            } catch (e) {}
+          }
           if (Array.isArray(data.classes)) {
             academicClassesList = data.classes;
           }
@@ -10749,35 +11183,36 @@ int main() {
       const targetId = cls?.id || classId;
       const targetName = (cls?.name || classId).trim().toUpperCase();
 
-      // Immediately persist tombstone in localStorage
+      lastTeacherMutationTs = Date.now();
+      // Immediately persist tombstone in teacher-scoped localStorage
       try {
-        let stored = JSON.parse(localStorage.getItem('nigraan_excluded_classes') || '[]');
+        let stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_classes')) || '[]');
         if (!Array.isArray(stored)) stored = [];
         if (targetId && !stored.includes(targetId)) stored.push(targetId);
         if (targetName && !stored.includes(targetName)) stored.push(targetName);
-        localStorage.setItem('nigraan_excluded_classes', JSON.stringify(stored));
+        localStorage.setItem(scopedLocalKey('nigraan_excluded_classes'), JSON.stringify(stored));
 
         // Remove from custom classes
-        let customClasses = JSON.parse(localStorage.getItem('nigraan_custom_classes') || '[]');
+        let customClasses = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_custom_classes')) || '[]');
         if (Array.isArray(customClasses)) {
-          customClasses = customClasses.filter(c => 
+          customClasses = customClasses.filter(c =>
             String(c.id || '').toUpperCase() !== String(targetId).toUpperCase() &&
             String(c.name || '').trim().toUpperCase() !== targetName
           );
-          localStorage.setItem('nigraan_custom_classes', JSON.stringify(customClasses));
+          localStorage.setItem(scopedLocalKey('nigraan_custom_classes'), JSON.stringify(customClasses));
         }
       } catch (e) {}
 
       // Immediately purge from in-memory state
       if (Array.isArray(academicClassesList)) {
-        academicClassesList = academicClassesList.filter(c => 
+        academicClassesList = academicClassesList.filter(c =>
           c.id !== targetId && (c.name || '').trim().toUpperCase() !== targetName
         );
       }
       if (Array.isArray(labSubjectsList)) {
         labSubjectsList.forEach(subj => {
           if (Array.isArray(subj.classes)) {
-            subj.classes = subj.classes.filter(c => 
+            subj.classes = subj.classes.filter(c =>
               c.id !== targetId && (c.name || '').trim().toUpperCase() !== targetName
             );
           }
@@ -10801,7 +11236,14 @@ int main() {
         const res = await fetch('/api/lab-classes/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ class_id: targetId, name: targetName, subject_id: currentLabSubject ? currentLabSubject.id : 'all' })
+          body: JSON.stringify({
+            class_id: targetId,
+            name: targetName,
+            subject_id: currentLabSubject ? currentLabSubject.id : 'all',
+            teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+            teacher_username: currentTeacher?.username || '',
+            teacher_email: currentTeacher?.email || ''
+          })
         });
         const data = await res.json();
         if (data.success) {
@@ -11772,7 +12214,8 @@ int main() {
 
     function getLocalExcludedStudentIds() {
       try {
-        const excluded = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+        const exKey = (typeof scopedLocalKey === 'function') ? scopedLocalKey('nigraan_excluded_students') : 'nigraan_excluded_students';
+        const excluded = JSON.parse(localStorage.getItem(exKey) || '[]');
         if (!Array.isArray(excluded)) return [];
         return Array.from(new Set(excluded.map(x => String(x || '').trim().toUpperCase()).filter(Boolean)));
       } catch (e) {
@@ -12469,12 +12912,7 @@ int main() {
         countsByUpper.set(currentLabClass.name.trim().toUpperCase(), (currentClassStudents || []).length);
       }
 
-      const defaultSections = ['BSCS-3A', 'BSCS-5A', 'BSCS-5B'];
-      defaultSections.forEach(ds => {
-        if (!countsByUpper.has(ds)) countsByUpper.set(ds, 0);
-      });
-
-      const targetSection = (presetSection || (currentLabClass && currentLabClass.name) || Array.from(countsByUpper.keys())[0] || 'BSCS-3A').trim();
+      const targetSection = (presetSection || (currentLabClass && currentLabClass.name) || Array.from(countsByUpper.keys())[0] || '').trim();
       const sortedNames = Array.from(countsByUpper.keys()).sort();
 
       if (classSelect) {
@@ -12506,7 +12944,7 @@ int main() {
       const email = document.getElementById('enrollStudentEmail').value.trim();
       const selectVal = document.getElementById('enrollStudentClassSelect')?.value || '';
       const typedSection = document.getElementById('enrollStudentSection').value.trim();
-      const section = (typedSection || (selectVal !== '__CUSTOM__' ? selectVal : '') || currentLabClass?.name || 'BSCS-3A').trim().toUpperCase();
+      const section = (typedSection || (selectVal !== '__CUSTOM__' ? selectVal : '') || currentLabClass?.name || '').trim().toUpperCase();
       const session = document.getElementById('enrollStudentSession').value.trim() || 'Fall';
 
       if (!studentId || !fullName || !email || !section) {
@@ -12536,11 +12974,11 @@ int main() {
         const data = await res.json();
         if (data.success) {
           try {
-            const stored = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+            const stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_students')) || '[]');
             if (Array.isArray(stored)) {
               const upperId = studentId.toUpperCase();
               const filtered = stored.filter(x => String(x).toUpperCase() !== upperId);
-              localStorage.setItem('nigraan_excluded_students', JSON.stringify(filtered));
+              localStorage.setItem(scopedLocalKey('nigraan_excluded_students'), JSON.stringify(filtered));
             }
           } catch (e) {}
           if (Array.isArray(data.class_summary) && typeof classRosterCountsList !== 'undefined') {
@@ -12860,11 +13298,11 @@ int main() {
 
       // Persist in localStorage so Vercel cold starts or reloads NEVER resurrect removed candidates
       try {
-        const stored = JSON.parse(localStorage.getItem('nigraan_excluded_students') || '[]');
+        const stored = JSON.parse(localStorage.getItem(scopedLocalKey('nigraan_excluded_students')) || '[]');
         upperIds.forEach(id => {
           if (!stored.includes(id)) stored.push(id);
         });
-        localStorage.setItem('nigraan_excluded_students', JSON.stringify(stored));
+        localStorage.setItem(scopedLocalKey('nigraan_excluded_students'), JSON.stringify(stored));
       } catch (e) {}
 
       try {
@@ -13785,7 +14223,8 @@ int main() {
 
     async function refreshQuestionBankCount() {
       try {
-        const res = await fetch('/api/question-bank');
+        const tParams = getTeacherQueryParams();
+        const res = await fetch(`/api/question-bank${tParams ? '?' + tParams : ''}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.success) {
@@ -13811,13 +14250,15 @@ int main() {
         const search = document.getElementById('qbFilterSearch')?.value || '';
 
         const params = new URLSearchParams();
+        if (currentTeacher?.email) params.append('teacher_email', currentTeacher.email);
+        if (currentTeacher?.username) params.append('teacher_username', currentTeacher.username);
         if (course !== 'all') params.append('course_code', course);
         if (classSec !== 'all') params.append('class_section', classSec);
         if (topic !== 'all') params.append('topic', topic);
         if (type !== 'all') params.append('type', type);
         if (search.trim()) params.append('search', search.trim());
 
-        const res = await fetch(`/api/question-bank?${params.toString()}`);
+        const res = await fetch(`/api/question-bank?${params.toString()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to load Question Bank');
         const data = await res.json();
 
@@ -13847,15 +14288,13 @@ int main() {
     }
 
     function populateQuestionBankFilters() {
-      // Course Codes
+      // Course Codes strictly scoped to this teacher
       const courseSelect = document.getElementById('qbFilterCourse');
       if (courseSelect) {
         const currentCourseVal = courseSelect.value || 'all';
         const courses = new Set();
-        (labSubjectsList || []).forEach(s => { if (s.code) courses.add(s.code); });
+        getTeacherSubjects().forEach(s => { if (s.code) courses.add(s.code); });
         questionBankData.forEach(q => { if (q.course_code) courses.add(q.course_code); });
-        courses.add('CS-301');
-        courses.add('CS-201');
 
         let courseOptions = '<option value="all">All Subjects & Courses</option>';
         Array.from(courses).sort().forEach(c => {
@@ -13864,17 +14303,16 @@ int main() {
         courseSelect.innerHTML = courseOptions;
       }
 
-      // Class Sections
+      // Class Sections strictly scoped to this teacher
       const classSelect = document.getElementById('qbFilterClass');
       if (classSelect) {
         const currentClassVal = classSelect.value || 'all';
         const classes = new Set();
-        (labSubjectsList || []).forEach(s => {
+        getTeacherClasses().forEach(c => { if (c.name || c.id) classes.add(c.name || c.id); });
+        getTeacherSubjects().forEach(s => {
           (s.classes || []).forEach(c => { if (c.name || c.id) classes.add(c.name || c.id); });
         });
         questionBankData.forEach(q => { if (q.class_section) classes.add(q.class_section); });
-        classes.add('BSCS-4A');
-        classes.add('BSCS-4B');
 
         let classOptions = '<option value="all">All Classes & Sections</option>';
         Array.from(classes).sort().forEach(c => {
@@ -14177,6 +14615,9 @@ int main() {
         statement: statement,
         hints: hints,
         starter_code: starterCode,
+        teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+        teacher_username: currentTeacher?.username || '',
+        teacher_email: currentTeacher?.email || '',
         teacher_name: currentTeacher?.full_name || 'Faculty Instructor',
         source: 'manual'
       };
@@ -14240,7 +14681,12 @@ int main() {
         const res = await fetch('/api/question-bank/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: qId })
+          body: JSON.stringify({
+            id: qId,
+            teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+            teacher_username: currentTeacher?.username || '',
+            teacher_email: currentTeacher?.email || ''
+          })
         });
         const data = await res.json();
         if (data.success) {
@@ -14330,9 +14776,10 @@ int main() {
         `;
       }
 
-      // Always fetch latest questions from Question Bank API
+      // Always fetch latest questions from Teacher's Question Bank API
       try {
-        const res = await fetch('/api/question-bank?limit=all');
+        const tParams = getTeacherQueryParams();
+        const res = await fetch(`/api/question-bank?limit=all${tParams ? '&' + tParams : ''}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.success) {
@@ -14372,7 +14819,8 @@ int main() {
       }
 
       try {
-        const res = await fetch('/api/question-bank?limit=all');
+        const tParams = getTeacherQueryParams();
+        const res = await fetch(`/api/question-bank?limit=all${tParams ? '&' + tParams : ''}`, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.success) {
@@ -14978,6 +15426,12 @@ int main() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               quiz_id: currentQuiz.id || 'QUIZ-CS201',
+              course_code: currentQuiz.course_code || currentExamSubject?.code || '',
+              class_section: currentQuiz.class_section || currentExamClass?.name || '',
+              teacher_id: currentTeacher?.id || currentTeacher?.teacher_id || '',
+              teacher_username: currentTeacher?.username || '',
+              teacher_email: currentTeacher?.email || '',
+              teacher_name: currentTeacher?.full_name || '',
               questions: currentQuiz.questions
             })
           });

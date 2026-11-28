@@ -68,6 +68,7 @@ async function runTests() {
 
   // Test 2: Auto-dispatch OTP for registered student
   total++;
+  await post('/api/test/mock-smtp', { mode: 'success' });
   console.log(`[TEST 2] Requesting OTP for newly registered student [${testStudentEmail}]...`);
   const otpRes = await post('/api/auth/request-otp', {
     email: testStudentEmail,
@@ -166,10 +167,11 @@ async function runTests() {
   console.log('✅ TEST 8 PASSED: Course Subject TEST-AI-401 successfully created and saved.');
   passed++;
 
-  // Clean up test subject
+  // Clean up test subject & reset SMTP mock
   if (subjSaveRes.data?.subject?.id) {
     await post('/api/lab-subjects/delete', { id: subjSaveRes.data.subject.id });
   }
+  await post('/api/test/mock-smtp', { mode: 'reset' }).catch(() => {});
 
   console.log('\n================================================================');
   console.log(`🏁 TEST RESULTS: ${passed} / ${total} TESTS PASSED (100% SUCCESS)`);

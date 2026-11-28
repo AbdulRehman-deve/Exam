@@ -3852,16 +3852,7 @@
       "joined_at": "2026-11-21T02:46:42.690Z"
     }
   ],
-  "classes": [
-    {
-      "id": "CLS-BSCS7A",
-      "name": "BSCS-7A",
-      "session": "2024-2028",
-      "semester": "Semester 4",
-      "degree": "BS Computer Science",
-      "join_code": "ACAD-BSCS7A"
-    }
-  ],
+  "classes": [],
   "question_bank": [
     {
       "id": "QB-349369-170",

@@ -7040,17 +7040,28 @@ int main() {
       try {
         const clientTzOffsetMinutes = -new Date().getTimezoneOffset();
 
-        // Check if current origin has an instructor-saved signed quiz matching this access key
+        // Check if current origin has an instructor-saved signed quiz matching this access key (supports scoped instructor caches too)
         let localSignedQuiz = null;
         try {
-          const customQuizzes = JSON.parse(localStorage.getItem('nigraan_custom_quizzes') || '[]');
-          const excludedQuizzes = JSON.parse(localStorage.getItem('nigraan_excluded_quizzes') || '[]');
-          const exSet = new Set(Array.isArray(excludedQuizzes) ? excludedQuizzes.map(id => String(id).trim()) : []);
-          if (Array.isArray(customQuizzes)) {
-            localSignedQuiz = customQuizzes.find(q =>
-              q && q.access_code && String(q.access_code).trim().toUpperCase() === code &&
-              !exSet.has(String(q.id || '').trim())
-            ) || null;
+          const allCustomQuizzes = [];
+          const exIds = new Set();
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) || '';
+            if (k === 'nigraan_custom_quizzes' || k.startsWith('nigraan_custom_quizzes__')) {
+              const arr = JSON.parse(localStorage.getItem(k) || '[]');
+              if (Array.isArray(arr)) allCustomQuizzes.push(...arr);
+            } else if (k === 'nigraan_excluded_quizzes' || k.startsWith('nigraan_excluded_quizzes__')) {
+              const arr = JSON.parse(localStorage.getItem(k) || '[]');
+              if (Array.isArray(arr)) arr.forEach(id => exIds.add(String(id).trim()));
+            }
+          }
+          const matching = allCustomQuizzes.filter(q =>
+            q && q.access_code && String(q.access_code).trim().toUpperCase() === code &&
+            !exIds.has(String(q.id || '').trim())
+          );
+          if (matching.length > 0) {
+            matching.sort((a, b) => new Date(b.updated_at || b.created_at || 0).getTime() - new Date(a.updated_at || a.created_at || 0).getTime());
+            localSignedQuiz = matching[0];
           }
         } catch (e) {}
 

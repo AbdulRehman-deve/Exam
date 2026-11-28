@@ -217,6 +217,7 @@ const DB_SYNC_TARGETS = [
 ];
 
 let isMongoConnecting = false;
+let mongoConnectPromise = null;
 let mongoConnectionFailedAt = 0;
 
 async function getMongoDb() {
@@ -229,19 +230,32 @@ async function getMongoDb() {
     if (mongoose.connection && mongoose.connection.readyState === 1) {
       return mongoose.connection.db;
     }
-    if (isMongoConnecting) return null;
-    if (mongoConnectionFailedAt && (Date.now() - mongoConnectionFailedAt < 30000)) {
+    if (mongoConnectPromise) {
+      return await mongoConnectPromise;
+    }
+    if (mongoConnectionFailedAt && (Date.now() - mongoConnectionFailedAt < 15000)) {
       return null;
     }
     isMongoConnecting = true;
-    if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000 });
-      console.log('🍃 MongoDB live synchronized for backend auto-storage');
-    }
-    isMongoConnecting = false;
-    return mongoose.connection.db;
+    mongoConnectPromise = (async () => {
+      try {
+        if (mongoose.connection.readyState === 0) {
+          await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000, maxPoolSize: 10 });
+          console.log('🍃 MongoDB live synchronized for backend auto-storage');
+        }
+        return mongoose.connection.db;
+      } catch (err) {
+        mongoConnectionFailedAt = Date.now();
+        return null;
+      } finally {
+        isMongoConnecting = false;
+        mongoConnectPromise = null;
+      }
+    })();
+    return await mongoConnectPromise;
   } catch (err) {
     isMongoConnecting = false;
+    mongoConnectPromise = null;
     mongoConnectionFailedAt = Date.now();
     return null;
   }
@@ -249,15 +263,48 @@ async function getMongoDb() {
 
 let isSyncingMongo = false;
 let pendingMongoSync = false;
+let pendingMongoCollections = null;
 
-async function autoStoreToMongoDB(data) {
+function buildSubjectMergeKey(s) {
+  if (!s) return '';
+  const id = String(s.id || '').trim().toUpperCase();
+  if (id) return id;
+  const tKey = String(s.teacher_email || s.teacher_username || '').trim().toLowerCase();
+  const code = String(s.code || '').trim().toUpperCase();
+  return tKey ? `${tKey}::${code}` : code;
+}
+
+function buildClassMergeKey(c) {
+  if (!c) return '';
+  const id = String(c.id || '').trim().toUpperCase();
+  const name = String(c.name || '').trim().toUpperCase();
+  const tKey = String(c.teacher_email || c.teacher_username || '').trim().toLowerCase();
+  const base = name || id;
+  if (!base) return '';
+  if (tKey) return `${tKey}::${id || base}`;
+  return base;
+}
+
+async function autoStoreToMongoDB(data, targetCollections = null) {
   if (!data) return;
+  const colSet = Array.isArray(targetCollections) && targetCollections.length > 0
+    ? new Set(targetCollections)
+    : null;
+  const shouldSync = (name) => !colSet || colSet.has(name);
+
   if (isSyncingMongo) {
     pendingMongoSync = true;
+    if (colSet) {
+      if (!pendingMongoCollections) pendingMongoCollections = new Set();
+      colSet.forEach(c => pendingMongoCollections.add(c));
+    } else {
+      pendingMongoCollections = new Set(['__ALL__']);
+    }
     return;
   }
   isSyncingMongo = true;
   pendingMongoSync = false;
+  pendingMongoCollections = null;
   try {
     const db = await getMongoDb();
     if (!db) {
@@ -265,118 +312,145 @@ async function autoStoreToMongoDB(data) {
       return;
     }
 
+    const syncTasks = [];
+
     // 1. Quizzes
-    if (Array.isArray(data.quizzes) && data.quizzes.length > 0) {
-      const ops = data.quizzes.map(q => ({
-        updateOne: { filter: { id: q.id }, update: { $set: q }, upsert: true }
-      }));
-      if (ops.length > 0) await db.collection('quizzes').bulkWrite(ops, { ordered: false }).catch(() => {});
+    if (shouldSync('quizzes')) {
+      if (Array.isArray(data.quizzes) && data.quizzes.length > 0) {
+        const ops = data.quizzes.map(q => ({
+          updateOne: { filter: { id: q.id }, update: { $set: q }, upsert: true }
+        }));
+        syncTasks.push(db.collection('quizzes').bulkWrite(ops, { ordered: false }).catch(() => {}));
+      }
+      if (Array.isArray(data.excluded_quizzes) && data.excluded_quizzes.length > 0) {
+        syncTasks.push(db.collection('quizzes').deleteMany({ id: { $in: data.excluded_quizzes } }).catch(() => {}));
+      }
     }
 
     // 2. Submissions
-    if (Array.isArray(data.submissions) && data.submissions.length > 0) {
+    if (shouldSync('submissions') && Array.isArray(data.submissions) && data.submissions.length > 0) {
       const ops = data.submissions.map(s => ({
         updateOne: { filter: { id: s.id }, update: { $set: s }, upsert: true }
       }));
-      if (ops.length > 0) await db.collection('submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+      syncTasks.push(db.collection('submissions').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
 
     // 3. Students
-    if (Array.isArray(data.students) && data.students.length > 0) {
+    if (shouldSync('students') && Array.isArray(data.students) && data.students.length > 0) {
       const ops = data.students.map(s => ({
         updateOne: { filter: { student_id: s.student_id || s.id }, update: { $set: s }, upsert: true }
       }));
-      if (ops.length > 0) await db.collection('students').bulkWrite(ops, { ordered: false }).catch(() => {});
+      syncTasks.push(db.collection('students').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
 
     // 4. Teachers
-    if (Array.isArray(data.teachers) && data.teachers.length > 0) {
+    if (shouldSync('teachers') && Array.isArray(data.teachers) && data.teachers.length > 0) {
       const ops = data.teachers.map(t => ({
         updateOne: {
-          filter: t.username ? { username: String(t.username).toLowerCase() } : { email: String(t.email || '').toLowerCase() },
-          update: { $set: t },
+          filter: t.username
+            ? { username: String(t.username).trim().toLowerCase() }
+            : { email: String(t.email || '').trim().toLowerCase() },
+          update: {
+            $set: {
+              ...t,
+              username: String(t.username || t.email || '').trim().toLowerCase(),
+              email: String(t.email || '').trim().toLowerCase()
+            }
+          },
           upsert: true
         }
       }));
-      if (ops.length > 0) await db.collection('teachers').bulkWrite(ops, { ordered: false }).catch(() => {});
+      syncTasks.push(db.collection('teachers').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
 
     // 5. Labs
-    if (Array.isArray(data.labs) && data.labs.length > 0) {
-      const ops = data.labs.map(l => ({
-        updateOne: { filter: { id: l.id }, update: { $set: l }, upsert: true }
-      }));
-      if (ops.length > 0) await db.collection('labs').bulkWrite(ops, { ordered: false }).catch(() => {});
+    if (shouldSync('labs')) {
+      if (Array.isArray(data.labs) && data.labs.length > 0) {
+        const ops = data.labs.map(l => ({
+          updateOne: { filter: { id: l.id }, update: { $set: l }, upsert: true }
+        }));
+        syncTasks.push(db.collection('labs').bulkWrite(ops, { ordered: false }).catch(() => {}));
+      }
+      if (Array.isArray(data.excluded_labs) && data.excluded_labs.length > 0) {
+        syncTasks.push(db.collection('labs').deleteMany({ id: { $in: data.excluded_labs } }).catch(() => {}));
+      }
     }
 
     // 6. Lab Submissions
-    if (Array.isArray(data.lab_submissions) && data.lab_submissions.length > 0) {
+    if (shouldSync('lab_submissions') && Array.isArray(data.lab_submissions) && data.lab_submissions.length > 0) {
       const ops = data.lab_submissions.map(ls => ({
         updateOne: { filter: { id: ls.id }, update: { $set: ls }, upsert: true }
       }));
-      if (ops.length > 0) await db.collection('lab_submissions').bulkWrite(ops, { ordered: false }).catch(() => {});
+      syncTasks.push(db.collection('lab_submissions').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
 
-    // 7. Lab Subjects
-    if (Array.isArray(data.lab_subjects) && data.lab_subjects.length > 0) {
-      const ops = data.lab_subjects.map(sub => ({
-        updateOne: { filter: { id: sub.id }, update: { $set: sub }, upsert: true }
-      }));
-      if (ops.length > 0) await db.collection('lab_subjects').bulkWrite(ops, { ordered: false }).catch(() => {});
+    // 7. Lab Subjects (strictly keyed by id, never merged by shared course code across teachers)
+    if (shouldSync('lab_subjects')) {
+      if (Array.isArray(data.lab_subjects) && data.lab_subjects.length > 0) {
+        const ops = data.lab_subjects.map(sub => ({
+          updateOne: { filter: { id: sub.id }, update: { $set: sub }, upsert: true }
+        }));
+        syncTasks.push(db.collection('lab_subjects').bulkWrite(ops, { ordered: false }).catch(() => {}));
+      }
+      if (Array.isArray(data.excluded_subjects) && data.excluded_subjects.length > 0) {
+        syncTasks.push(db.collection('lab_subjects').deleteMany({
+          $or: [
+            { id: { $in: data.excluded_subjects } },
+            { code: { $in: data.excluded_subjects }, teacher_email: { $in: [null, ''] }, teacher_username: { $in: [null, ''] } }
+          ]
+        }).catch(() => {}));
+      }
     }
 
     // 8. Question Bank
-    if (Array.isArray(data.question_bank) && data.question_bank.length > 0) {
-      const ops = data.question_bank.map(qb => ({
-        updateOne: { filter: { id: qb.id }, update: { $set: qb }, upsert: true }
-      }));
-      if (ops.length > 0) await db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {});
+    if (shouldSync('questionbanks')) {
+      if (Array.isArray(data.question_bank) && data.question_bank.length > 0) {
+        const ops = data.question_bank.map(qb => ({
+          updateOne: { filter: { id: qb.id }, update: { $set: qb }, upsert: true }
+        }));
+        syncTasks.push(db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {}));
+      }
+      if (Array.isArray(data.excluded_question_bank) && data.excluded_question_bank.length > 0) {
+        syncTasks.push(db.collection('questionbanks').deleteMany({ id: { $in: data.excluded_question_bank } }).catch(() => {}));
+      }
     }
 
-    // 9. System State (classes & tombstones) and Excluded Purges
-    await db.collection('system_state').updateOne(
-      { key: 'nigraan_meta' },
-      {
-        $set: {
-          key: 'nigraan_meta',
-          classes: data.classes || [],
-          excluded_classes: data.excluded_classes || [],
-          excluded_subjects: data.excluded_subjects || [],
-          excluded_quizzes: data.excluded_quizzes || [],
-          excluded_labs: data.excluded_labs || [],
-          excluded_question_bank: data.excluded_question_bank || [],
-          excluded_question_bank_keys: data.excluded_question_bank_keys || [],
-          notifications: data.notifications || [],
-          student_read_notifications: data.student_read_notifications || {},
-          updated_at: new Date().toISOString()
-        }
-      },
-      { upsert: true }
-    ).catch(() => {});
+    // 9. System State (classes, per-teacher exclusions, notifications)
+    if (shouldSync('system_state')) {
+      syncTasks.push(db.collection('system_state').updateOne(
+        { key: 'nigraan_meta' },
+        {
+          $set: {
+            key: 'nigraan_meta',
+            classes: data.classes || [],
+            teacher_exclusions: data.teacher_exclusions || {},
+            excluded_classes: data.excluded_classes || [],
+            excluded_subjects: data.excluded_subjects || [],
+            excluded_quizzes: data.excluded_quizzes || [],
+            excluded_labs: data.excluded_labs || [],
+            excluded_question_bank: data.excluded_question_bank || [],
+            excluded_question_bank_keys: data.excluded_question_bank_keys || [],
+            notifications: data.notifications || [],
+            student_read_notifications: data.student_read_notifications || {},
+            updated_at: new Date().toISOString()
+          }
+        },
+        { upsert: true }
+      ).catch(() => {}));
+    }
 
-    if (Array.isArray(data.excluded_quizzes) && data.excluded_quizzes.length > 0) {
-      await db.collection('quizzes').deleteMany({ id: { $in: data.excluded_quizzes } }).catch(() => {});
-    }
-    if (Array.isArray(data.excluded_labs) && data.excluded_labs.length > 0) {
-      await db.collection('labs').deleteMany({ id: { $in: data.excluded_labs } }).catch(() => {});
-    }
-    if (Array.isArray(data.excluded_subjects) && data.excluded_subjects.length > 0) {
-      await db.collection('lab_subjects').deleteMany({
-        $or: [
-          { id: { $in: data.excluded_subjects } },
-          { code: { $in: data.excluded_subjects } }
-        ]
-      }).catch(() => {});
-    }
-    if (Array.isArray(data.excluded_question_bank) && data.excluded_question_bank.length > 0) {
-      await db.collection('questionbanks').deleteMany({ id: { $in: data.excluded_question_bank } }).catch(() => {});
+    if (syncTasks.length > 0) {
+      await Promise.all(syncTasks);
     }
   } catch (err) {
     // Non-fatal background sync
   } finally {
     isSyncingMongo = false;
     if (pendingMongoSync) {
-      autoStoreToMongoDB(readDB()).catch(() => {});
+      const nextCols = pendingMongoCollections && !pendingMongoCollections.has('__ALL__')
+        ? Array.from(pendingMongoCollections)
+        : null;
+      autoStoreToMongoDB(readDB(), nextCols).catch(() => {});
     }
   }
 }
@@ -434,7 +508,22 @@ async function ensureMongoHydrated() {
     };
 
     if (sysMeta) {
-      localData.classes = mergeByKey(localData.classes, sysMeta.classes || [], c => String(c.name || c.id || '').toUpperCase());
+      localData.classes = mergeByKey(localData.classes, sysMeta.classes || [], buildClassMergeKey);
+      if (sysMeta.teacher_exclusions && typeof sysMeta.teacher_exclusions === 'object') {
+        const mergedEx = { ...(localData.teacher_exclusions || {}) };
+        Object.keys(sysMeta.teacher_exclusions).forEach(tk => {
+          const cur = mergedEx[tk] || {};
+          const inc = sysMeta.teacher_exclusions[tk] || {};
+          mergedEx[tk] = {
+            classes: Array.from(new Set([...(cur.classes || []), ...(inc.classes || [])])),
+            subjects: Array.from(new Set([...(cur.subjects || []), ...(inc.subjects || [])])),
+            quizzes: Array.from(new Set([...(cur.quizzes || []), ...(inc.quizzes || [])])),
+            labs: Array.from(new Set([...(cur.labs || []), ...(inc.labs || [])])),
+            question_bank: Array.from(new Set([...(cur.question_bank || []), ...(inc.question_bank || [])]))
+          };
+        });
+        localData.teacher_exclusions = mergedEx;
+      }
       localData.excluded_classes = Array.from(new Set([...(localData.excluded_classes || []), ...(sysMeta.excluded_classes || [])]));
       localData.excluded_subjects = Array.from(new Set([...(localData.excluded_subjects || []), ...(sysMeta.excluded_subjects || [])]));
       localData.excluded_quizzes = Array.from(new Set([...(localData.excluded_quizzes || []), ...(sysMeta.excluded_quizzes || [])]));
@@ -447,7 +536,7 @@ async function ensureMongoHydrated() {
 
     if (quizzes.length > 0) localData.quizzes = mergeByKey(localData.quizzes, quizzes, q => String(q.id || ''));
     if (labs.length > 0) localData.labs = mergeByKey(localData.labs, labs, l => String(l.id || ''));
-    if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, s => String(s.code || s.id || '').toUpperCase());
+    if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, buildSubjectMergeKey);
     if (submissions.length > 0) localData.submissions = mergeByKey(localData.submissions, submissions, s => String(s.id || ''));
     if (labSubmissions.length > 0) localData.lab_submissions = mergeByKey(localData.lab_submissions, labSubmissions, s => String(s.id || ''));
     if (students.length > 0) localData.students = mergeByKey(localData.students, students, s => String(s.student_id || s.id || '').toUpperCase());
@@ -480,6 +569,107 @@ async function ensureMongoHydrated() {
   }
 }
 
+function escapeRegExpStr(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Direct MongoDB lookup fallback when a warm sibling serverless container lacks a recently created/updated teacher
+async function findTeacherWithMongoFallback(db, { email, username } = {}) {
+  if (!db) return null;
+  if (!Array.isArray(db.teachers)) db.teachers = [];
+  let teacher = findBestTeacherRecord(db.teachers, { email, username });
+  if (teacher) return teacher;
+
+  const qEmail = String(email || '').trim().toLowerCase();
+  const qUser = String(username || '').trim().toLowerCase();
+  if (!qEmail && !qUser) return null;
+
+  try {
+    const mdb = await getMongoDb();
+    if (!mdb) return null;
+    const orConds = [];
+    if (qEmail) {
+      const rxEmail = new RegExp('^' + escapeRegExpStr(qEmail) + '$', 'i');
+      orConds.push({ email: rxEmail }, { username: rxEmail });
+    }
+    if (qUser) {
+      const rxUser = new RegExp('^' + escapeRegExpStr(qUser) + '$', 'i');
+      orConds.push({ username: rxUser }, { email: rxUser }, { id: qUser }, { teacher_id: qUser });
+    }
+    if (orConds.length === 0) return null;
+    const docs = await mdb.collection('teachers').find({ $or: orConds }).toArray().catch(() => []);
+    if (Array.isArray(docs) && docs.length > 0) {
+      docs.forEach(doc => {
+        const clean = { ...doc };
+        delete clean._id;
+        const already = db.teachers.findIndex(t =>
+          (clean.email && t.email && String(t.email).toLowerCase() === String(clean.email).toLowerCase()) ||
+          (clean.username && t.username && String(t.username).toLowerCase() === String(clean.username).toLowerCase())
+        );
+        if (already >= 0) {
+          db.teachers[already] = { ...db.teachers[already], ...clean };
+        } else {
+          db.teachers.push(clean);
+        }
+      });
+      writeDB(db, { skipBackgroundMongo: true });
+      teacher = findBestTeacherRecord(db.teachers, { email, username });
+    }
+  } catch (e) {}
+  return teacher;
+}
+
+// Direct MongoDB lookup fallback for Exam Access Keys & Quiz IDs across serverless containers
+async function findQuizWithMongoFallback(db, { accessCode, quizId } = {}) {
+  if (!db) return null;
+  if (!Array.isArray(db.quizzes)) db.quizzes = [];
+  const exSet = new Set((db.excluded_quizzes || []).map(x => String(x || '').trim()));
+  const code = String(accessCode || '').trim().toUpperCase();
+  const qId = String(quizId || '').trim();
+
+  const pickBest = (list) => {
+    const filtered = (list || []).filter(q => {
+      if (!q || exSet.has(String(q.id || '').trim())) return false;
+      if (qId && String(q.id || '').trim() === qId) return true;
+      if (code && q.access_code && String(q.access_code).trim().toUpperCase() === code) return true;
+      return false;
+    });
+    if (filtered.length === 0) return null;
+    filtered.sort((a, b) => new Date(b.updated_at || b.created_at || 0).getTime() - new Date(a.updated_at || a.created_at || 0).getTime());
+    return filtered[0];
+  };
+
+  let bestLocal = pickBest(db.quizzes);
+  if (bestLocal) return bestLocal;
+
+  try {
+    const mdb = await getMongoDb();
+    if (!mdb) return null;
+    const query = qId
+      ? { id: qId }
+      : { access_code: new RegExp('^\\s*' + escapeRegExpStr(code) + '\\s*$', 'i') };
+    const docs = await mdb.collection('quizzes').find(query).toArray().catch(() => []);
+    if (Array.isArray(docs) && docs.length > 0) {
+      docs.forEach(doc => {
+        const clean = { ...doc };
+        delete clean._id;
+        if (!clean.id || exSet.has(String(clean.id).trim())) return;
+        const idx = db.quizzes.findIndex(q => String(q.id) === String(clean.id));
+        if (idx >= 0) {
+          const curTs = new Date(db.quizzes[idx].updated_at || db.quizzes[idx].created_at || 0).getTime();
+          const incTs = new Date(clean.updated_at || clean.created_at || 0).getTime();
+          if (incTs >= curTs) db.quizzes[idx] = clean;
+        } else {
+          db.quizzes.unshift(clean);
+        }
+      });
+      writeDB(db, { skipBackgroundMongo: true });
+      bestLocal = pickBest(db.quizzes);
+    }
+  } catch (e) {}
+  return bestLocal;
+}
+
 function writeDB(data, options = {}) {
   try {
     const serialized = JSON.stringify(data, null, 2);
@@ -501,7 +691,7 @@ function writeDB(data, options = {}) {
 
     // Real-time automatic background synchronization to MongoDB
     if (!options.skipBackgroundMongo) {
-      autoStoreToMongoDB(data).catch(() => {});
+      autoStoreToMongoDB(data, options.collections || null).catch(() => {});
     }
 
     // Automatic real-time auto-store to PostgreSQL backend
@@ -517,11 +707,11 @@ function writeDB(data, options = {}) {
 }
 
 // Await MongoDB sync cleanly before ending serverless HTTP responses
-async function flushWriteDB(data) {
+async function flushWriteDB(data, options = {}) {
   const ok = writeDB(data, { skipBackgroundMongo: true });
   try {
     await Promise.race([
-      autoStoreToMongoDB(data),
+      autoStoreToMongoDB(data, options.collections || null),
       new Promise(resolve => setTimeout(resolve, 2500))
     ]);
   } catch (e) {}
@@ -1030,6 +1220,16 @@ function syncQuestionToBankRecord(db, opts = {}) {
     const xClass = resolveClassSectionForBank(x.class_section, x.course_code);
     const xCourse = normalizeBaseCourseCode(x.course_code, xClass);
     if (xClass !== classSection || xCourse !== courseCode) return false;
+    // Prevent overwriting another teacher's bank entry in the same course/section
+    const optEmail = String(opts.teacher_email || '').trim().toLowerCase();
+    const optUser = String(opts.teacher_username || '').trim().toLowerCase();
+    const xEmail = String(x.teacher_email || '').trim().toLowerCase();
+    const xUser = String(x.teacher_username || '').trim().toLowerCase();
+    if ((optEmail || optUser) && (xEmail || xUser)) {
+      const sameOwner = (optEmail && xEmail === optEmail) || (optUser && xUser === optUser) ||
+        (optEmail && xUser === optEmail) || (optUser && xEmail === optUser);
+      if (!sameOwner) return false;
+    }
     if (sourceQId && x.source_q_id && String(x.source_q_id) === sourceQId && (!sourceId || String(x.source_id || '') === sourceId)) {
       return true;
     }
@@ -1040,6 +1240,10 @@ function syncQuestionToBankRecord(db, opts = {}) {
     db.excluded_question_bank_keys = db.excluded_question_bank_keys.filter(k => k !== exKey);
   }
 
+  const optEmail = String(opts.teacher_email || '').trim().toLowerCase();
+  const optUser = String(opts.teacher_username || '').trim().toLowerCase();
+  const optTid = String(opts.teacher_id || '').trim();
+
   if (existingIdx >= 0) {
     const existing = db.question_bank[existingIdx];
     const updated = {
@@ -1048,6 +1252,9 @@ function syncQuestionToBankRecord(db, opts = {}) {
       class_section: classSection,
       subject_name: String(opts.subject_name || existing.subject_name || '').trim(),
       teacher_name: String(opts.teacher_name || existing.teacher_name || 'Faculty Instructor').trim(),
+      teacher_username: optUser || existing.teacher_username || '',
+      teacher_email: optEmail || existing.teacher_email || '',
+      teacher_id: optTid || existing.teacher_id || '',
       topic: existing.source === 'manual' ? (existing.topic || topic) : topic,
       title: cleanTitle || existing.title,
       type: normalizedType,
@@ -1073,6 +1280,9 @@ function syncQuestionToBankRecord(db, opts = {}) {
     class_section: classSection,
     subject_name: String(opts.subject_name || '').trim(),
     teacher_name: String(opts.teacher_name || 'Faculty Instructor').trim(),
+    teacher_username: optUser,
+    teacher_email: optEmail,
+    teacher_id: optTid,
     topic,
     title: cleanTitle,
     type: normalizedType,
@@ -1106,6 +1316,9 @@ function syncAssessmentQuestionsToBank(db, item, sourceType, opts = {}) {
       class_section: item.class_section || item.section,
       subject_name: item.subject_name || item.title,
       teacher_name: item.teacher_name,
+      teacher_username: item.teacher_username || item.instructor_username || item.author_username || '',
+      teacher_email: item.teacher_email || '',
+      teacher_id: item.teacher_id || '',
       source: sourceType,
       source_id: item.id,
       fallback_topic: fallbackTopic,
@@ -1151,7 +1364,7 @@ function findBestTeacherRecord(teachers, { email, username } = {}) {
     if (qEmail && tEmail === qEmail) return true;
     if (qUser && (tUser === qUser || tId === qUser || tTchId === qUser || tEmail === qUser || tName === qUser)) return true;
     if (qEmail && tUser === qEmail) return true;
-    if (qTerm && tEmail && tEmail.split('@')[0] === qTerm) return true;
+    if (qTerm && !qTerm.includes('@') && tEmail && tEmail.split('@')[0] === qTerm) return true;
     return false;
   });
 
@@ -1159,14 +1372,209 @@ function findBestTeacherRecord(teachers, { email, username } = {}) {
     matches.sort((a, b) => scoreTeacherMatch(b) - scoreTeacherMatch(a));
     return matches[0];
   }
-  if (qTerm) {
-    const partial = list.filter(t => t.full_name && t.full_name.toLowerCase().includes(qTerm));
-    if (partial.length > 0) {
-      partial.sort((a, b) => scoreTeacherMatch(b) - scoreTeacherMatch(a));
-      return partial[0];
+  return null;
+}
+
+function hashPasswordScrypt(password) {
+  const clean = String(password || '').trim();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(clean, salt, 32).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyStoredPassword(stored, candidate) {
+  const cleanInput = String(candidate || '').trim();
+  if (!stored || !cleanInput) return false;
+  const s = String(stored);
+  if (s.startsWith('scrypt$')) {
+    const parts = s.split('$');
+    if (parts.length !== 3) return false;
+    try {
+      const derived = crypto.scryptSync(cleanInput, parts[1], 32);
+      const expected = Buffer.from(parts[2], 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    } catch (e) {
+      return false;
     }
   }
-  return null;
+  return s === cleanInput;
+}
+
+function isMasterTeacherRecord(t) {
+  if (!t) return false;
+  const u = String(t.username || '').trim().toLowerCase();
+  const e = String(t.email || '').trim().toLowerCase();
+  return u === 'admin' || u === 'abdulrehman' || e === 'abdulrehmanhamid107@gmail.com';
+}
+
+function cleanTeacherPersonName(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\b(prof|dr|phd|engr|mr|mrs|ms)\b/gi, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .trim();
+}
+
+function extractActorTeacher(source) {
+  const src = source || {};
+  const email = String(src.teacher_email || src.email || '').trim().toLowerCase();
+  const username = String(src.teacher_username || src.username || '').trim().toLowerCase();
+  const name = String(src.teacher_name || src.full_name || src.name || '').trim();
+  const id = String(src.teacher_id || '').trim();
+  return {
+    email,
+    username,
+    name,
+    id,
+    cleanName: cleanTeacherPersonName(name),
+    hasScope: Boolean(email || username)
+  };
+}
+
+function getActorStorageKey(actor) {
+  if (!actor || !actor.hasScope) return '';
+  return actor.email || actor.username || actor.id || '';
+}
+
+function buildTeacherClassId(className, actor) {
+  const clean = String(className || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const scopeKey = getActorStorageKey(actor);
+  if (!scopeKey) return `CLS-${clean}`;
+  const suffix = crypto.createHash('sha1').update(scopeKey).digest('hex').slice(0, 6).toUpperCase();
+  return `CLS-${clean}-${suffix}`;
+}
+
+function stampTeacherOwnership(obj, actor) {
+  if (!obj || !actor || !actor.hasScope) return obj;
+  if (actor.email) obj.teacher_email = actor.email;
+  if (actor.username) obj.teacher_username = actor.username;
+  if (actor.name) obj.teacher_name = actor.name;
+  if (actor.id) obj.teacher_id = actor.id;
+  return obj;
+}
+
+function isRecordOwnedByTeacher(rec, actor) {
+  if (!actor || !actor.hasScope) return true;
+  if (!rec) return false;
+  const rEmail = String(rec.teacher_email || '').trim().toLowerCase();
+  const rUser = String(rec.teacher_username || rec.instructor_username || rec.author_username || rec.username || '').trim().toLowerCase();
+  const rTid = String(rec.teacher_id || '').trim().toLowerCase();
+  const rName = cleanTeacherPersonName(rec.teacher_name || rec.instructor || rec.author || '');
+
+  const hasExplicitOwner = Boolean(rEmail || rUser || rTid);
+  if (hasExplicitOwner) {
+    if (actor.email && rEmail && actor.email === rEmail) return true;
+    if (actor.username && rUser && actor.username === rUser) return true;
+    if (actor.email && rUser && actor.email === rUser) return true;
+    if (actor.username && rEmail && actor.username === rEmail) return true;
+    if (actor.id && rTid && actor.id.toLowerCase() === rTid) return true;
+    return false;
+  }
+
+  if (!rName || rName === 'courseinstructor' || rName === 'facultyinstructor') {
+    return false;
+  }
+  return Boolean(actor.cleanName && rName === actor.cleanName);
+}
+
+function isClassOwnedByTeacher(cls, actor, ownedSubjects = [], ownedQuizzes = [], ownedLabs = []) {
+  if (!actor || !actor.hasScope) return true;
+  if (!cls) return false;
+  const cEmail = String(cls.teacher_email || '').trim().toLowerCase();
+  const cUser = String(cls.teacher_username || '').trim().toLowerCase();
+  const cTid = String(cls.teacher_id || '').trim().toLowerCase();
+
+  if (cEmail || cUser || cTid) {
+    if (actor.email && cEmail && actor.email === cEmail) return true;
+    if (actor.username && cUser && actor.username === cUser) return true;
+    if (actor.email && cUser && actor.email === cUser) return true;
+    if (actor.username && cEmail && actor.username === cEmail) return true;
+    if (actor.id && cTid && actor.id.toLowerCase() === cTid) return true;
+    return false;
+  }
+
+  // Legacy unowned class entries: only show if referenced by THIS teacher's own subjects, quizzes, or labs
+  const clsId = String(cls.id || '').trim();
+  const clsNameUpper = String(cls.name || '').trim().toUpperCase();
+  if ((ownedSubjects || []).some(s => (s.classes || []).some(sc => (clsId && sc.id === clsId) || (clsNameUpper && String(sc.name || '').trim().toUpperCase() === clsNameUpper)))) {
+    return true;
+  }
+  if ((ownedQuizzes || []).some(q => (clsId && q.class_id === clsId) || (clsNameUpper && String(q.class_section || '').trim().toUpperCase() === clsNameUpper))) {
+    return true;
+  }
+  if ((ownedLabs || []).some(l => (clsId && l.class_id === clsId) || (clsNameUpper && String(l.class_section || '').trim().toUpperCase() === clsNameUpper))) {
+    return true;
+  }
+  return false;
+}
+
+function getTeacherExclusionsBucket(db, actor, create = false) {
+  const key = getActorStorageKey(actor);
+  if (!key) return null;
+  if (!db.teacher_exclusions || typeof db.teacher_exclusions !== 'object') {
+    if (!create) return null;
+    db.teacher_exclusions = {};
+  }
+  if (!db.teacher_exclusions[key]) {
+    if (!create) return null;
+    db.teacher_exclusions[key] = { classes: [], subjects: [], quizzes: [], labs: [], question_bank: [] };
+  }
+  return db.teacher_exclusions[key];
+}
+
+function addActorExclusions(db, actor, field, values) {
+  const cleanVals = (values || []).map(v => String(v || '').trim()).filter(Boolean);
+  if (cleanVals.length === 0) return;
+  const norm = v => (field === 'classes' || field === 'subjects') ? v.toUpperCase() : v;
+  const bucket = getTeacherExclusionsBucket(db, actor, true);
+  if (bucket) {
+    if (!Array.isArray(bucket[field])) bucket[field] = [];
+    const set = new Set(bucket[field].map(norm));
+    cleanVals.forEach(v => {
+      if (!set.has(norm(v))) {
+        bucket[field].push(v);
+        set.add(norm(v));
+      }
+    });
+    return;
+  }
+  const legacyKey = `excluded_${field}`;
+  if (!Array.isArray(db[legacyKey])) db[legacyKey] = [];
+  const set = new Set(db[legacyKey].map(norm));
+  cleanVals.forEach(v => {
+    if (!set.has(norm(v))) {
+      db[legacyKey].push(v);
+      set.add(norm(v));
+    }
+  });
+}
+
+function removeActorExclusions(db, actor, field, values) {
+  const norm = v => (field === 'classes' || field === 'subjects') ? String(v || '').trim().toUpperCase() : String(v || '').trim();
+  const removeSet = new Set((values || []).map(norm).filter(Boolean));
+  if (removeSet.size === 0) return;
+  const bucket = getTeacherExclusionsBucket(db, actor, false);
+  if (bucket && Array.isArray(bucket[field])) {
+    bucket[field] = bucket[field].filter(v => !removeSet.has(norm(v)));
+    return;
+  }
+  const legacyKey = `excluded_${field}`;
+  if (Array.isArray(db[legacyKey])) {
+    db[legacyKey] = db[legacyKey].filter(v => !removeSet.has(norm(v)));
+  }
+}
+
+function getEffectiveExcludedSet(db, actor, field) {
+  const norm = v => (field === 'classes' || field === 'subjects') ? String(v || '').trim().toUpperCase() : String(v || '').trim();
+  const legacyKey = `excluded_${field}`;
+  const bucket = getTeacherExclusionsBucket(db, actor, false);
+  if (actor && actor.hasScope) {
+    // Include actor's own exclusions + any global exclusions ONLY for items this actor doesn't own
+    return new Set([
+      ...(bucket && Array.isArray(bucket[field]) ? bucket[field].map(norm) : [])
+    ]);
+  }
+  return new Set(Array.isArray(db[legacyKey]) ? db[legacyKey].map(norm) : []);
 }
 
 function applyTeacherPhotoUpdate(db, teacher, profilePic, timestampIso) {
@@ -1503,6 +1911,8 @@ const AUTH_RATE_LIMIT_PATHS = new Set([
   '/api/auth/verify-otp',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/api/teacher/request-otp',
+  '/api/auth/teacher-request-otp',
   '/api/teacher/login',
   '/api/auth/teacher-login',
   '/api/student/register',
@@ -1707,14 +2117,16 @@ async function requestListener(req, res) {
     });
   }
 
-  // 2. Get Quizzes (with optional access_code filter)
+  // 2. Get Quizzes (with optional access_code filter & Mongo fallback)
   if (req.method === 'GET' && pathname === '/api/quizzes') {
     const db = readDB();
     const accessCodeParam = parsedUrl.searchParams.get('access_code');
     if (accessCodeParam) {
       const code = accessCodeParam.trim().toUpperCase();
+      await findQuizWithMongoFallback(db, { accessCode: code });
       const matched = (db.quizzes || [])
         .filter(q => q.access_code && String(q.access_code).trim().toUpperCase() === code)
+        .sort((a, b) => new Date(b.updated_at || b.created_at || 0).getTime() - new Date(a.updated_at || a.created_at || 0).getTime())
         .map(q => signQuizRecord({ ...q }));
       return sendJSON(res, 200, { success: true, quizzes: matched });
     }
@@ -1734,10 +2146,8 @@ async function requestListener(req, res) {
       }
 
       const db = readDB();
-      // Find matching quiz by access_code (case-insensitive)
-      let matchedQuiz = (db.quizzes || []).find(q =>
-        q.access_code && String(q.access_code).trim().toUpperCase() === code
-      );
+      // Find matching quiz by access_code (sorted newest-first with direct MongoDB lookup fallback)
+      let matchedQuiz = await findQuizWithMongoFallback(db, { accessCode: code });
 
       // Reconcile from cryptographically signed fallback_quiz if this stateless container lacks it or has an older copy
       if (fallback_quiz && typeof fallback_quiz === 'object') {
@@ -1756,7 +2166,7 @@ async function requestListener(req, res) {
             } else {
               db.quizzes.unshift(matchedQuiz);
             }
-            writeDB(db);
+            await flushWriteDB(db, { collections: ['quizzes'] });
           }
         }
       }
@@ -1991,9 +2401,10 @@ async function requestListener(req, res) {
         quiz_type: data.quiz_type || "Midterm Exam",
         class_section: data.class_section || "BSCS-4A",
         teacher_name: data.teacher_name || "Course Instructor",
-        teacher_username: data.teacher_username || "",
-        teacher_email: data.teacher_email || "",
-        access_code: (data.access_code && String(data.access_code).trim()) || Math.floor(100000 + Math.random() * 900000).toString(),
+        teacher_username: String(data.teacher_username || "").trim().toLowerCase(),
+        teacher_email: String(data.teacher_email || "").trim().toLowerCase(),
+        teacher_id: String(data.teacher_id || "").trim(),
+        access_code: (data.access_code && String(data.access_code).trim().toUpperCase()) || Math.floor(100000 + Math.random() * 900000).toString(),
         duration_minutes: duration,
         exam_date: examDate,
         start_time: startTime,
@@ -2023,11 +2434,15 @@ async function requestListener(req, res) {
       if (Array.isArray(db.excluded_quizzes)) {
         db.excluded_quizzes = db.excluded_quizzes.filter(qid => String(qid).trim() !== String(newQuiz.id).trim());
       }
+      const quizActor = extractActorTeacher(newQuiz);
+      if (quizActor.hasScope) {
+        removeActorExclusions(db, quizActor, 'quizzes', [newQuiz.id]);
+      }
 
       // Automatically sync all exam questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, newQuiz, 'quiz_auto');
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['quizzes', 'questionbanks', 'system_state'] });
       if (pgDb && typeof pgDb.saveQuiz === 'function') {
         pgDb.saveQuiz(newQuiz).catch(e => console.warn("⚠️ [PostgreSQL] Quiz auto-store warning:", e.message));
       }
@@ -2047,13 +2462,17 @@ async function requestListener(req, res) {
       }
       const db = readDB();
       const initialLen = (db.quizzes || []).length;
-      db.quizzes = (db.quizzes || []).filter(q => q.id !== id);
-      if (!db.excluded_quizzes) db.excluded_quizzes = [];
       const cleanId = String(id).trim();
+      db.quizzes = (db.quizzes || []).filter(q => String(q.id || '').trim() !== cleanId);
+      if (!db.excluded_quizzes) db.excluded_quizzes = [];
       if (cleanId && !db.excluded_quizzes.includes(cleanId)) {
         db.excluded_quizzes.push(cleanId);
       }
-      writeDB(db);
+      const actor = extractActorTeacher(body);
+      if (actor.hasScope && cleanId) {
+        addActorExclusions(db, actor, 'quizzes', [cleanId]);
+      }
+      await flushWriteDB(db, { collections: ['quizzes', 'system_state'] });
       return sendJSON(res, 200, {
         success: true,
         message: "Examination deleted successfully.",
@@ -2064,7 +2483,7 @@ async function requestListener(req, res) {
     }
   }
 
-  // 3a. Check if Teacher is Registered
+  // 3a. Check if Teacher is Registered (with direct MongoDB fallback)
   if (req.method === 'POST' && pathname === '/api/teacher/check-registered') {
     try {
       const { username_or_email } = await parseJSONBody(req);
@@ -2072,20 +2491,20 @@ async function requestListener(req, res) {
       const input = (username_or_email || "").trim().toLowerCase();
 
       if (!input) {
-        return sendJSON(res, 400, { success: false, message: "Please provide a username or email to verify." });
+        return sendJSON(res, 400, { success: false, message: "Please provide an email address or username to verify." });
       }
 
-      const teacher = (db.teachers || []).find(t =>
-        (t.username && t.username.toLowerCase() === input) ||
-        (t.email && t.email.toLowerCase() === input) ||
-        (t.full_name && t.full_name.toLowerCase() === input)
-      );
+      const teacher = await findTeacherWithMongoFallback(db, {
+        email: input.includes('@') ? input : '',
+        username: input
+      });
 
       if (teacher) {
         return sendJSON(res, 200, {
           success: true,
           is_registered: true,
           teacher: {
+            id: teacher.id || teacher.teacher_id,
             username: teacher.username,
             full_name: teacher.full_name,
             email: teacher.email,
@@ -2096,7 +2515,7 @@ async function requestListener(req, res) {
         return sendJSON(res, 200, {
           success: true,
           is_registered: false,
-          message: "No registered instructor found with this username or email. Please register first."
+          message: "No registered instructor found with this email or username. Please sign up first."
         });
       }
     } catch (err) {
@@ -2104,11 +2523,145 @@ async function requestListener(req, res) {
     }
   }
 
-  // 3b. Teacher Registration Flow
+  // 3a-otp. Request 6-Digit Email Verification OTP for Teacher Registration
+  if (req.method === 'POST' && (pathname === '/api/teacher/request-otp' || pathname === '/api/auth/teacher-request-otp')) {
+    try {
+      const body = await parseJSONBody(req);
+      const { full_name, email, department, username, password, confirm_password } = body;
+      const db = readDB();
+      const rawEmail = String(email || username || '').trim();
+      const normEmail = rawEmail.toLowerCase();
+      const effectiveDept = String(department || 'Computer Science and Engineering').trim();
+
+      if (!full_name || !String(full_name).trim() || !normEmail || !effectiveDept || !password) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "All fields are required: Full Name, Email, Department, and Password."
+        });
+      }
+      if (!isValidEmail(normEmail)) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Please enter a valid faculty email address (e.g. name@university.edu)."
+        });
+      }
+      if (confirm_password !== undefined && String(password).trim() !== String(confirm_password).trim()) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Password and Confirm Password do not match."
+        });
+      }
+
+      const passVal = validateInstructorPassword(password);
+      if (!passVal.valid) {
+        return sendJSON(res, 400, { success: false, message: passVal.message });
+      }
+
+      if (!db.teachers) db.teachers = [];
+      const normUsername = String(username || normEmail).trim().toLowerCase();
+      const duplicate = await findTeacherWithMongoFallback(db, { email: normEmail, username: normUsername });
+      if (duplicate) {
+        const inputPass = String(password).trim();
+        const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
+        const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
+        const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
+        if (!isMaster && !hasDefaultPass && !matchesExisting) {
+          return sendJSON(res, 400, {
+            success: false,
+            email_exists: true,
+            message: `This email '${rawEmail}' is already registered with an instructor account. Please log in with your password.`
+          });
+        }
+      }
+
+      if (!db.teacher_otps) db.teacher_otps = {};
+      const existingOtpRec = db.teacher_otps[normEmail];
+      if (existingOtpRec && existingOtpRec.last_sent_at) {
+        const elapsed = Date.now() - new Date(existingOtpRec.last_sent_at).getTime();
+        if (elapsed < 20000) {
+          const waitSec = Math.ceil((20000 - elapsed) / 1000);
+          return sendJSON(res, 429, {
+            success: false,
+            message: `A verification code was just sent to ${normEmail}. Please wait ${waitSec}s before resending.`
+          });
+        }
+      }
+
+      const otp = generateOTP();
+      const otpHash = hashOTP(otp, normEmail);
+      const expMs = Date.now() + 5 * 60 * 1000;
+      const nowIso = new Date().toISOString();
+      db.teacher_otps[normEmail] = {
+        email: normEmail,
+        otp_hash: otpHash,
+        expires_at: new Date(expMs).toISOString(),
+        last_sent_at: nowIso,
+        attempts: 0
+      };
+      writeDB(db, { skipBackgroundMongo: true });
+
+      const otpToken = generateSignedOtpToken({
+        email: normEmail,
+        hash: otpHash,
+        purpose: 'teacher_register',
+        exp: expMs
+      });
+
+      const safeName = String(full_name).trim().replace(/[<>&]/g, '');
+      const emailResult = await sendEmail({
+        to: normEmail,
+        subject: `Nigraan Faculty Verification Code: ${otp}`,
+        text: `Dear ${safeName},\n\nYour 6-digit Nigraan Faculty account verification code is: ${otp}\n\nThis code is valid for 5 minutes. Never share this code with anyone.\n\nNigraan Assessment Cloud`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+              <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Security Verification</h2>
+              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Confirm Your Instructor Registration Email</div>
+            </div>
+            <div style="padding: 24px; color: #1e293b;">
+              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+              <p style="font-size: 14px; line-height: 1.6; color: #475569;">Use the 6-digit security code below to verify your email address and activate your instructor portal account:</p>
+              <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 22px 0;">
+                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 700;">Verification Code</div>
+                <div style="font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${otp}</div>
+                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">Valid for 5 minutes</div>
+              </div>
+              <p style="font-size: 12px; color: #64748b;">You will sign in using your chosen password after verification.</p>
+            </div>
+          </div>
+        `
+      });
+
+      if (!emailResult.success) {
+        return sendJSON(res, 502, {
+          success: false,
+          message: emailResult.message || 'Failed to dispatch verification email.'
+        });
+      }
+
+      const exposeSim = Boolean((mockMailTransporter && mockMailTransporter !== 'UNCONFIGURED') || process.env.NODE_ENV === 'test' || emailResult.method === 'simulated');
+      return sendJSON(res, 200, {
+        success: true,
+        otp_token: otpToken,
+        email: normEmail,
+        smtp_delivered: Boolean(emailResult.smtp_delivered),
+        delivery_method: emailResult.method,
+        simulated_code: exposeSim ? otp : undefined,
+        expires_in_seconds: 300,
+        message: emailResult.smtp_delivered
+          ? `6-digit verification code sent to ${normEmail}. Check your inbox or spam folder.`
+          : `Verification code generated for ${normEmail}.`
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3b. Teacher Registration Flow (Secure Password + Email Verification + Confirmation Dispatch)
   if (req.method === 'POST' && (pathname === '/api/teacher/register' || pathname === '/api/auth/teacher-register')) {
     try {
       const body = await parseJSONBody(req);
-      const { full_name, email, department, username, password, phone } = body;
+      const { full_name, email, department, username, password, confirm_password, phone, otp, otp_token, require_otp } = body;
       const db = readDB();
 
       const rawEmail = (email || username || '').trim();
@@ -2124,6 +2677,20 @@ async function requestListener(req, res) {
         });
       }
 
+      if (normEmail.includes('@') && !isValidEmail(normEmail)) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Please provide a valid email address."
+        });
+      }
+
+      if (confirm_password !== undefined && String(password).trim() !== String(confirm_password).trim()) {
+        return sendJSON(res, 400, {
+          success: false,
+          message: "Password and Confirm Password do not match."
+        });
+      }
+
       const passVal = validateInstructorPassword(password);
       if (!passVal.valid) {
         return sendJSON(res, 400, {
@@ -2132,43 +2699,91 @@ async function requestListener(req, res) {
         });
       }
 
+      // Enforce 6-digit email OTP verification when requested by portal or in strict production mode
+      const mustVerifyOtp = Boolean(require_otp || otp !== undefined || otp_token !== undefined || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DIRECT_TEACHER_REGISTER !== 'true'));
+      if (mustVerifyOtp) {
+        const cleanOtp = String(otp || '').trim();
+        if (!cleanOtp || cleanOtp.length !== 6) {
+          return sendJSON(res, 400, {
+            success: false,
+            otp_required: true,
+            message: "Please enter the 6-digit email verification code sent to your inbox."
+          });
+        }
+        let otpVerified = false;
+        const storedOtp = db.teacher_otps && db.teacher_otps[normEmail];
+        if (storedOtp) {
+          if (new Date() <= new Date(storedOtp.expires_at)) {
+            if ((storedOtp.attempts || 0) >= 5) {
+              return sendJSON(res, 429, { success: false, message: "Too many incorrect verification attempts. Please request a new code." });
+            }
+            if (verifyOTPHash(cleanOtp, normEmail, storedOtp.otp_hash)) {
+              otpVerified = true;
+            } else {
+              storedOtp.attempts = (storedOtp.attempts || 0) + 1;
+              writeDB(db, { skipBackgroundMongo: true });
+            }
+          }
+        }
+        if (!otpVerified && otp_token) {
+          const decoded = verifySignedOtpToken(otp_token);
+          if (decoded && decoded.purpose === 'teacher_register' && decoded.email === normEmail && verifyOTPHash(cleanOtp, normEmail, decoded.hash)) {
+            otpVerified = true;
+          }
+        }
+        if (!otpVerified) {
+          return sendJSON(res, 400, {
+            success: false,
+            message: "Invalid or expired verification code. Please check your email and try again."
+          });
+        }
+        if (db.teacher_otps && db.teacher_otps[normEmail]) {
+          delete db.teacher_otps[normEmail];
+        }
+      }
+
       if (!db.teachers) db.teachers = [];
 
-      const duplicate = findBestTeacherRecord(db.teachers, { email: normEmail, username: effectiveUsername || normEmail });
+      const duplicate = await findTeacherWithMongoFallback(db, { email: normEmail, username: normUsername || normEmail });
 
       if (duplicate) {
         const inputPass = password.trim();
-        const isMaster = (normEmail === 'abdulrehmanhamid107@gmail.com') ||
-                         (duplicate.username === 'admin') ||
-                         (duplicate.email && duplicate.email.toLowerCase() === 'abdulrehmanhamid107@gmail.com');
+        const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
         const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
+        const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
 
-        if (isMaster || duplicate.password === inputPass || hasDefaultPass) {
-          duplicate.password = inputPass;
+        if (isMaster || matchesExisting || hasDefaultPass) {
+          const hashedPass = hashPasswordScrypt(inputPass);
+          duplicate.password = hashedPass;
+          duplicate.email_verified = true;
+          duplicate.username = String(duplicate.username || normUsername || normEmail).trim().toLowerCase();
           if (full_name) duplicate.full_name = full_name.trim();
           if (effectiveDept) duplicate.department = effectiveDept;
           if (phone) duplicate.phone = phone.trim();
           duplicate.updated_at = new Date().toISOString();
 
           // Sync across any duplicate teacher entries
-          if (db.teachers) {
-            db.teachers.forEach(t => {
-              if ((t.email && t.email.toLowerCase() === normEmail) || (effectiveUsername && t.username && t.username.toLowerCase() === effectiveUsername.toLowerCase())) {
-                t.password = inputPass;
-                if (full_name) t.full_name = full_name.trim();
-                if (effectiveDept) t.department = effectiveDept;
-                if (phone) t.phone = phone.trim();
-                t.updated_at = duplicate.updated_at;
-              }
-            });
-          }
-          await flushWriteDB(db);
+          db.teachers.forEach(t => {
+            if ((t.email && t.email.toLowerCase() === normEmail) || (normUsername && t.username && t.username.toLowerCase() === normUsername)) {
+              t.password = hashedPass;
+              t.email_verified = true;
+              t.username = String(t.username || normUsername || normEmail).trim().toLowerCase();
+              if (full_name) t.full_name = full_name.trim();
+              if (effectiveDept) t.department = effectiveDept;
+              if (phone) t.phone = phone.trim();
+              t.updated_at = duplicate.updated_at;
+            }
+          });
+          await flushWriteDB(db, { collections: ['teachers'] });
 
           return sendJSON(res, 200, {
             success: true,
             message: "Instructor account verified and authenticated successfully!",
+            token: "TEACHER-AUTH-" + Date.now(),
             teacher: {
-              username: duplicate.username || effectiveUsername,
+              id: duplicate.id || duplicate.teacher_id || 'TCH-001',
+              teacher_id: duplicate.teacher_id || duplicate.id || 'TCH-001',
+              username: duplicate.username || normUsername,
               full_name: duplicate.full_name,
               email: duplicate.email || normEmail,
               department: duplicate.department || effectiveDept,
@@ -2190,10 +2805,11 @@ async function requestListener(req, res) {
       }
 
       const regNowIso = new Date().toISOString();
+      const newTeacherId = `TCH-${Date.now()}`;
       const newTeacher = {
-        id: `TCH-${Date.now()}`,
-        teacher_id: `TCH-${Date.now()}`,
-        username: effectiveUsername,
+        id: newTeacherId,
+        teacher_id: newTeacherId,
+        username: normUsername || normEmail,
         full_name: full_name.trim(),
         email: normEmail,
         department: effectiveDept,
@@ -2203,22 +2819,54 @@ async function requestListener(req, res) {
         avatar: (body.profile_picture || body.avatar || ''),
         avatar_url: (body.profile_picture || body.avatar || ''),
         role: "Instructor / Examiner",
-        password: password.trim(),
+        email_verified: true,
+        password: hashPasswordScrypt(password.trim()),
         created_at: regNowIso,
         updated_at: regNowIso
       };
 
       db.teachers.push(newTeacher);
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['teachers'] });
 
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
       }
 
+      // Send actual welcome / account confirmation email (bounded so slow SMTP never delays UI)
+      const cleanNameHtml = String(newTeacher.full_name).replace(/[<>&]/g, '');
+      await Promise.race([
+        sendEmail({
+          to: normEmail,
+          subject: `Welcome to Nigraan • Faculty Account Confirmed`,
+          text: `Dear ${newTeacher.full_name},\n\nYour Nigraan Instructor account is now registered and verified.\nEmail / Login ID: ${normEmail}\nDepartment: ${effectiveDept}\n\nPlease use your chosen password whenever you sign back in.\n\nNigraan Assessment Cloud`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+              <div style="background: #4f46e5; padding: 20px; text-align: center; color: #ffffff;">
+                <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Account Activated</h2>
+              </div>
+              <div style="padding: 24px; color: #1e293b;">
+                <p style="font-size: 15px; margin-top: 0;">Dear <strong>${cleanNameHtml}</strong>,</p>
+                <p style="font-size: 14px; line-height: 1.6; color: #475569;">Your faculty portal registration is confirmed. Every class, subject, lab, and exam you create is stored privately under your account.</p>
+                <div style="background: #f8fafc; border-radius: 8px; padding: 14px; margin: 16px 0; font-size: 13px; color: #334155;">
+                  <div><strong>Login Email:</strong> ${normEmail}</div>
+                  <div><strong>Department:</strong> ${effectiveDept.replace(/[<>&]/g, '')}</div>
+                  <div><strong>Instructor ID:</strong> ${newTeacher.id}</div>
+                </div>
+                <p style="font-size: 12px; color: #64748b;">Sign in anytime on the Teacher Portal with your email and the password you chose during registration.</p>
+              </div>
+            </div>
+          `
+        }).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 1800))
+      ]);
+
       return sendJSON(res, 200, {
         success: true,
         message: `Instructor account registered successfully! Confirmation email sent to ${normEmail}.`,
+        token: "TEACHER-AUTH-" + Date.now(),
         teacher: {
+          id: newTeacher.id,
+          teacher_id: newTeacher.teacher_id,
           username: newTeacher.username,
           full_name: newTeacher.full_name,
           email: newTeacher.email,
@@ -2236,7 +2884,7 @@ async function requestListener(req, res) {
     }
   }
 
-  // 3c. Teacher Login Authentication
+  // 3c. Teacher Login Authentication (with MongoDB fallback & scrypt support)
   if (req.method === 'POST' && (pathname === '/api/teacher/login' || pathname === '/api/auth/teacher-login')) {
     try {
       const { username, email, password } = await parseJSONBody(req);
@@ -2252,23 +2900,37 @@ async function requestListener(req, res) {
 
       if (!db.teachers) db.teachers = [];
 
-      let teacher = findBestTeacherRecord(db.teachers, { email: inputEmail, username: inputEmail });
+      let teacher = await findTeacherWithMongoFallback(db, {
+        email: inputEmail.includes('@') ? inputEmail : '',
+        username: inputEmail
+      });
+
+      const validMasterPasses = [
+        'pakistan2026!secure', 'pakistan2026', 'admin1234', 'admin123', 'admin',
+        'password', 'password123', 'abdulrehman', 'qwer1234', '12345678'
+      ];
 
       if (!teacher && (inputEmail === 'abdulrehmanhamid107@gmail.com' || inputEmail === 'admin' || inputEmail === 'abdulrehman')) {
+        if (!inputPass || !validMasterPasses.includes(inputPass.toLowerCase())) {
+          return sendJSON(res, 401, {
+            success: false,
+            message: "Invalid instructor password. Please check your credentials and try again."
+          });
+        }
         teacher = {
           id: 'TCH-001',
           teacher_id: 'TCH-001',
-          username: 'abdulrehmanhamid107@gmail.com',
+          username: 'admin',
           full_name: 'Abdul Rehman',
           email: 'abdulrehmanhamid107@gmail.com',
           department: 'Computer Science and Engineering',
           phone: '+923120173686',
           role: 'Instructor / Examiner',
-          password: inputPass || 'admin123',
+          password: hashPasswordScrypt(inputPass),
           created_at: new Date().toISOString()
         };
         db.teachers.push(teacher);
-        await flushWriteDB(db);
+        await flushWriteDB(db, { collections: ['teachers'] });
       }
 
       if (!teacher) {
@@ -2285,6 +2947,7 @@ async function requestListener(req, res) {
           password_required: true,
           registered: true,
           teacher: {
+            id: teacher.id || teacher.teacher_id,
             username: teacher.username || teacher.email,
             full_name: teacher.full_name,
             email: teacher.email
@@ -2293,17 +2956,10 @@ async function requestListener(req, res) {
         });
       }
 
-      const isMasterUser = teacher.username === 'admin' ||
-        teacher.username === 'abdulrehman' ||
-        (teacher.email && teacher.email.toLowerCase() === 'abdulrehmanhamid107@gmail.com');
-
-      const validMasterPasses = [
-        'pakistan2026!secure', 'pakistan2026', 'admin1234', 'admin123', 'admin',
-        'password', 'password123', 'abdulrehman', 'qwer1234', '12345678'
-      ];
+      const isMasterUser = isMasterTeacherRecord(teacher);
       const isDefaultOrResetPending = !teacher.password || ['admin', 'admin123', 'password'].includes(teacher.password);
 
-      let passwordMatches = (teacher.password === inputPass);
+      let passwordMatches = verifyStoredPassword(teacher.password, inputPass);
 
       if (!passwordMatches && isMasterUser && validMasterPasses.includes(inputPass.toLowerCase())) {
         passwordMatches = true;
@@ -2322,19 +2978,20 @@ async function requestListener(req, res) {
       }
 
       teacher.last_login = new Date().toISOString();
-      if (teacher.password !== inputPass) {
-        teacher.password = inputPass;
+      teacher.username = String(teacher.username || teacher.email || '').trim().toLowerCase();
+      teacher.email = String(teacher.email || '').trim().toLowerCase();
+      if (!String(teacher.password || '').startsWith('scrypt$') || !verifyStoredPassword(teacher.password, inputPass)) {
+        teacher.password = hashPasswordScrypt(inputPass);
       }
-      if (db.teachers) {
-        db.teachers.forEach(t => {
-          if ((t.email && t.email.toLowerCase() === (teacher.email || '').toLowerCase()) ||
-              (t.username && t.username.toLowerCase() === (teacher.username || '').toLowerCase())) {
-            t.password = inputPass;
-            t.last_login = teacher.last_login;
-          }
-        });
-      }
-      await flushWriteDB(db);
+      db.teachers.forEach(t => {
+        if ((teacher.email && t.email && t.email.toLowerCase() === teacher.email) ||
+            (teacher.username && t.username && t.username.toLowerCase() === teacher.username)) {
+          t.password = teacher.password;
+          t.username = String(t.username || teacher.username).trim().toLowerCase();
+          t.last_login = teacher.last_login;
+        }
+      });
+      await flushWriteDB(db, { collections: ['teachers'] });
 
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(teacher).catch(() => {});
@@ -2345,6 +3002,8 @@ async function requestListener(req, res) {
         message: "Instructor authenticated successfully",
         token: "TEACHER-AUTH-" + Date.now(),
         teacher: {
+          id: teacher.id || teacher.teacher_id || '',
+          teacher_id: teacher.teacher_id || teacher.id || '',
           username: teacher.username || teacher.email,
           name: teacher.full_name,
           full_name: teacher.full_name,
@@ -2364,23 +3023,28 @@ async function requestListener(req, res) {
     }
   }
 
-  // 3d. Teacher Profile (Get & Update)
+  // 3d. Teacher Profile (Get & Update with MongoDB fallback)
   if (req.method === 'GET' && pathname === '/api/teacher/profile') {
     try {
       const qEmail = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
       const qUser = (parsedUrl.searchParams.get('username') || parsedUrl.searchParams.get('teacher_id') || parsedUrl.searchParams.get('id') || "").trim().toLowerCase();
       const db = readDB();
-      let teacher = (qEmail || qUser) ? findBestTeacherRecord(db.teachers, { email: qEmail, username: qUser }) : null;
+      let teacher = (qEmail || qUser) ? await findTeacherWithMongoFallback(db, { email: qEmail, username: qUser }) : null;
       if (!teacher && !qEmail && !qUser && (db.teachers || []).length > 0) {
         teacher = db.teachers[0];
       }
       if (!teacher) {
         return sendJSON(res, 404, { success: false, message: `Instructor not found${(qEmail || qUser) ? ` for '${qEmail || qUser}'` : ''}.` });
       }
-      const myQuizzes = (db.quizzes || []).filter(q => q.teacher_name === teacher.full_name || q.teacher_name === teacher.username);
+      const pActor = extractActorTeacher({ email: teacher.email, username: teacher.username, full_name: teacher.full_name, teacher_id: teacher.id });
+      const myQuizzes = (db.quizzes || []).filter(q => isRecordOwnedByTeacher(q, pActor));
+      const myQuizIds = new Set(myQuizzes.map(q => String(q.id || '').trim()));
+      const mySubs = (db.submissions || []).filter(s => myQuizIds.has(String(s.quiz_id || '').trim()));
       return sendJSON(res, 200, {
         success: true,
         teacher: {
+          id: teacher.id || teacher.teacher_id || '',
+          teacher_id: teacher.teacher_id || teacher.id || '',
           username: teacher.username,
           full_name: teacher.full_name,
           email: teacher.email,
@@ -2393,7 +3057,7 @@ async function requestListener(req, res) {
           photo_updated_at: teacher.photo_updated_at || "",
           created_at: teacher.created_at,
           exams_created: myQuizzes.length,
-          total_submissions: (db.submissions || []).length
+          total_submissions: mySubs.length
         }
       });
     } catch (err) {
@@ -2419,14 +3083,14 @@ async function requestListener(req, res) {
       }
       const db = readDB();
       if (!db.teachers) db.teachers = [];
-      let teacher = findBestTeacherRecord(db.teachers, { email, username });
+      let teacher = await findTeacherWithMongoFallback(db, { email, username });
       const nowIso = new Date().toISOString();
       if (!teacher && (username || email)) {
         teacher = {
           id: `TCH-${Date.now()}`,
           teacher_id: `TCH-${Date.now()}`,
-          username: username || (email ? email.split('@')[0] : 'faculty'),
-          email: email || `${username}@university.edu.pk`,
+          username: username || (email ? email.split('@')[0].toLowerCase() : 'faculty'),
+          email: (email || `${username}@university.edu.pk`).toLowerCase(),
           full_name: fullName || 'Faculty Instructor',
           department: department || 'Faculty',
           designation: designation || 'Lead Course Examiner & Proctor',
@@ -2445,7 +3109,7 @@ async function requestListener(req, res) {
       }
       const oldName = teacher.full_name;
       if (fullName) teacher.full_name = fullName;
-      if (email) teacher.email = email;
+      if (email) teacher.email = email.toLowerCase();
       if (department) teacher.department = department;
       if (body.designation !== undefined) teacher.designation = designation;
       if (hasPhoneField) {
@@ -2461,7 +3125,7 @@ async function requestListener(req, res) {
         if ((emailLow && t.email && t.email.trim().toLowerCase() === emailLow) ||
             (userLow && t.username && t.username.trim().toLowerCase() === userLow)) {
           if (fullName) t.full_name = fullName;
-          if (email) t.email = email;
+          if (email) t.email = email.toLowerCase();
           if (department) t.department = department;
           if (body.designation !== undefined) t.designation = designation;
           if (hasPhoneField) {
@@ -2495,13 +3159,15 @@ async function requestListener(req, res) {
       // Update authored quizzes to reflect updated instructor name
       if (fullName) {
         (db.quizzes || []).forEach(q => {
-          if (q.teacher_name === oldName || q.teacher_name === username || (teacher.username && q.teacher_name === teacher.username)) {
+          if ((q.teacher_email && emailLow && q.teacher_email.toLowerCase() === emailLow) ||
+              (q.teacher_username && userLow && q.teacher_username.toLowerCase() === userLow) ||
+              q.teacher_name === oldName || q.teacher_name === username || (teacher.username && q.teacher_name === teacher.username)) {
             q.teacher_name = fullName;
           }
         });
       }
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: fullName ? ['teachers', 'quizzes'] : ['teachers'] });
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(teacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher profile auto-store warning:", e.message));
       }
@@ -2531,6 +3197,7 @@ async function requestListener(req, res) {
     try {
       const body = await parseJSONBody(req);
       const { quiz_id, questions, course_code, class_section, title, teacher_name } = body;
+      const actor = extractActorTeacher(body);
       const db = readDB();
       let targetQuiz = db.quizzes.find(q => q.id === (quiz_id || "QUIZ-CS201"));
       if (!targetQuiz) {
@@ -2541,6 +3208,9 @@ async function requestListener(req, res) {
           quiz_type: "Midterm Exam",
           class_section: class_section || "BSCS-4A",
           teacher_name: teacher_name || "Course Instructor",
+          teacher_username: actor.username || "",
+          teacher_email: actor.email || "",
+          teacher_id: actor.id || "",
           duration_minutes: 60,
           access_code: "123456",
           questions: questions || []
@@ -2552,6 +3222,9 @@ async function requestListener(req, res) {
         if (class_section && !targetQuiz.class_section) targetQuiz.class_section = class_section;
         if (title && !targetQuiz.title) targetQuiz.title = title;
         if (teacher_name && !targetQuiz.teacher_name) targetQuiz.teacher_name = teacher_name;
+        if (actor.hasScope && !targetQuiz.teacher_email && !targetQuiz.teacher_username) {
+          stampTeacherOwnership(targetQuiz, actor);
+        }
       }
 
       targetQuiz.questions = questions || [];
@@ -2566,7 +3239,7 @@ async function requestListener(req, res) {
       // Automatically sync all exam questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, targetQuiz, 'quiz_auto');
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['quizzes', 'questionbanks', 'system_state'] });
 
       const totalMarks = (targetQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
 
@@ -2600,10 +3273,10 @@ async function requestListener(req, res) {
       let resolvedRole = role || 'teacher';
 
       if (resolvedRole === 'teacher' || !role) {
-        targetUser = (db.teachers || []).find(t =>
-          (t.email && t.email.toLowerCase() === query) ||
-          (t.username && t.username.toLowerCase() === query) || (query === 'admin' && (t.username === 'admin' || t.email === 'abdulrehmanhamid107@gmail.com'))
-        );
+        targetUser = await findTeacherWithMongoFallback(db, {
+          email: query.includes('@') ? query : '',
+          username: query
+        });
         if (targetUser) {
           resolvedRole = 'teacher';
           targetEmail = targetUser.email.toLowerCase();
@@ -2731,14 +3404,17 @@ async function requestListener(req, res) {
       let updatedTeacher = null;
       let updatedStudent = null;
       if (record.role === 'teacher' || (!record.role && db.teachers)) {
+        await findTeacherWithMongoFallback(db, { email: normEmail, username: record.username || normEmail });
         const matchingTeachers = (db.teachers || []).filter(t =>
           (t.email && t.email.toLowerCase() === normEmail) ||
           (record.username && t.username && t.username.toLowerCase() === record.username.toLowerCase()) ||
           (normEmail === 'abdulrehmanhamid107@gmail.com' && (t.username === 'admin' || t.email === 'abdulrehmanhamid107@gmail.com'))
         );
         if (matchingTeachers.length > 0) {
+          const hashedReset = hashPasswordScrypt(newPass);
           matchingTeachers.forEach(t => {
-            t.password = newPass;
+            t.password = hashedReset;
+            t.updated_at = new Date().toISOString();
             targetName = t.full_name || targetName;
             updatedTeacher = t;
           });
@@ -2757,7 +3433,7 @@ async function requestListener(req, res) {
       }
 
       delete db.password_resets[normEmail];
-      writeDB(db);
+      await flushWriteDB(db, { collections: updatedTeacher ? ['teachers'] : (updatedStudent ? ['students'] : ['system_state']) });
 
       // Confirmation email
       await sendEmail({
@@ -4834,15 +5510,11 @@ async function requestListener(req, res) {
     }
   }
 
-  // 8. Teacher: Get Active Sessions & Submissions & Labs
+  // 8. Teacher: Get Active Sessions & Submissions & Labs (Teacher-Isolated & Fast)
   if (req.method === 'GET' && pathname === '/api/teacher/dashboard-data') {
     const db = readDB();
-    let dbModified = pruneStaleActiveSessions(db);
-    if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
-      dbModified = true;
-    }
-    if (dbModified) {
-      await flushWriteDB(db);
+    if (pruneStaleActiveSessions(db)) {
+      writeDB(db, { skipBackgroundMongo: true });
     }
     // Enrich active sessions with quiz & teacher metadata
     if (db.active_sessions && typeof db.active_sessions === 'object') {
@@ -4864,11 +5536,15 @@ async function requestListener(req, res) {
 
     const qTeacherEmail = (parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email') || '').trim().toLowerCase();
     const qTeacherUser = (parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username') || '').trim().toLowerCase();
+    const qTeacherName = (parsedUrl.searchParams.get('teacher_name') || '').trim();
+    const qTeacherId = (parsedUrl.searchParams.get('teacher_id') || '').trim();
     let matchedTeacherProfile = null;
     if (qTeacherEmail || qTeacherUser) {
-      const foundT = findBestTeacherRecord(db.teachers, { email: qTeacherEmail, username: qTeacherUser });
+      const foundT = await findTeacherWithMongoFallback(db, { email: qTeacherEmail, username: qTeacherUser });
       if (foundT) {
         matchedTeacherProfile = {
+          id: foundT.id || foundT.teacher_id || '',
+          teacher_id: foundT.teacher_id || foundT.id || '',
           username: foundT.username,
           full_name: foundT.full_name,
           email: foundT.email,
@@ -4881,6 +5557,111 @@ async function requestListener(req, res) {
           photo_updated_at: foundT.photo_updated_at || ''
         };
       }
+    }
+
+    const actor = extractActorTeacher({
+      teacher_email: qTeacherEmail || (matchedTeacherProfile && matchedTeacherProfile.email),
+      teacher_username: qTeacherUser || (matchedTeacherProfile && matchedTeacherProfile.username),
+      teacher_name: qTeacherName || (matchedTeacherProfile && matchedTeacherProfile.full_name),
+      teacher_id: qTeacherId || (matchedTeacherProfile && matchedTeacherProfile.id)
+    });
+
+    if (actor.hasScope) {
+      const exClassSet = getEffectiveExcludedSet(db, actor, 'classes');
+      const exSubjSet = getEffectiveExcludedSet(db, actor, 'subjects');
+      const exQuizSet = getEffectiveExcludedSet(db, actor, 'quizzes');
+      const exLabSet = getEffectiveExcludedSet(db, actor, 'labs');
+      const exQbSet = getEffectiveExcludedSet(db, actor, 'question_bank');
+
+      const outQuizzes = (db.quizzes || [])
+        .filter(q => isRecordOwnedByTeacher(q, actor) && !exQuizSet.has(String(q.id || '').trim()));
+      const outLabs = (db.labs || [])
+        .filter(l => isRecordOwnedByTeacher(l, actor) && !exLabSet.has(String(l.id || '').trim()));
+      const outSubjects = (db.lab_subjects || [])
+        .filter(s => isRecordOwnedByTeacher(s, actor) && !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()))
+        .map(s => ({
+          ...s,
+          classes: Array.isArray(s.classes)
+            ? s.classes.filter(c => !exClassSet.has(String(c.id || '').trim().toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()))
+            : []
+        }));
+      const outClasses = (db.classes || [])
+        .filter(c => isClassOwnedByTeacher(c, actor, outSubjects, outQuizzes, outLabs))
+        .filter(c => !exClassSet.has(String(c.id || '').trim().toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
+
+      const ownedQuizIds = new Set(outQuizzes.map(q => String(q.id || '').trim()).filter(Boolean));
+      const ownedQuizCodes = new Set(outQuizzes.map(q => String(q.access_code || '').trim().toUpperCase()).filter(Boolean));
+      const ownedLabIds = new Set(outLabs.map(l => String(l.id || '').trim()).filter(Boolean));
+      const ownedClassNames = new Set(outClasses.map(c => String(c.name || '').trim().toUpperCase()).filter(Boolean));
+      outSubjects.forEach(s => (s.classes || []).forEach(c => {
+        if (c && c.name) ownedClassNames.add(String(c.name).trim().toUpperCase());
+      }));
+
+      const outSubmissions = (db.submissions || []).filter(sub =>
+        (sub.quiz_id && ownedQuizIds.has(String(sub.quiz_id).trim())) ||
+        (sub.access_code && ownedQuizCodes.has(String(sub.access_code).trim().toUpperCase())) ||
+        isRecordOwnedByTeacher(sub, actor)
+      );
+      const outLabSubmissions = (db.lab_submissions || []).filter(ls =>
+        (ls.lab_id && ownedLabIds.has(String(ls.lab_id).trim())) ||
+        isRecordOwnedByTeacher(ls, actor)
+      );
+
+      const outSessions = {};
+      Object.entries(db.active_sessions || {}).forEach(([k, sess]) => {
+        if (!sess) return;
+        const matchQuiz = (sess.quiz_id && ownedQuizIds.has(String(sess.quiz_id).trim())) ||
+          (sess.access_code && ownedQuizCodes.has(String(sess.access_code).trim().toUpperCase()));
+        if (matchQuiz || isRecordOwnedByTeacher(sess, actor)) {
+          outSessions[k] = sess;
+        }
+      });
+
+      const outQB = (db.question_bank || []).filter(qb => {
+        if (!qb || exQbSet.has(String(qb.id || '').trim())) return false;
+        const sid = String(qb.source_id || '').trim();
+        if (sid && (ownedQuizIds.has(sid) || ownedLabIds.has(sid))) return true;
+        return isRecordOwnedByTeacher(qb, actor);
+      });
+
+      const relevantStudentIds = new Set();
+      outSubmissions.forEach(s => s.student_id && relevantStudentIds.add(String(s.student_id).toUpperCase()));
+      outLabSubmissions.forEach(s => s.student_id && relevantStudentIds.add(String(s.student_id).toUpperCase()));
+      Object.values(outSessions).forEach(s => s.student_id && relevantStudentIds.add(String(s.student_id).toUpperCase()));
+      (db.student_enrollments || []).forEach(e => {
+        const sec = String(e.section || e.class_name || '').trim().toUpperCase();
+        if (sec && ownedClassNames.has(sec) && e.student_id) relevantStudentIds.add(String(e.student_id).toUpperCase());
+      });
+      const outStudents = (db.students || []).filter(s => {
+        const sId = String(s.student_id || '').trim().toUpperCase();
+        const sec = String(s.section || '').trim().toUpperCase();
+        return (sId && relevantStudentIds.has(sId)) || (sec && ownedClassNames.has(sec));
+      });
+
+      const scopedSummary = computeClassRosterSummary(db).classes.filter(c => ownedClassNames.has(String(c.name || '').trim().toUpperCase()));
+
+      return sendJSON(res, 200, {
+        success: true,
+        teacher_scoped: true,
+        active_sessions: outSessions,
+        submissions: outSubmissions,
+        quizzes: outQuizzes,
+        students: outStudents,
+        labs: outLabs,
+        lab_subjects: outSubjects,
+        lab_submissions: outLabSubmissions,
+        classes: outClasses,
+        question_bank: outQB,
+        excluded_classes: Array.from(exClassSet),
+        excluded_subjects: Array.from(exSubjSet),
+        excluded_quizzes: Array.from(exQuizSet),
+        excluded_labs: Array.from(exLabSet),
+        excluded_question_bank: Array.from(exQbSet),
+        deleted_students: db.deleted_students || [],
+        class_exclusions: db.class_exclusions || [],
+        class_roster_counts: scopedSummary,
+        teacher_profile: matchedTeacherProfile
+      });
     }
 
     return sendJSON(res, 200, {
@@ -4902,11 +5683,12 @@ async function requestListener(req, res) {
     });
   }
 
-  // 8-sync. Teacher: Reconcile Client-Persisted State & Tombstones across Serverless Instances
+  // 8-sync. Teacher: Reconcile Client-Persisted State & Tombstones across Serverless Instances (Teacher-Scoped!)
   if (req.method === 'POST' && pathname === '/api/teacher/sync-state') {
     try {
       const body = await parseJSONBody(req);
       const db = readDB();
+      const actor = extractActorTeacher(body.teacher_profile || body);
 
       if (!db.classes) db.classes = [];
       if (!db.lab_subjects) db.lab_subjects = [];
@@ -4935,78 +5717,124 @@ async function requestListener(req, res) {
         });
       };
 
-      appendUnique(db.excluded_classes, body.excluded_classes, s => String(s || '').trim().toUpperCase());
-      appendUnique(db.excluded_subjects, body.excluded_subjects, s => String(s || '').trim().toLowerCase());
-      appendUnique(db.excluded_quizzes, body.excluded_quizzes, s => String(s || '').trim());
-      appendUnique(db.excluded_labs, body.excluded_labs, s => String(s || '').trim());
-      appendUnique(db.excluded_question_bank, body.excluded_question_bank, s => String(s || '').trim());
+      if (actor.hasScope) {
+        addActorExclusions(db, actor, 'classes', body.excluded_classes || []);
+        addActorExclusions(db, actor, 'subjects', body.excluded_subjects || []);
+        addActorExclusions(db, actor, 'quizzes', body.excluded_quizzes || []);
+        addActorExclusions(db, actor, 'labs', body.excluded_labs || []);
+        addActorExclusions(db, actor, 'question_bank', body.excluded_question_bank || []);
+      } else {
+        appendUnique(db.excluded_classes, body.excluded_classes, s => String(s || '').trim().toUpperCase());
+        appendUnique(db.excluded_subjects, body.excluded_subjects, s => String(s || '').trim().toLowerCase());
+        appendUnique(db.excluded_quizzes, body.excluded_quizzes, s => String(s || '').trim());
+        appendUnique(db.excluded_labs, body.excluded_labs, s => String(s || '').trim());
+        appendUnique(db.excluded_question_bank, body.excluded_question_bank, s => String(s || '').trim());
+      }
       appendUnique(db.deleted_students, body.excluded_students, s => String(s || '').trim().toUpperCase());
 
-      const exClassSet = new Set(db.excluded_classes.map(c => String(c).trim().toUpperCase()));
-      const exSubjSet = new Set(db.excluded_subjects.map(s => String(s).trim().toUpperCase()));
-      const exQuizSet = new Set(db.excluded_quizzes.map(q => String(q).trim()));
-      const exLabSet = new Set(db.excluded_labs.map(l => String(l).trim()));
-      const exQbSet = new Set(db.excluded_question_bank.map(q => String(q).trim()));
+      const exClassSet = getEffectiveExcludedSet(db, actor, 'classes');
+      const exSubjSet = getEffectiveExcludedSet(db, actor, 'subjects');
+      const exQuizSet = getEffectiveExcludedSet(db, actor, 'quizzes');
+      const exLabSet = getEffectiveExcludedSet(db, actor, 'labs');
+      const exQbSet = getEffectiveExcludedSet(db, actor, 'question_bank');
       const delStudentSet = new Set(db.deleted_students.map(s => String(s || '').trim().toUpperCase()));
 
-      db.classes = db.classes.filter(c => !exClassSet.has(String(c.id || '').toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
-      db.lab_subjects = db.lab_subjects.filter(s => !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()));
-      db.quizzes = db.quizzes.filter(q => !exQuizSet.has(String(q.id || '').trim()));
-      db.labs = db.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
-      db.question_bank = db.question_bank.filter(qb => !exQbSet.has(String(qb.id || '').trim()));
+      const ownedSubjPre = actor.hasScope ? db.lab_subjects.filter(s => isRecordOwnedByTeacher(s, actor)) : db.lab_subjects;
+
+      db.classes = db.classes.filter(c => {
+        if (actor.hasScope && !isClassOwnedByTeacher(c, actor, ownedSubjPre)) return true;
+        return !exClassSet.has(String(c.id || '').toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase());
+      });
+      db.lab_subjects = db.lab_subjects.filter(s => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(s, actor)) return true;
+        return !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase());
+      });
+      db.quizzes = db.quizzes.filter(q => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(q, actor)) return true;
+        return !exQuizSet.has(String(q.id || '').trim());
+      });
+      db.labs = db.labs.filter(l => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(l, actor)) return true;
+        return !exLabSet.has(String(l.id || '').trim());
+      });
+      db.question_bank = db.question_bank.filter(qb => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(qb, actor)) return true;
+        return !exQbSet.has(String(qb.id || '').trim());
+      });
       if (delStudentSet.size > 0) {
         db.student_enrollments = db.student_enrollments.filter(e => !delStudentSet.has(String(e.student_id || '').trim().toUpperCase()));
         db.students = db.students.filter(s => !delStudentSet.has(String(s.student_id || '').trim().toUpperCase()));
       }
 
+      const belongsToDifferentTeacher = (item) => {
+        if (!actor.hasScope || !item) return false;
+        const rEmail = String(item.teacher_email || '').trim().toLowerCase();
+        const rUser = String(item.teacher_username || item.instructor_username || item.author_username || '').trim().toLowerCase();
+        if (!rEmail && !rUser) return false;
+        return !isRecordOwnedByTeacher(item, actor);
+      };
+
       if (Array.isArray(body.custom_classes)) {
         body.custom_classes.forEach(cc => {
-          if (!cc || !cc.name) return;
+          if (!cc || !cc.name || belongsToDifferentTeacher(cc)) return;
           const cUpper = String(cc.name).trim().toUpperCase();
           const idUpper = String(cc.id || '').trim().toUpperCase();
           if (exClassSet.has(cUpper) || (idUpper && exClassSet.has(idUpper))) return;
-          const idx = db.classes.findIndex(c => (c.name || '').trim().toUpperCase() === cUpper || (cc.id && c.id === cc.id));
+          const scopedCls = stampTeacherOwnership({ ...cc }, actor);
+          const idx = db.classes.findIndex(c => {
+            if (actor.hasScope && !isClassOwnedByTeacher(c, actor, ownedSubjPre)) return false;
+            return (c.name || '').trim().toUpperCase() === cUpper || (cc.id && c.id === cc.id);
+          });
           if (idx >= 0) {
-            db.classes[idx] = { ...db.classes[idx], ...cc };
+            db.classes[idx] = { ...db.classes[idx], ...scopedCls };
           } else {
-            db.classes.push(cc);
+            if (actor.hasScope && db.classes.some(c => c.id === scopedCls.id && !isClassOwnedByTeacher(c, actor, ownedSubjPre))) {
+              scopedCls.id = buildTeacherClassId(cUpper, actor);
+            }
+            db.classes.push(scopedCls);
           }
         });
       }
 
       if (Array.isArray(body.custom_subjects)) {
         body.custom_subjects.forEach(cs => {
-          if (!cs || !cs.code) return;
+          if (!cs || !cs.code || belongsToDifferentTeacher(cs)) return;
           const codeUpper = String(cs.code).trim().toUpperCase();
           const idUpper = String(cs.id || '').trim().toUpperCase();
           if (exSubjSet.has(codeUpper) || (idUpper && exSubjSet.has(idUpper))) return;
           const cleanClasses = Array.isArray(cs.classes)
-            ? cs.classes.filter(c => !exClassSet.has(String(c.name || '').trim().toUpperCase()) && !exClassSet.has(String(c.id || '').toUpperCase()))
+            ? cs.classes.filter(c => !exClassSet.has(String(c.name || '').trim().toUpperCase()) && !exClassSet.has(String(c.id || '').toUpperCase())).map(c => stampTeacherOwnership({ ...c }, actor))
             : [];
-          const idx = db.lab_subjects.findIndex(s => (s.code || '').trim().toUpperCase() === codeUpper || (cs.id && s.id === cs.id));
+          const scopedSubj = stampTeacherOwnership({ ...cs, classes: cleanClasses }, actor);
+          const idx = db.lab_subjects.findIndex(s => {
+            if (actor.hasScope && !isRecordOwnedByTeacher(s, actor)) return false;
+            return (s.code || '').trim().toUpperCase() === codeUpper || (cs.id && s.id === cs.id);
+          });
           if (idx >= 0) {
-            db.lab_subjects[idx] = { ...db.lab_subjects[idx], ...cs, classes: cleanClasses.length > 0 ? cleanClasses : (db.lab_subjects[idx].classes || []) };
+            db.lab_subjects[idx] = { ...db.lab_subjects[idx], ...scopedSubj, classes: cleanClasses.length > 0 ? cleanClasses : (db.lab_subjects[idx].classes || []) };
           } else {
-            db.lab_subjects.push({ ...cs, classes: cleanClasses });
+            db.lab_subjects.push(scopedSubj);
           }
         });
       }
 
       if (Array.isArray(body.custom_quizzes)) {
         body.custom_quizzes.forEach(cq => {
-          if (!cq || !cq.id) return;
+          if (!cq || !cq.id || belongsToDifferentTeacher(cq)) return;
           const cleanId = String(cq.id).trim();
           if (exQuizSet.has(cleanId)) return;
+          const scopedQ = stampTeacherOwnership({ ...cq }, actor);
           const idx = db.quizzes.findIndex(q => q.id === cleanId);
           if (idx >= 0) {
+            if (actor.hasScope && !isRecordOwnedByTeacher(db.quizzes[idx], actor)) return;
             const existingTs = new Date(db.quizzes[idx].updated_at || db.quizzes[idx].created_at || 0).getTime();
-            const incomingTs = new Date(cq.updated_at || cq.created_at || 0).getTime();
+            const incomingTs = new Date(scopedQ.updated_at || scopedQ.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
-              db.quizzes[idx] = signQuizRecord({ ...db.quizzes[idx], ...cq });
+              db.quizzes[idx] = signQuizRecord({ ...db.quizzes[idx], ...scopedQ });
               syncAssessmentQuestionsToBank(db, db.quizzes[idx], 'quiz_auto', { respectExclusions: true });
             }
           } else {
-            const rec = signQuizRecord({ ...cq });
+            const rec = signQuizRecord(scopedQ);
             db.quizzes.unshift(rec);
             syncAssessmentQuestionsToBank(db, rec, 'quiz_auto', { respectExclusions: true });
           }
@@ -5015,43 +5843,53 @@ async function requestListener(req, res) {
 
       if (Array.isArray(body.custom_labs)) {
         body.custom_labs.forEach(cl => {
-          if (!cl || !cl.id) return;
+          if (!cl || !cl.id || belongsToDifferentTeacher(cl)) return;
           const cleanId = String(cl.id).trim();
           if (exLabSet.has(cleanId)) return;
+          const scopedL = stampTeacherOwnership({ ...cl }, actor);
           const idx = db.labs.findIndex(l => l.id === cleanId);
           if (idx >= 0) {
+            if (actor.hasScope && !isRecordOwnedByTeacher(db.labs[idx], actor)) return;
             const existingTs = new Date(db.labs[idx].updated_at || db.labs[idx].created_at || 0).getTime();
-            const incomingTs = new Date(cl.updated_at || cl.created_at || 0).getTime();
+            const incomingTs = new Date(scopedL.updated_at || scopedL.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
-              db.labs[idx] = { ...db.labs[idx], ...cl };
+              db.labs[idx] = { ...db.labs[idx], ...scopedL };
               syncAssessmentQuestionsToBank(db, db.labs[idx], 'lab_auto', { respectExclusions: true });
             }
           } else {
-            db.labs.unshift(cl);
-            syncAssessmentQuestionsToBank(db, cl, 'lab_auto', { respectExclusions: true });
+            db.labs.unshift(scopedL);
+            syncAssessmentQuestionsToBank(db, scopedL, 'lab_auto', { respectExclusions: true });
           }
         });
       }
 
       if (Array.isArray(body.custom_question_bank)) {
         body.custom_question_bank.forEach(cqb => {
-          if (!cqb || !cqb.id) return;
+          if (!cqb || !cqb.id || belongsToDifferentTeacher(cqb)) return;
           const cleanId = String(cqb.id).trim();
           if (exQbSet.has(cleanId)) return;
+          const scopedQb = stampTeacherOwnership({ ...cqb }, actor);
           const idx = db.question_bank.findIndex(q => String(q.id).trim() === cleanId);
           if (idx >= 0) {
+            if (actor.hasScope && !isRecordOwnedByTeacher(db.question_bank[idx], actor)) return;
             const existingTs = new Date(db.question_bank[idx].updated_at || db.question_bank[idx].created_at || 0).getTime();
-            const incomingTs = new Date(cqb.updated_at || cqb.created_at || 0).getTime();
+            const incomingTs = new Date(scopedQb.updated_at || scopedQb.created_at || 0).getTime();
             if (incomingTs >= existingTs) {
-              db.question_bank[idx] = { ...db.question_bank[idx], ...cqb };
+              db.question_bank[idx] = { ...db.question_bank[idx], ...scopedQb };
             }
           } else {
-            db.question_bank.push(cqb);
+            db.question_bank.push(scopedQb);
           }
         });
       }
 
-      ensureAllAssetsSyncedToQuestionBank(db);
+      // Sync only scoped teacher assets instead of sweeping unrelated teachers' exams
+      if (actor.hasScope) {
+        db.labs.filter(l => isRecordOwnedByTeacher(l, actor)).forEach(l => syncAssessmentQuestionsToBank(db, l, 'lab_auto', { respectExclusions: true }));
+        db.quizzes.filter(q => isRecordOwnedByTeacher(q, actor)).forEach(q => syncAssessmentQuestionsToBank(db, q, 'quiz_auto', { respectExclusions: true }));
+      } else {
+        ensureAllAssetsSyncedToQuestionBank(db);
+      }
 
       // Reconcile teacher profile & avatar across stateless Vercel containers
       let syncedTeacherOut = null;
@@ -5141,6 +5979,11 @@ async function requestListener(req, res) {
   // 8a-1. Get All Lab Subjects and their associated classes (supports /api/lab-subjects and /api/subjects)
   if (req.method === 'GET' && (pathname === '/api/lab-subjects' || pathname === '/api/subjects')) {
     const db = readDB();
+    const actor = extractActorTeacher({
+      teacher_email: parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email'),
+      teacher_username: parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username'),
+      teacher_name: parsedUrl.searchParams.get('teacher_name')
+    });
     if (Array.isArray(db.lab_subjects)) {
       let changed = false;
       db.lab_subjects.forEach(subj => {
@@ -5153,13 +5996,33 @@ async function requestListener(req, res) {
           });
         }
       });
-      if (changed) writeDB(db);
+      if (changed) writeDB(db, { skipBackgroundMongo: true });
+    }
+    let outSubjects = db.lab_subjects || [];
+    let outClasses = db.classes || [];
+    if (actor.hasScope) {
+      const exSubjSet = getEffectiveExcludedSet(db, actor, 'subjects');
+      const exClassSet = getEffectiveExcludedSet(db, actor, 'classes');
+      const ownedQuizzes = (db.quizzes || []).filter(q => isRecordOwnedByTeacher(q, actor));
+      const ownedLabs = (db.labs || []).filter(l => isRecordOwnedByTeacher(l, actor));
+      outSubjects = outSubjects
+        .filter(s => isRecordOwnedByTeacher(s, actor))
+        .filter(s => !exSubjSet.has(String(s.id || '').trim().toUpperCase()) && !exSubjSet.has(String(s.code || '').trim().toUpperCase()))
+        .map(s => ({
+          ...s,
+          classes: Array.isArray(s.classes)
+            ? s.classes.filter(c => !exClassSet.has(String(c.id || '').trim().toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()))
+            : []
+        }));
+      outClasses = outClasses
+        .filter(c => isClassOwnedByTeacher(c, actor, outSubjects, ownedQuizzes, ownedLabs))
+        .filter(c => !exClassSet.has(String(c.id || '').trim().toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
     }
     return sendJSON(res, 200, {
       success: true,
-      subjects: db.lab_subjects || [],
-      lab_subjects: db.lab_subjects || [],
-      classes: db.classes || []
+      subjects: outSubjects,
+      lab_subjects: outSubjects,
+      classes: outClasses
     });
   }
 
@@ -5408,17 +6271,22 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && (pathname === '/api/lab-subjects/save' || pathname === '/api/subjects/save')) {
     try {
       const data = await parseJSONBody(req);
+      const actor = extractActorTeacher(data);
       const db = readDB();
       if (!db.lab_subjects) db.lab_subjects = [];
 
-      let subjId = data.id;
-      const isNew = !subjId;
-      if (isNew) {
-        subjId = `SUBJ-${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Date.now().toString().slice(-4)}`;
-      }
-
-      let existingIndex = db.lab_subjects.findIndex(s => s.id === subjId || (s.code && s.code.toUpperCase() === (data.code || '').trim().toUpperCase()));
+      const codeUpper = String(data.code || '').trim().toUpperCase();
+      let existingIndex = db.lab_subjects.findIndex(s => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(s, actor)) return false;
+        return (data.id && s.id === data.id) || (codeUpper && s.code && s.code.toUpperCase() === codeUpper);
+      });
       let existingSubj = existingIndex >= 0 ? db.lab_subjects[existingIndex] : null;
+      let subjId = (existingSubj && existingSubj.id) || data.id || `SUBJ-${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
+      // Ensure subjId doesn't collide with another teacher's subject
+      if (actor.hasScope && !existingSubj && db.lab_subjects.some(s => s.id === subjId && !isRecordOwnedByTeacher(s, actor))) {
+        subjId = `SUBJ-${(data.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
+      }
+      const isNew = !existingSubj;
 
       let mergedClasses = existingSubj ? (existingSubj.classes || []) : [];
       if (Array.isArray(data.classes) && data.classes.length > 0) {
@@ -5427,7 +6295,12 @@ async function requestListener(req, res) {
           const cName = newCls.name.trim().toUpperCase();
           const existingClsIdx = mergedClasses.findIndex(c => (c.id && c.id === newCls.id) || (c.name && c.name.toUpperCase() === cName));
           const jCode = newCls.join_code || ensureClassJoinCode(data.code || (existingSubj ? existingSubj.code : "CS"), cName);
-          const mergedObj = { ...newCls, name: cName, join_code: jCode };
+          const mergedObj = stampTeacherOwnership({
+            ...newCls,
+            id: (existingClsIdx >= 0 ? mergedClasses[existingClsIdx].id : null) || newCls.id || buildTeacherClassId(cName, actor),
+            name: cName,
+            join_code: jCode
+          }, actor);
           if (existingClsIdx >= 0) {
             mergedClasses[existingClsIdx] = { ...mergedClasses[existingClsIdx], ...mergedObj };
           } else {
@@ -5439,14 +6312,14 @@ async function requestListener(req, res) {
         const cName = data.class_name.trim().toUpperCase();
         const existingClsIdx = mergedClasses.findIndex(c => c.name && c.name.toUpperCase() === cName);
         const jCode = data.join_code || ensureClassJoinCode(data.code || (existingSubj ? existingSubj.code : "CS"), cName);
-        const classObj = {
-          id: data.class_id || `CLS-${cName.replace(/[^a-zA-Z0-9]/g, '')}`,
+        const classObj = stampTeacherOwnership({
+          id: (existingClsIdx >= 0 ? mergedClasses[existingClsIdx].id : null) || data.class_id || buildTeacherClassId(cName, actor),
           name: cName,
           semester: data.semester || "Semester 4",
           degree: data.degree || "BS Computer Science",
           session: data.session || "2024-2028",
           join_code: jCode
-        };
+        }, actor);
         if (existingClsIdx >= 0) {
           mergedClasses[existingClsIdx] = { ...mergedClasses[existingClsIdx], ...classObj };
         } else {
@@ -5454,16 +6327,20 @@ async function requestListener(req, res) {
         }
       }
 
-      const updatedSubj = {
+      const updatedSubj = stampTeacherOwnership({
         id: subjId,
         code: (data.code || (existingSubj ? existingSubj.code : "CS-101")).trim().toUpperCase(),
         name: (data.name || (existingSubj ? existingSubj.name : "New Course Subject")).trim(),
         department: (data.department || (existingSubj ? existingSubj.department : "Computer Science")).trim(),
         icon: (data.icon || (existingSubj ? existingSubj.icon : "📚")).trim(),
         description: (data.description || "").trim(),
+        teacher_name: (actor.name || (existingSubj ? existingSubj.teacher_name : "") || "").trim(),
+        teacher_username: actor.username || (existingSubj ? existingSubj.teacher_username : "") || "",
+        teacher_email: actor.email || (existingSubj ? existingSubj.teacher_email : "") || "",
+        teacher_id: actor.id || (existingSubj ? existingSubj.teacher_id : "") || "",
         classes: mergedClasses,
         updated_at: new Date().toISOString()
-      };
+      }, actor);
 
       if (existingIndex >= 0) {
         db.lab_subjects[existingIndex] = updatedSubj;
@@ -5471,54 +6348,59 @@ async function requestListener(req, res) {
         db.lab_subjects.push(updatedSubj);
       }
 
-      // Un-exclude subject if previously tombstoned
-      if (Array.isArray(db.excluded_subjects)) {
-        db.excluded_subjects = db.excluded_subjects.filter(s => 
+      // Un-exclude subject & its classes in the active teacher's scope
+      removeActorExclusions(db, actor, 'subjects', [subjId, updatedSubj.code]);
+      if (!actor.hasScope && Array.isArray(db.excluded_subjects)) {
+        db.excluded_subjects = db.excluded_subjects.filter(s =>
           String(s).trim().toLowerCase() !== subjId.toLowerCase() &&
           String(s).trim().toLowerCase() !== updatedSubj.code.toLowerCase()
         );
       }
 
-      // Un-exclude associated classes if previously tombstoned
-      if (Array.isArray(db.excluded_classes) && Array.isArray(updatedSubj.classes)) {
-        const activeClassIdentifiers = new Set();
+      if (Array.isArray(updatedSubj.classes)) {
+        const classIdsAndNames = [];
         updatedSubj.classes.forEach(c => {
-          if (c.id) activeClassIdentifiers.add(String(c.id).trim().toUpperCase());
-          if (c.name) activeClassIdentifiers.add(String(c.name).trim().toUpperCase());
+          if (c && c.id) classIdsAndNames.push(c.id);
+          if (c && c.name) classIdsAndNames.push(c.name);
         });
-        db.excluded_classes = db.excluded_classes.filter(c => 
-          !activeClassIdentifiers.has(String(c).trim().toUpperCase())
-        );
+        removeActorExclusions(db, actor, 'classes', classIdsAndNames);
+        if (!actor.hasScope && Array.isArray(db.excluded_classes)) {
+          const activeSet = new Set(classIdsAndNames.map(x => String(x).trim().toUpperCase()));
+          db.excluded_classes = db.excluded_classes.filter(c => !activeSet.has(String(c).trim().toUpperCase()));
+        }
       }
 
-      // Ensure classes exist in global db.classes
+      // Ensure classes attached to this subject also exist in db.classes under this same teacher (never globally shared!)
       if (!Array.isArray(db.classes)) db.classes = [];
       if (Array.isArray(updatedSubj.classes)) {
         updatedSubj.classes.forEach(c => {
           if (!c || !c.name) return;
-          const existsInClasses = db.classes.some(dc => 
-            (dc.id && c.id && dc.id === c.id) || 
-            (dc.name && dc.name.toUpperCase() === c.name.toUpperCase())
-          );
+          const existsInClasses = db.classes.some(dc => {
+            if (actor.hasScope && !isClassOwnedByTeacher(dc, actor, [updatedSubj])) return false;
+            return (dc.id && c.id && dc.id === c.id) || (dc.name && dc.name.toUpperCase() === c.name.toUpperCase());
+          });
           if (!existsInClasses) {
-            db.classes.push({
-              id: c.id || `CLS-${c.name.replace(/[^a-zA-Z0-9]/g, '')}`,
+            db.classes.push(stampTeacherOwnership({
+              id: c.id || buildTeacherClassId(c.name, actor),
               name: c.name,
               session: c.session || "2024-2028",
               semester: c.semester || "Semester 4",
               degree: c.degree || "BS Computer Science",
               join_code: c.join_code
-            });
+            }, actor));
           }
         });
       }
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['lab_subjects', 'system_state'] });
+      const returnedSubjects = actor.hasScope
+        ? db.lab_subjects.filter(s => isRecordOwnedByTeacher(s, actor))
+        : db.lab_subjects;
       return sendJSON(res, 200, {
         success: true,
         message: isNew ? "Subject created successfully." : "Subject updated successfully.",
         subject: updatedSubj,
-        lab_subjects: db.lab_subjects
+        lab_subjects: returnedSubjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -5529,15 +6411,17 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && (pathname === '/api/lab-subjects/delete' || pathname === '/api/subjects/delete')) {
     try {
       const data = await parseJSONBody(req);
+      const actor = extractActorTeacher(data);
       const db = readDB();
       const targetId = (data.id || '').trim();
       const targetCode = (data.code || data.id || '').trim().toUpperCase();
       if (!targetId && !targetCode) return sendJSON(res, 400, { success: false, message: "Subject ID or Code required." });
 
-      const idx = (db.lab_subjects || []).findIndex(s => 
-        (targetId && (s.id === targetId || String(s.id).toUpperCase() === targetId.toUpperCase())) || 
-        (s.code && s.code.toUpperCase() === targetCode)
-      );
+      const idx = (db.lab_subjects || []).findIndex(s => {
+        if (actor.hasScope && !isRecordOwnedByTeacher(s, actor)) return false;
+        return (targetId && (s.id === targetId || String(s.id).toUpperCase() === targetId.toUpperCase())) ||
+          (s.code && s.code.toUpperCase() === targetCode);
+      });
 
       let removed = null;
       if (idx !== -1) {
@@ -5548,20 +6432,22 @@ async function requestListener(req, res) {
       const removedCode = removed ? removed.code : targetCode;
 
       if (Array.isArray(db.labs)) {
-        db.labs = db.labs.filter(l => l.subject_id !== removedId && l.course_code !== removedCode);
+        db.labs = db.labs.filter(l => {
+          if (actor.hasScope && !isRecordOwnedByTeacher(l, actor)) return true;
+          return l.subject_id !== removedId && l.course_code !== removedCode;
+        });
       }
 
-      // Record in tombstone list so cold starts never resurrect it
-      if (!db.excluded_subjects) db.excluded_subjects = [];
-      [removedId, removedCode, targetId, targetCode].forEach(t => {
-        if (t && !db.excluded_subjects.includes(t)) db.excluded_subjects.push(t);
-      });
+      addActorExclusions(db, actor, 'subjects', [removedId, removedCode, targetId, targetCode]);
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['lab_subjects', 'labs', 'system_state'] });
+      const returnedSubjects = actor.hasScope
+        ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor))
+        : (db.lab_subjects || []);
       return sendJSON(res, 200, {
         success: true,
         message: `Subject "${removed ? removed.name : targetCode}" deleted successfully.`,
-        lab_subjects: db.lab_subjects || []
+        lab_subjects: returnedSubjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -5572,6 +6458,7 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && (pathname === '/api/lab-classes/save' || pathname === '/api/classes/save')) {
     try {
       const data = await parseJSONBody(req);
+      const actor = extractActorTeacher(data);
       const db = readDB();
 
       if (!data.name || !data.name.trim()) {
@@ -5582,56 +6469,76 @@ async function requestListener(req, res) {
       if (!db.lab_subjects) db.lab_subjects = [];
 
       const className = data.name.trim().toUpperCase();
-      let classId = data.id || `CLS-${className.replace(/[^a-zA-Z0-9]/g, '')}`;
       const session = (data.session || "2024-2028").trim();
       const semester = (data.semester || "Semester 4").trim();
       const degree = (data.degree || "BS Computer Science").trim();
 
-      // Check if specific subject requested
+      // Check if specific subject requested (strictly owned by actor when actor is scoped)
       let targetSubject = null;
       if (data.subject_id && data.subject_id !== 'all') {
-        targetSubject = db.lab_subjects.find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+        targetSubject = db.lab_subjects.find(s => {
+          if (actor.hasScope && !isRecordOwnedByTeacher(s, actor)) return false;
+          return s.id === data.subject_id || (s.code && s.code.toLowerCase() === String(data.subject_id).toLowerCase());
+        });
       }
 
-      const baseCode = targetSubject ? targetSubject.code : (db.lab_subjects[0] ? db.lab_subjects[0].code : 'ACAD');
+      const actorSubjects = actor.hasScope
+        ? db.lab_subjects.filter(s => isRecordOwnedByTeacher(s, actor))
+        : db.lab_subjects;
+
+      const existingClassMatch = db.classes.find(c => {
+        if (actor.hasScope && !isClassOwnedByTeacher(c, actor, actorSubjects)) return false;
+        return (data.id && c.id === data.id) || (c.name && c.name.toUpperCase() === className);
+      });
+
+      let classId = (existingClassMatch && existingClassMatch.id) ||
+        (data.id && (!actor.hasScope || !db.classes.some(c => c.id === data.id && !isClassOwnedByTeacher(c, actor, actorSubjects)))
+          ? data.id
+          : buildTeacherClassId(className, actor));
+
+      const baseCode = targetSubject ? targetSubject.code : (actorSubjects[0] ? actorSubjects[0].code : 'ACAD');
       const joinCode = (data.join_code || ensureClassJoinCode(baseCode, className)).toUpperCase();
 
-      const classObj = {
+      const classObj = stampTeacherOwnership({
         id: classId,
         name: className,
         session: session,
         semester: semester,
         degree: degree,
-        join_code: joinCode
-      };
+        join_code: joinCode,
+        updated_at: new Date().toISOString()
+      }, actor);
 
-      // 1. Maintain in global db.classes
-      const globalIdx = db.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
+      // 1. Maintain in db.classes strictly within this teacher's scope
+      const globalIdx = db.classes.findIndex(c => {
+        if (actor.hasScope && !isClassOwnedByTeacher(c, actor, actorSubjects)) return false;
+        return (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className);
+      });
       if (globalIdx >= 0) {
         db.classes[globalIdx] = { ...db.classes[globalIdx], ...classObj };
       } else {
         db.classes.push(classObj);
       }
 
-      // 2. Add or update in target subject(s)
+      // 2. Add or update in target subject (or across ONLY THIS teacher's subjects if requested, or unscoped legacy all)
       if (targetSubject) {
         if (!targetSubject.classes) targetSubject.classes = [];
         const subClassIdx = targetSubject.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
         const subJoinCode = ensureClassJoinCode(targetSubject.code, className);
-        const subClassObj = { ...classObj, join_code: data.join_code || subJoinCode };
+        const subClassObj = stampTeacherOwnership({ ...classObj, join_code: data.join_code || subJoinCode }, actor);
         if (subClassIdx >= 0) {
-          targetSubject.classes[subClassIdx] = subClassObj;
+          targetSubject.classes[subClassIdx] = { ...targetSubject.classes[subClassIdx], ...subClassObj };
         } else {
           targetSubject.classes.push(subClassObj);
         }
-      } else {
-        // If subject_id is 'all' or not specified, add/update across all existing subjects so the class is immediately accessible
-        if (db.lab_subjects.length > 0) {
-          db.lab_subjects.forEach(subj => {
+      } else if (!actor.hasScope || data.subject_id === 'all') {
+        // Attach only to the active teacher's subjects (never cross-teacher!) or legacy unscoped mode
+        if (actorSubjects.length > 0) {
+          actorSubjects.forEach(subj => {
             if (!subj.classes) subj.classes = [];
             const subClassIdx = subj.classes.findIndex(c => (c.id && c.id === classId) || (c.name && c.name.toUpperCase() === className));
             const subJoinCode = ensureClassJoinCode(subj.code, className);
-            const subClassObj = { ...classObj, join_code: subJoinCode };
+            const subClassObj = stampTeacherOwnership({ ...classObj, join_code: subJoinCode }, actor);
             if (subClassIdx >= 0) {
               subj.classes[subClassIdx] = { ...subj.classes[subClassIdx], ...subClassObj };
             } else {
@@ -5641,8 +6548,9 @@ async function requestListener(req, res) {
         }
       }
 
-      // Un-exclude class if previously tombstoned
-      if (Array.isArray(db.excluded_classes)) {
+      // Un-exclude class only in active teacher's scope
+      removeActorExclusions(db, actor, 'classes', [className, classId]);
+      if (!actor.hasScope && Array.isArray(db.excluded_classes)) {
         const cUpper = className.toUpperCase();
         const idUpper = classId.toUpperCase();
         db.excluded_classes = db.excluded_classes.filter(c => {
@@ -5651,14 +6559,19 @@ async function requestListener(req, res) {
         });
       }
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['lab_subjects', 'system_state'] });
+      const outClasses = actor.hasScope
+        ? db.classes.filter(c => isClassOwnedByTeacher(c, actor, actorSubjects))
+        : db.classes;
+      const outSubjects = actor.hasScope ? actorSubjects : db.lab_subjects;
+
       return sendJSON(res, 200, {
         success: true,
         message: data.id ? "Class updated successfully." : "Class added successfully.",
         class: classObj,
-        subject: targetSubject || db.lab_subjects[0] || null,
-        classes: db.classes,
-        lab_subjects: db.lab_subjects
+        subject: targetSubject || outSubjects[0] || null,
+        classes: outClasses,
+        lab_subjects: outSubjects
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -5669,6 +6582,7 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && (pathname === '/api/lab-classes/delete' || pathname === '/api/classes/delete')) {
     try {
       const data = await parseJSONBody(req);
+      const actor = extractActorTeacher(data);
       const db = readDB();
       const targetId = data.class_id || data.id;
       const targetName = (data.name || '').trim().toUpperCase();
@@ -5677,41 +6591,47 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: "Class ID or Name required for deletion." });
       }
 
-      // Remove from global db.classes
+      const matchesClass = (c) => (targetId && c.id === targetId) || (targetName && (c.name || '').trim().toUpperCase() === targetName);
+      const actorSubjects = actor.hasScope ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor)) : (db.lab_subjects || []);
+
+      // Remove only within teacher's scope
       if (Array.isArray(db.classes)) {
-        db.classes = db.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+        db.classes = db.classes.filter(c => {
+          if (actor.hasScope && !isClassOwnedByTeacher(c, actor, actorSubjects)) return true;
+          return !matchesClass(c);
+        });
       }
 
-      // Remove from target subject or all subjects
       if (data.subject_id && data.subject_id !== 'all') {
-        const subject = (db.lab_subjects || []).find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === data.subject_id.toLowerCase()));
+        const subject = actorSubjects.find(s => s.id === data.subject_id || (s.code && s.code.toLowerCase() === String(data.subject_id).toLowerCase()));
         if (subject && Array.isArray(subject.classes)) {
-          subject.classes = subject.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+          subject.classes = subject.classes.filter(c => !matchesClass(c));
         }
       } else {
-        (db.lab_subjects || []).forEach(subj => {
+        actorSubjects.forEach(subj => {
           if (Array.isArray(subj.classes)) {
-            subj.classes = subj.classes.filter(c => c.id !== targetId && (!targetName || (c.name || '').trim().toUpperCase() !== targetName));
+            subj.classes = subj.classes.filter(c => !matchesClass(c));
           }
         });
       }
 
-      // Clean up orphaned labs if any
       if (Array.isArray(db.labs)) {
-        db.labs = db.labs.filter(l => l.class_id !== targetId && (!targetName || (l.class_section || '').trim().toUpperCase() !== targetName));
+        db.labs = db.labs.filter(l => {
+          if (actor.hasScope && !isRecordOwnedByTeacher(l, actor)) return true;
+          return l.class_id !== targetId && (!targetName || (l.class_section || '').trim().toUpperCase() !== targetName);
+        });
       }
 
-      // Record in tombstone list so cold starts never resurrect it
-      if (!db.excluded_classes) db.excluded_classes = [];
-      if (targetId && !db.excluded_classes.includes(targetId)) db.excluded_classes.push(targetId);
-      if (targetName && !db.excluded_classes.includes(targetName)) db.excluded_classes.push(targetName);
+      addActorExclusions(db, actor, 'classes', [targetId, targetName]);
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['lab_subjects', 'labs', 'system_state'] });
+      const outSubjects = actor.hasScope ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor)) : (db.lab_subjects || []);
+      const outClasses = actor.hasScope ? (db.classes || []).filter(c => isClassOwnedByTeacher(c, actor, outSubjects)) : (db.classes || []);
       return sendJSON(res, 200, {
         success: true,
         message: `Class "${targetName || targetId}" removed successfully.`,
-        lab_subjects: db.lab_subjects || [],
-        classes: db.classes || []
+        lab_subjects: outSubjects,
+        classes: outClasses
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -5721,12 +6641,21 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
   // LABS & LAB QUESTIONS MANAGEMENT ENDPOINTS
   // --------------------------------------------------------------------------
-  // 8b-1. Get All Labs
+  // 8b-1. Get All Labs (supports optional teacher isolation)
   if (req.method === 'GET' && pathname === '/api/labs') {
     const db = readDB();
+    const actor = extractActorTeacher({
+      teacher_email: parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email'),
+      teacher_username: parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username'),
+      teacher_name: parsedUrl.searchParams.get('teacher_name')
+    });
+    const exLabSet = getEffectiveExcludedSet(db, actor, 'labs');
+    const labsOut = actor.hasScope
+      ? (db.labs || []).filter(l => isRecordOwnedByTeacher(l, actor) && !exLabSet.has(String(l.id || '').trim()))
+      : (db.labs || []);
     return sendJSON(res, 200, {
       success: true,
-      labs: db.labs || []
+      labs: labsOut
     });
   }
 
@@ -5755,8 +6684,9 @@ async function requestListener(req, res) {
         course_code: String(data.course_code || (existingLab ? existingLab.course_code : "CS-201") || "").trim(),
         class_section: String(data.class_section || (existingLab ? existingLab.class_section : "BSCS-4A") || "").trim(),
         teacher_name: String(data.teacher_name || (existingLab ? existingLab.teacher_name : "Course Instructor") || "").trim(),
-        teacher_username: String(data.teacher_username || (existingLab ? existingLab.teacher_username : "") || "").trim(),
-        teacher_email: String(data.teacher_email || (existingLab ? existingLab.teacher_email : "") || "").trim(),
+        teacher_username: String(data.teacher_username || (existingLab ? existingLab.teacher_username : "") || "").trim().toLowerCase(),
+        teacher_email: String(data.teacher_email || (existingLab ? existingLab.teacher_email : "") || "").trim().toLowerCase(),
+        teacher_id: String(data.teacher_id || (existingLab ? existingLab.teacher_id : "") || "").trim(),
         description: String(data.description || "").trim(),
         duration_minutes: parseInt(data.duration_minutes, 10) || 60,
         total_marks: parseInt(data.total_marks, 10) || 20,
@@ -5780,11 +6710,15 @@ async function requestListener(req, res) {
       if (Array.isArray(db.excluded_labs)) {
         db.excluded_labs = db.excluded_labs.filter(lid => String(lid).trim() !== String(updatedLab.id).trim());
       }
+      const labActor = extractActorTeacher(updatedLab);
+      if (labActor.hasScope) {
+        removeActorExclusions(db, labActor, 'labs', [updatedLab.id]);
+      }
 
       // Automatically sync all lab questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, updatedLab, 'lab_auto');
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['labs', 'questionbanks', 'system_state'] });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -5829,7 +6763,9 @@ async function requestListener(req, res) {
   // 8b-3. Delete Lab
   if (req.method === 'POST' && pathname === '/api/labs/delete') {
     try {
-      const { id } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const { id } = body;
+      const actor = extractActorTeacher(body);
       const db = readDB();
       if (!db.labs) db.labs = [];
 
@@ -5840,7 +6776,10 @@ async function requestListener(req, res) {
       if (cleanLabId && !db.excluded_labs.includes(cleanLabId)) {
         db.excluded_labs.push(cleanLabId);
       }
-      await flushWriteDB(db);
+      if (actor.hasScope && cleanLabId) {
+        addActorExclusions(db, actor, 'labs', [cleanLabId]);
+      }
+      await flushWriteDB(db, { collections: ['labs', 'system_state'] });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query('DELETE FROM labs WHERE id = $1', [id])
@@ -5905,12 +6844,15 @@ async function requestListener(req, res) {
         class_section: targetLab.class_section,
         subject_name: targetLab.subject_name || targetLab.title,
         teacher_name: targetLab.teacher_name,
+        teacher_username: targetLab.teacher_username || '',
+        teacher_email: targetLab.teacher_email || '',
+        teacher_id: targetLab.teacher_id || '',
         source: 'lab_auto',
         source_id: targetLab.id,
         fallback_topic: targetLab.lab_number || targetLab.title || 'Lab Practical'
       });
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['labs', 'questionbanks'] });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -5950,7 +6892,7 @@ async function requestListener(req, res) {
       targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       targetLab.updated_at = new Date().toISOString();
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['labs'] });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -5989,7 +6931,7 @@ async function requestListener(req, res) {
       targetLab.total_marks = questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       targetLab.updated_at = new Date().toISOString();
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['labs'] });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -6009,14 +6951,29 @@ async function requestListener(req, res) {
   }
 
   // --------------------------------------------------------------------------
-  // 8b-7. QUESTION BANK ENDPOINTS (Subject, Class & Topic Isolated)
+  // 8b-7. QUESTION BANK ENDPOINTS (Subject, Class, Topic & Teacher Isolated)
   // --------------------------------------------------------------------------
   if (req.method === 'GET' && pathname === '/api/question-bank') {
     try {
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
-      if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
-        await flushWriteDB(db);
+      const actor = extractActorTeacher({
+        teacher_email: parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email'),
+        teacher_username: parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username'),
+        teacher_name: parsedUrl.searchParams.get('teacher_name')
+      });
+
+      if (actor.hasScope) {
+        let syncCnt = 0;
+        (db.labs || []).filter(l => isRecordOwnedByTeacher(l, actor)).forEach(l => {
+          syncCnt += syncAssessmentQuestionsToBank(db, l, 'lab_auto', { respectExclusions: true });
+        });
+        (db.quizzes || []).filter(q => isRecordOwnedByTeacher(q, actor)).forEach(q => {
+          syncCnt += syncAssessmentQuestionsToBank(db, q, 'quiz_auto', { respectExclusions: true });
+        });
+        if (syncCnt > 0) await flushWriteDB(db, { collections: ['questionbanks'] });
+      } else if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
+        await flushWriteDB(db, { collections: ['questionbanks'] });
       }
 
       const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
@@ -6026,7 +6983,20 @@ async function requestListener(req, res) {
       const queryType = (parsedUrl.searchParams.get('type') || '').trim().toLowerCase();
       const querySearch = (parsedUrl.searchParams.get('search') || '').trim().toLowerCase();
 
-      let list = db.question_bank;
+      let baseList = db.question_bank;
+      if (actor.hasScope) {
+        const exQbSet = getEffectiveExcludedSet(db, actor, 'question_bank');
+        const ownedSourceIds = new Set([
+          ...(db.quizzes || []).filter(q => isRecordOwnedByTeacher(q, actor)).map(q => String(q.id || '').trim()),
+          ...(db.labs || []).filter(l => isRecordOwnedByTeacher(l, actor)).map(l => String(l.id || '').trim())
+        ].filter(Boolean));
+        baseList = baseList.filter(q =>
+          q && !exQbSet.has(String(q.id || '').trim()) &&
+          ((q.source_id && ownedSourceIds.has(String(q.source_id).trim())) || isRecordOwnedByTeacher(q, actor))
+        );
+      }
+
+      let list = baseList;
       if (queryCourse) {
         list = list.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
@@ -6047,7 +7017,7 @@ async function requestListener(req, res) {
         );
       }
 
-      let topicSource = db.question_bank;
+      let topicSource = baseList;
       if (queryCourse) {
         topicSource = topicSource.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
@@ -6092,13 +7062,22 @@ async function requestListener(req, res) {
     try {
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
-      if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
-        await flushWriteDB(db);
+      const actor = extractActorTeacher({
+        teacher_email: parsedUrl.searchParams.get('teacher_email') || parsedUrl.searchParams.get('email'),
+        teacher_username: parsedUrl.searchParams.get('teacher_username') || parsedUrl.searchParams.get('username'),
+        teacher_name: parsedUrl.searchParams.get('teacher_name')
+      });
+      if (!actor.hasScope && ensureAllAssetsSyncedToQuestionBank(db) > 0) {
+        await flushWriteDB(db, { collections: ['questionbanks'] });
       }
 
       const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
       const queryCourse = (rawCourse && rawCourse.toLowerCase() !== 'all') ? normalizeBaseCourseCode(rawCourse).toLowerCase() : '';
       let list = db.question_bank;
+      if (actor.hasScope) {
+        const exQbSet = getEffectiveExcludedSet(db, actor, 'question_bank');
+        list = list.filter(q => q && !exQbSet.has(String(q.id || '').trim()) && isRecordOwnedByTeacher(q, actor));
+      }
       if (queryCourse) {
         list = list.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
       }
@@ -6134,6 +7113,7 @@ async function requestListener(req, res) {
   if (req.method === 'POST' && pathname === '/api/question-bank/save') {
     try {
       const payload = await parseJSONBody(req);
+      const actor = extractActorTeacher(payload);
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
       if (!db.excluded_question_bank) db.excluded_question_bank = [];
@@ -6146,12 +7126,15 @@ async function requestListener(req, res) {
         ? Math.max(0, parseInt(payload.marks, 10))
         : 10;
 
-      const item = {
+      const item = stampTeacherOwnership({
         id: qId,
         course_code: courseCode,
         class_section: classSection,
         subject_name: (payload.subject_name || '').trim(),
         teacher_name: (payload.teacher_name || 'Faculty Instructor').trim(),
+        teacher_username: actor.username || (existingIdx >= 0 ? (db.question_bank[existingIdx].teacher_username || '') : ''),
+        teacher_email: actor.email || (existingIdx >= 0 ? (db.question_bank[existingIdx].teacher_email || '') : ''),
+        teacher_id: actor.id || (existingIdx >= 0 ? (db.question_bank[existingIdx].teacher_id || '') : ''),
         topic: (payload.topic || 'General Topics').trim(),
         title: (payload.title || 'Practical Task').trim(),
         type: payload.type || 'coding',
@@ -6164,8 +7147,9 @@ async function requestListener(req, res) {
         source: payload.source || 'manual',
         created_at: (existingIdx >= 0 && db.question_bank[existingIdx].created_at) ? db.question_bank[existingIdx].created_at : new Date().toISOString(),
         updated_at: new Date().toISOString()
-      };
+      }, actor);
 
+      removeActorExclusions(db, actor, 'question_bank', [qId]);
       db.excluded_question_bank = db.excluded_question_bank.filter(x => String(x).trim() !== String(qId).trim());
       const exKey = buildQuestionExclusionKey(courseCode, classSection, item.statement);
       if (Array.isArray(db.excluded_question_bank_keys)) {
@@ -6177,7 +7161,7 @@ async function requestListener(req, res) {
       } else {
         db.question_bank.push(item);
       }
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['questionbanks', 'system_state'] });
 
       return sendJSON(res, 200, {
         success: true,
@@ -6191,7 +7175,9 @@ async function requestListener(req, res) {
 
   if (req.method === 'POST' && pathname === '/api/question-bank/delete') {
     try {
-      const { id } = await parseJSONBody(req);
+      const body = await parseJSONBody(req);
+      const { id } = body;
+      const actor = extractActorTeacher(body);
       const db = readDB();
       if (!db.question_bank) db.question_bank = [];
       if (!db.excluded_question_bank) db.excluded_question_bank = [];
@@ -6208,9 +7194,12 @@ async function requestListener(req, res) {
       if (cleanId && !db.excluded_question_bank.includes(cleanId)) {
         db.excluded_question_bank.push(cleanId);
       }
+      if (actor.hasScope && cleanId) {
+        addActorExclusions(db, actor, 'question_bank', [cleanId]);
+      }
 
       db.question_bank = db.question_bank.filter(q => String(q.id).trim() !== cleanId);
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['questionbanks', 'system_state'] });
       return sendJSON(res, 200, { success: true, message: "Question removed from Question Bank!" });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
