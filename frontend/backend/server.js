@@ -235,14 +235,14 @@ async function getMongoDb() {
     if (mongoConnectPromise) {
       return await mongoConnectPromise;
     }
-    if (mongoConnectionFailedAt && (Date.now() - mongoConnectionFailedAt < 15000)) {
+    if (mongoConnectionFailedAt && (Date.now() - mongoConnectionFailedAt < 3000)) {
       return null;
     }
     isMongoConnecting = true;
     mongoConnectPromise = (async () => {
       try {
         if (mongoose.connection.readyState === 0) {
-          await mongoose.connect(uri, { serverSelectionTimeoutMS: 2000, maxPoolSize: 10 });
+          await mongoose.connect(uri, { serverSelectionTimeoutMS: 6000, maxPoolSize: 10 });
           console.log('🍃 MongoDB live synchronized for backend auto-storage');
         }
         return mongoose.connection.db;
@@ -287,6 +287,268 @@ function buildClassMergeKey(c) {
   return base;
 }
 
+function stripMongoId(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (!Object.prototype.hasOwnProperty.call(obj, '_id')) return obj;
+  const copy = { ...obj };
+  delete copy._id;
+  return copy;
+}
+
+function hasCloudBlobStore() {
+  return Boolean(global.__MOCK_BLOB_STORE || process.env.BLOB_READ_WRITE_TOKEN);
+}
+
+function getBlobClient() {
+  if (global.__MOCK_BLOB_STORE) return global.__MOCK_BLOB_STORE;
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  try {
+    return require('@vercel/blob');
+  } catch (e) {
+    return null;
+  }
+}
+
+function blobKeyHash(val) {
+  const norm = String(val || '').trim().toLowerCase();
+  if (!norm) return '';
+  const safe = norm.replace(/[^a-z0-9]/g, '_').slice(0, 32) || 'item';
+  const h = crypto.createHash('sha256').update(norm).digest('hex').slice(0, 12);
+  return `${safe}_${h}`;
+}
+
+async function cloudBlobPutJson(pathname, obj) {
+  const sdk = getBlobClient();
+  if (!sdk || typeof sdk.put !== 'function' || !pathname) return null;
+  try {
+    return await sdk.put(pathname, JSON.stringify(stripMongoId(obj)), {
+      access: 'private',
+      allowOverwrite: true,
+      addRandomSuffix: false,
+      contentType: 'application/json'
+    });
+  } catch (e) {
+    console.warn(`⚠️ Cloud Blob write warning [${pathname}]:`, e.message);
+    return null;
+  }
+}
+
+async function cloudBlobGetJson(pathname) {
+  const sdk = getBlobClient();
+  if (!sdk || typeof sdk.get !== 'function' || !pathname) return null;
+  try {
+    const result = await sdk.get(pathname, { access: 'private', useCache: false });
+    if (!result || result.statusCode !== 200 || !result.stream) return null;
+    const text = await new Response(result.stream).text();
+    return text ? JSON.parse(text) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function cloudBlobDel(pathOrArr) {
+  const sdk = getBlobClient();
+  if (!sdk || typeof sdk.del !== 'function' || !pathOrArr) return;
+  const paths = Array.isArray(pathOrArr) ? pathOrArr.filter(Boolean) : [pathOrArr];
+  if (paths.length === 0) return;
+  try {
+    await sdk.del(paths);
+  } catch (e) {}
+}
+
+async function cloudBlobList(prefix) {
+  const sdk = getBlobClient();
+  if (!sdk || typeof sdk.list !== 'function') return [];
+  const all = [];
+  let cursor;
+  try {
+    do {
+      const page = await sdk.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+      if (page && Array.isArray(page.blobs)) all.push(...page.blobs);
+      cursor = page && page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+  } catch (e) {}
+  return all;
+}
+
+async function runInBatches(tasks, batchSize = 10) {
+  for (let i = 0; i < tasks.length; i += batchSize) {
+    await Promise.all(tasks.slice(i, i + batchSize).map(fn => fn().catch(() => null)));
+  }
+}
+
+function isRecentRecord(item, windowMs = 300000) {
+  if (!item || typeof item !== 'object') return false;
+  const ts = new Date(item.updated_at || item.photo_updated_at || item.last_login || item.created_at || 0).getTime();
+  return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) <= windowMs;
+}
+
+async function autoStoreToCloudBlob(data, options = {}) {
+  if (!data || !hasCloudBlobStore()) return;
+  const colSet = Array.isArray(options.collections) && options.collections.length > 0
+    ? new Set(options.collections)
+    : null;
+  const shouldSync = (name) => !colSet || colSet.has(name);
+  const putTasks = [];
+  const delPaths = [];
+
+  if (shouldSync('teachers')) {
+    const teachersList = Array.isArray(options.teachers) && options.teachers.length > 0
+      ? options.teachers
+      : (data.teachers || []).filter(t => isRecentRecord(t, 600000));
+    teachersList.forEach(t => {
+      if (!t) return;
+      const cleanT = stripMongoId({
+        ...t,
+        username: String(t.username || t.email || '').trim().toLowerCase(),
+        email: String(t.email || '').trim().toLowerCase()
+      });
+      if (cleanT.email) {
+        putTasks.push(() => cloudBlobPutJson(`nigraan-db/teachers/email/${blobKeyHash(cleanT.email)}.json`, cleanT));
+      }
+      if (cleanT.username && cleanT.username !== cleanT.email) {
+        putTasks.push(() => cloudBlobPutJson(`nigraan-db/teachers/user/${blobKeyHash(cleanT.username)}.json`, cleanT));
+      }
+    });
+  }
+
+  if (shouldSync('quizzes')) {
+    const quizzesList = Array.isArray(options.quizzes) && options.quizzes.length > 0
+      ? options.quizzes
+      : (data.quizzes || []).filter(q => isRecentRecord(q));
+    quizzesList.forEach(q => {
+      if (!q || !q.id) return;
+      putTasks.push(() => cloudBlobPutJson(`nigraan-db/quizzes/${blobKeyHash(q.id)}.json`, q));
+      if (q.access_code) {
+        const codeUp = String(q.access_code).trim().toUpperCase();
+        putTasks.push(() => cloudBlobPutJson(`nigraan-db/quiz_codes/${blobKeyHash(codeUp)}.json`, q));
+      }
+    });
+    if (Array.isArray(options.deletedQuizIds)) {
+      options.deletedQuizIds.forEach(qid => {
+        if (qid) delPaths.push(`nigraan-db/quizzes/${blobKeyHash(qid)}.json`);
+      });
+    }
+    if (Array.isArray(options.deletedQuizCodes)) {
+      options.deletedQuizCodes.forEach(code => {
+        if (code) delPaths.push(`nigraan-db/quiz_codes/${blobKeyHash(String(code).trim().toUpperCase())}.json`);
+      });
+    }
+  }
+
+  if (shouldSync('labs')) {
+    const labsList = Array.isArray(options.labs) && options.labs.length > 0
+      ? options.labs
+      : (data.labs || []).filter(l => isRecentRecord(l));
+    labsList.forEach(l => {
+      if (l && l.id) putTasks.push(() => cloudBlobPutJson(`nigraan-db/labs/${blobKeyHash(l.id)}.json`, l));
+    });
+    if (Array.isArray(options.deletedLabIds)) {
+      options.deletedLabIds.forEach(lid => {
+        if (lid) delPaths.push(`nigraan-db/labs/${blobKeyHash(lid)}.json`);
+      });
+    }
+  }
+
+  if (shouldSync('lab_subjects')) {
+    const subjList = Array.isArray(options.lab_subjects) && options.lab_subjects.length > 0
+      ? options.lab_subjects
+      : (data.lab_subjects || []).filter(s => isRecentRecord(s));
+    subjList.forEach(s => {
+      if (s && s.id) putTasks.push(() => cloudBlobPutJson(`nigraan-db/lab_subjects/${blobKeyHash(s.id)}.json`, s));
+    });
+    if (Array.isArray(options.deletedSubjectIds)) {
+      options.deletedSubjectIds.forEach(sid => {
+        if (sid) delPaths.push(`nigraan-db/lab_subjects/${blobKeyHash(sid)}.json`);
+      });
+    }
+  }
+
+  if (shouldSync('questionbanks')) {
+    const qbList = Array.isArray(options.question_bank) && options.question_bank.length > 0
+      ? options.question_bank
+      : (data.question_bank || []).filter(qb => isRecentRecord(qb));
+    qbList.forEach(qb => {
+      if (qb && qb.id) putTasks.push(() => cloudBlobPutJson(`nigraan-db/question_bank/${blobKeyHash(qb.id)}.json`, qb));
+    });
+    if (Array.isArray(options.deletedQbIds)) {
+      options.deletedQbIds.forEach(qid => {
+        if (qid) delPaths.push(`nigraan-db/question_bank/${blobKeyHash(qid)}.json`);
+      });
+    }
+  }
+
+  if (shouldSync('students')) {
+    const stdList = Array.isArray(options.students) && options.students.length > 0
+      ? options.students
+      : (data.students || []).filter(s => isRecentRecord(s));
+    stdList.forEach(s => {
+      const sid = String((s && (s.student_id || s.id)) || '').trim().toUpperCase();
+      if (sid) putTasks.push(() => cloudBlobPutJson(`nigraan-db/students/${blobKeyHash(sid)}.json`, s));
+    });
+  }
+
+  if (shouldSync('submissions')) {
+    const subList = Array.isArray(options.submissions) && options.submissions.length > 0
+      ? options.submissions
+      : (data.submissions || []).filter(s => isRecentRecord(s));
+    subList.forEach(s => {
+      if (s && s.id) putTasks.push(() => cloudBlobPutJson(`nigraan-db/submissions/${blobKeyHash(s.id)}.json`, s));
+    });
+  }
+
+  if (shouldSync('lab_submissions')) {
+    const lsList = Array.isArray(options.lab_submissions) && options.lab_submissions.length > 0
+      ? options.lab_submissions
+      : (data.lab_submissions || []).filter(ls => isRecentRecord(ls));
+    lsList.forEach(ls => {
+      if (ls && ls.id) putTasks.push(() => cloudBlobPutJson(`nigraan-db/lab_submissions/${blobKeyHash(ls.id)}.json`, ls));
+    });
+  }
+
+  if (shouldSync('system_state')) {
+    const clsList = Array.isArray(options.classes) && options.classes.length > 0
+      ? options.classes
+      : (data.classes || []).filter(c => isRecentRecord(c));
+    clsList.forEach(c => {
+      const ck = buildClassMergeKey(c);
+      if (ck) putTasks.push(() => cloudBlobPutJson(`nigraan-db/classes/${blobKeyHash(ck)}.json`, c));
+    });
+    if (Array.isArray(options.deletedClassKeys)) {
+      options.deletedClassKeys.forEach(ck => {
+        if (ck) delPaths.push(`nigraan-db/classes/${blobKeyHash(ck)}.json`);
+      });
+    }
+    const exObj = (data.teacher_exclusions && typeof data.teacher_exclusions === 'object') ? data.teacher_exclusions : {};
+    const exKeys = options.actorExclusionKey ? [options.actorExclusionKey].filter(k => exObj[k]) : Object.keys(exObj);
+    exKeys.forEach(tk => {
+      putTasks.push(() => cloudBlobPutJson(`nigraan-db/teacher_exclusions/${blobKeyHash(tk)}.json`, {
+        actor_key: tk,
+        ...exObj[tk],
+        updated_at: new Date().toISOString()
+      }));
+    });
+    putTasks.push(() => cloudBlobPutJson('nigraan-db/system/meta.json', {
+      key: 'nigraan_meta',
+      excluded_classes: data.excluded_classes || [],
+      excluded_subjects: data.excluded_subjects || [],
+      excluded_quizzes: data.excluded_quizzes || [],
+      excluded_labs: data.excluded_labs || [],
+      excluded_question_bank: data.excluded_question_bank || [],
+      excluded_question_bank_keys: data.excluded_question_bank_keys || [],
+      deleted_students: data.deleted_students || [],
+      class_exclusions: data.class_exclusions || [],
+      student_enrollments: data.student_enrollments || [],
+      notifications: data.notifications || [],
+      student_read_notifications: data.student_read_notifications || {},
+      updated_at: new Date().toISOString()
+    }));
+  }
+
+  if (putTasks.length > 0) await runInBatches(putTasks, 10);
+  if (delPaths.length > 0) await cloudBlobDel(delPaths);
+}
+
 async function autoStoreToMongoDB(data, targetCollections = null) {
   if (!data) return;
   const colSet = Array.isArray(targetCollections) && targetCollections.length > 0
@@ -320,7 +582,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     if (shouldSync('quizzes')) {
       if (Array.isArray(data.quizzes) && data.quizzes.length > 0) {
         const ops = data.quizzes.map(q => ({
-          updateOne: { filter: { id: q.id }, update: { $set: q }, upsert: true }
+          updateOne: { filter: { id: q.id }, update: { $set: stripMongoId(q) }, upsert: true }
         }));
         syncTasks.push(db.collection('quizzes').bulkWrite(ops, { ordered: false }).catch(() => {}));
       }
@@ -332,7 +594,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     // 2. Submissions
     if (shouldSync('submissions') && Array.isArray(data.submissions) && data.submissions.length > 0) {
       const ops = data.submissions.map(s => ({
-        updateOne: { filter: { id: s.id }, update: { $set: s }, upsert: true }
+        updateOne: { filter: { id: s.id }, update: { $set: stripMongoId(s) }, upsert: true }
       }));
       syncTasks.push(db.collection('submissions').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
@@ -340,7 +602,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     // 3. Students
     if (shouldSync('students') && Array.isArray(data.students) && data.students.length > 0) {
       const ops = data.students.map(s => ({
-        updateOne: { filter: { student_id: s.student_id || s.id }, update: { $set: s }, upsert: true }
+        updateOne: { filter: { student_id: s.student_id || s.id }, update: { $set: stripMongoId(s) }, upsert: true }
       }));
       syncTasks.push(db.collection('students').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
@@ -353,11 +615,11 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
             ? { username: String(t.username).trim().toLowerCase() }
             : { email: String(t.email || '').trim().toLowerCase() },
           update: {
-            $set: {
+            $set: stripMongoId({
               ...t,
               username: String(t.username || t.email || '').trim().toLowerCase(),
               email: String(t.email || '').trim().toLowerCase()
-            }
+            })
           },
           upsert: true
         }
@@ -369,7 +631,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     if (shouldSync('labs')) {
       if (Array.isArray(data.labs) && data.labs.length > 0) {
         const ops = data.labs.map(l => ({
-          updateOne: { filter: { id: l.id }, update: { $set: l }, upsert: true }
+          updateOne: { filter: { id: l.id }, update: { $set: stripMongoId(l) }, upsert: true }
         }));
         syncTasks.push(db.collection('labs').bulkWrite(ops, { ordered: false }).catch(() => {}));
       }
@@ -381,7 +643,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     // 6. Lab Submissions
     if (shouldSync('lab_submissions') && Array.isArray(data.lab_submissions) && data.lab_submissions.length > 0) {
       const ops = data.lab_submissions.map(ls => ({
-        updateOne: { filter: { id: ls.id }, update: { $set: ls }, upsert: true }
+        updateOne: { filter: { id: ls.id }, update: { $set: stripMongoId(ls) }, upsert: true }
       }));
       syncTasks.push(db.collection('lab_submissions').bulkWrite(ops, { ordered: false }).catch(() => {}));
     }
@@ -390,7 +652,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     if (shouldSync('lab_subjects')) {
       if (Array.isArray(data.lab_subjects) && data.lab_subjects.length > 0) {
         const ops = data.lab_subjects.map(sub => ({
-          updateOne: { filter: { id: sub.id }, update: { $set: sub }, upsert: true }
+          updateOne: { filter: { id: sub.id }, update: { $set: stripMongoId(sub) }, upsert: true }
         }));
         syncTasks.push(db.collection('lab_subjects').bulkWrite(ops, { ordered: false }).catch(() => {}));
       }
@@ -408,7 +670,7 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     if (shouldSync('questionbanks')) {
       if (Array.isArray(data.question_bank) && data.question_bank.length > 0) {
         const ops = data.question_bank.map(qb => ({
-          updateOne: { filter: { id: qb.id }, update: { $set: qb }, upsert: true }
+          updateOne: { filter: { id: qb.id }, update: { $set: stripMongoId(qb) }, upsert: true }
         }));
         syncTasks.push(db.collection('questionbanks').bulkWrite(ops, { ordered: false }).catch(() => {}));
       }
@@ -458,158 +720,245 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
 }
 
 let mongoHydratedOnInstance = false;
-async function ensureMongoHydrated() {
-  if (mongoHydratedOnInstance) return;
+let lastCloudHydrateTs = 0;
+let activeCloudHydratePromise = null;
+
+async function ensureMongoHydrated(forceRefresh = false) {
   const uri = process.env.MONGO_URI || '';
   const isRemoteMongo = Boolean(process.env.VERCEL && uri && !uri.includes('localhost') && !uri.includes('127.0.0.1'));
-  if (!isRemoteMongo) {
+  const hasBlob = hasCloudBlobStore();
+  if (!isRemoteMongo && !hasBlob) {
     mongoHydratedOnInstance = true;
     return;
   }
+  if (mongoHydratedOnInstance && !forceRefresh) return;
+  if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < 3000)) return;
+  if (activeCloudHydratePromise) return await activeCloudHydratePromise;
+
   mongoHydratedOnInstance = true;
-  try {
-    const mdb = await getMongoDb();
-    if (!mdb) return;
-    const localData = readDB();
-    const [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, sysMeta] = await Promise.all([
-      mdb.collection('quizzes').find({}).toArray().catch(() => []),
-      mdb.collection('labs').find({}).toArray().catch(() => []),
-      mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
-      mdb.collection('submissions').find({}).toArray().catch(() => []),
-      mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
-      mdb.collection('students').find({}).toArray().catch(() => []),
-      mdb.collection('teachers').find({}).toArray().catch(() => []),
-      mdb.collection('questionbanks').find({}).toArray().catch(() => []),
-      mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
-    ]);
+  activeCloudHydratePromise = (async () => {
+    try {
+      const mdb = await getMongoDb();
+      let quizzes = [], labs = [], labSubjects = [], submissions = [], labSubmissions = [], students = [], teachers = [], questionBanks = [], classesList = [], sysMeta = null;
+      let loadedFromSource = false;
 
-    const mergeByKey = (baseArr, incomingArr, keyFn, resolveTie) => {
-      const map = new Map();
-      (baseArr || []).forEach(item => {
-        const k = keyFn(item);
-        if (k) map.set(k, item);
-      });
-      (incomingArr || []).forEach(item => {
-        const clean = { ...item };
-        delete clean._id;
-        const k = keyFn(clean);
-        if (!k) return;
-        const existing = map.get(k);
-        if (!existing) {
-          map.set(k, clean);
-        } else {
-          const exTime = new Date(existing.updated_at || existing.created_at || 0).getTime();
-          const inTime = new Date(clean.updated_at || clean.created_at || 0).getTime();
-          if (inTime >= exTime) {
-            const merged = resolveTie ? resolveTie(existing, clean, exTime, inTime) : { ...existing, ...clean };
-            map.set(k, merged);
+      if (mdb) {
+        [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, sysMeta] = await Promise.all([
+          mdb.collection('quizzes').find({}).toArray().catch(() => []),
+          mdb.collection('labs').find({}).toArray().catch(() => []),
+          mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
+          mdb.collection('submissions').find({}).toArray().catch(() => []),
+          mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
+          mdb.collection('students').find({}).toArray().catch(() => []),
+          mdb.collection('teachers').find({}).toArray().catch(() => []),
+          mdb.collection('questionbanks').find({}).toArray().catch(() => []),
+          mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
+        ]);
+        loadedFromSource = true;
+      } else if (hasBlob) {
+        const blobs = await cloudBlobList('nigraan-db/');
+        if (blobs.length > 0) {
+          const teacherExList = [];
+          const fetchTasks = [];
+          blobs.forEach(b => {
+            const p = b && b.pathname;
+            if (!p || p.startsWith('nigraan-db/teachers/user/') || p.startsWith('nigraan-db/quiz_codes/')) return;
+            fetchTasks.push(async () => {
+              const doc = await cloudBlobGetJson(p);
+              if (!doc) return;
+              if (p === 'nigraan-db/system/meta.json') sysMeta = doc;
+              else if (p.startsWith('nigraan-db/teachers/email/')) teachers.push(doc);
+              else if (p.startsWith('nigraan-db/quizzes/')) quizzes.push(doc);
+              else if (p.startsWith('nigraan-db/labs/')) labs.push(doc);
+              else if (p.startsWith('nigraan-db/lab_subjects/')) labSubjects.push(doc);
+              else if (p.startsWith('nigraan-db/classes/')) classesList.push(doc);
+              else if (p.startsWith('nigraan-db/submissions/')) submissions.push(doc);
+              else if (p.startsWith('nigraan-db/lab_submissions/')) labSubmissions.push(doc);
+              else if (p.startsWith('nigraan-db/students/')) students.push(doc);
+              else if (p.startsWith('nigraan-db/question_bank/')) questionBanks.push(doc);
+              else if (p.startsWith('nigraan-db/teacher_exclusions/')) teacherExList.push(doc);
+            });
+          });
+          await runInBatches(fetchTasks, 12);
+          if (!sysMeta) sysMeta = {};
+          if (classesList.length > 0) sysMeta.classes = classesList;
+          if (teacherExList.length > 0) {
+            sysMeta.teacher_exclusions = sysMeta.teacher_exclusions || {};
+            teacherExList.forEach(te => {
+              if (te && te.actor_key) {
+                const { actor_key, updated_at, ...bucket } = te;
+                sysMeta.teacher_exclusions[actor_key] = bucket;
+              }
+            });
           }
+          loadedFromSource = true;
         }
-      });
-      return Array.from(map.values());
-    };
-
-    if (sysMeta) {
-      localData.classes = mergeByKey(localData.classes, sysMeta.classes || [], buildClassMergeKey);
-      if (sysMeta.teacher_exclusions && typeof sysMeta.teacher_exclusions === 'object') {
-        const mergedEx = { ...(localData.teacher_exclusions || {}) };
-        Object.keys(sysMeta.teacher_exclusions).forEach(tk => {
-          const cur = mergedEx[tk] || {};
-          const inc = sysMeta.teacher_exclusions[tk] || {};
-          mergedEx[tk] = {
-            classes: Array.from(new Set([...(cur.classes || []), ...(inc.classes || [])])),
-            subjects: Array.from(new Set([...(cur.subjects || []), ...(inc.subjects || [])])),
-            quizzes: Array.from(new Set([...(cur.quizzes || []), ...(inc.quizzes || [])])),
-            labs: Array.from(new Set([...(cur.labs || []), ...(inc.labs || [])])),
-            question_bank: Array.from(new Set([...(cur.question_bank || []), ...(inc.question_bank || [])]))
-          };
-        });
-        localData.teacher_exclusions = mergedEx;
       }
-      localData.excluded_classes = Array.from(new Set([...(localData.excluded_classes || []), ...(sysMeta.excluded_classes || [])]));
-      localData.excluded_subjects = Array.from(new Set([...(localData.excluded_subjects || []), ...(sysMeta.excluded_subjects || [])]));
-      localData.excluded_quizzes = Array.from(new Set([...(localData.excluded_quizzes || []), ...(sysMeta.excluded_quizzes || [])]));
-      localData.excluded_labs = Array.from(new Set([...(localData.excluded_labs || []), ...(sysMeta.excluded_labs || [])]));
-      localData.excluded_question_bank = Array.from(new Set([...(localData.excluded_question_bank || []), ...(sysMeta.excluded_question_bank || [])]));
-      localData.excluded_question_bank_keys = Array.from(new Set([...(localData.excluded_question_bank_keys || []), ...(sysMeta.excluded_question_bank_keys || [])]));
-      localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
-      localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
-    }
 
-    if (quizzes.length > 0) localData.quizzes = mergeByKey(localData.quizzes, quizzes, q => String(q.id || ''));
-    if (labs.length > 0) localData.labs = mergeByKey(localData.labs, labs, l => String(l.id || ''));
-    if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, buildSubjectMergeKey);
-    if (submissions.length > 0) localData.submissions = mergeByKey(localData.submissions, submissions, s => String(s.id || ''));
-    if (labSubmissions.length > 0) localData.lab_submissions = mergeByKey(localData.lab_submissions, labSubmissions, s => String(s.id || ''));
-    if (students.length > 0) localData.students = mergeByKey(localData.students, students, s => String(s.student_id || s.id || '').toUpperCase());
-    if (teachers.length > 0) {
-      localData.teachers = mergeByKey(localData.teachers, teachers, t => String(t.username || t.email || '').toLowerCase(), (existing, clean, exTime, inTime) => {
-        const merged = { ...existing, ...clean };
-        const exPhoto = existing.profile_picture || existing.avatar || '';
-        const inPhoto = clean.profile_picture || clean.avatar || '';
-        const cleanExplicitlyCleared = Boolean(clean.photo_updated_at && !inPhoto && new Date(clean.photo_updated_at).getTime() >= exTime);
-        if (!inPhoto && exPhoto && !cleanExplicitlyCleared) {
-          merged.profile_picture = exPhoto;
-          merged.avatar = exPhoto;
-          merged.avatar_url = exPhoto;
+      if (!loadedFromSource) return;
+      lastCloudHydrateTs = Date.now();
+      const localData = readDB();
+
+      const mergeByKey = (baseArr, incomingArr, keyFn, resolveTie) => {
+        const map = new Map();
+        (baseArr || []).forEach(item => {
+          const k = keyFn(item);
+          if (k) map.set(k, item);
+        });
+        (incomingArr || []).forEach(item => {
+          const clean = stripMongoId(item);
+          const k = keyFn(clean);
+          if (!k) return;
+          const existing = map.get(k);
+          if (!existing) {
+            map.set(k, clean);
+          } else {
+            const exTime = new Date(existing.updated_at || existing.created_at || 0).getTime();
+            const inTime = new Date(clean.updated_at || clean.created_at || 0).getTime();
+            if (inTime >= exTime || (!existing.password && clean.password)) {
+              const merged = resolveTie ? resolveTie(existing, clean, exTime, inTime) : { ...existing, ...clean };
+              map.set(k, merged);
+            }
+          }
+        });
+        return Array.from(map.values());
+      };
+
+      if (sysMeta) {
+        if (Array.isArray(sysMeta.classes) && sysMeta.classes.length > 0) {
+          localData.classes = mergeByKey(localData.classes, sysMeta.classes, buildClassMergeKey);
         }
-        return merged;
-      });
-    }
-    if (questionBanks.length > 0) {
-      const exQbSet = new Set((localData.excluded_question_bank || []).map(id => String(id).trim()));
-      localData.question_bank = mergeByKey(localData.question_bank || [], questionBanks, qb => String(qb.id || ''))
-        .filter(qb => !exQbSet.has(String(qb.id || '').trim()));
-    }
+        if (sysMeta.teacher_exclusions && typeof sysMeta.teacher_exclusions === 'object') {
+          const mergedEx = { ...(localData.teacher_exclusions || {}) };
+          Object.keys(sysMeta.teacher_exclusions).forEach(tk => {
+            const cur = mergedEx[tk] || {};
+            const inc = sysMeta.teacher_exclusions[tk] || {};
+            mergedEx[tk] = {
+              classes: Array.from(new Set([...(cur.classes || []), ...(inc.classes || [])])),
+              subjects: Array.from(new Set([...(cur.subjects || []), ...(inc.subjects || [])])),
+              quizzes: Array.from(new Set([...(cur.quizzes || []), ...(inc.quizzes || [])])),
+              labs: Array.from(new Set([...(cur.labs || []), ...(inc.labs || [])])),
+              question_bank: Array.from(new Set([...(cur.question_bank || []), ...(inc.question_bank || [])]))
+            };
+          });
+          localData.teacher_exclusions = mergedEx;
+        }
+        localData.excluded_classes = Array.from(new Set([...(localData.excluded_classes || []), ...(sysMeta.excluded_classes || [])]));
+        localData.excluded_subjects = Array.from(new Set([...(localData.excluded_subjects || []), ...(sysMeta.excluded_subjects || [])]));
+        localData.excluded_quizzes = Array.from(new Set([...(localData.excluded_quizzes || []), ...(sysMeta.excluded_quizzes || [])]));
+        localData.excluded_labs = Array.from(new Set([...(localData.excluded_labs || []), ...(sysMeta.excluded_labs || [])]));
+        localData.excluded_question_bank = Array.from(new Set([...(localData.excluded_question_bank || []), ...(sysMeta.excluded_question_bank || [])]));
+        localData.excluded_question_bank_keys = Array.from(new Set([...(localData.excluded_question_bank_keys || []), ...(sysMeta.excluded_question_bank_keys || [])]));
+        if (Array.isArray(sysMeta.deleted_students)) {
+          localData.deleted_students = Array.from(new Set([...(localData.deleted_students || []), ...sysMeta.deleted_students]));
+        }
+        if (Array.isArray(sysMeta.class_exclusions)) {
+          localData.class_exclusions = Array.from(new Set([...(localData.class_exclusions || []), ...sysMeta.class_exclusions]));
+        }
+        if (Array.isArray(sysMeta.student_enrollments) && sysMeta.student_enrollments.length > 0) {
+          localData.student_enrollments = mergeByKey(localData.student_enrollments, sysMeta.student_enrollments, e => `${String(e.student_id || '').toUpperCase()}::${String(e.section || e.class_name || '').toUpperCase()}`);
+        }
+        localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
+        localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
+      }
 
-    const resolved = path.resolve(DB_FILE);
-    const dir = path.dirname(resolved);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(resolved, JSON.stringify(localData, null, 2), 'utf8');
-  } catch (e) {
-    // Non-fatal
-  }
+      if (quizzes.length > 0) localData.quizzes = mergeByKey(localData.quizzes, quizzes, q => String(q.id || ''));
+      if (labs.length > 0) localData.labs = mergeByKey(localData.labs, labs, l => String(l.id || ''));
+      if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, buildSubjectMergeKey);
+      if (submissions.length > 0) localData.submissions = mergeByKey(localData.submissions, submissions, s => String(s.id || ''));
+      if (labSubmissions.length > 0) localData.lab_submissions = mergeByKey(localData.lab_submissions, labSubmissions, s => String(s.id || ''));
+      if (students.length > 0) localData.students = mergeByKey(localData.students, students, s => String(s.student_id || s.id || '').toUpperCase());
+      if (teachers.length > 0) {
+        localData.teachers = mergeByKey(localData.teachers, teachers, t => String(t.username || t.email || '').toLowerCase(), (existing, clean, exTime, inTime) => {
+          const merged = { ...existing, ...clean };
+          if (!merged.password && existing.password) merged.password = existing.password;
+          const exPhoto = existing.profile_picture || existing.avatar || '';
+          const inPhoto = clean.profile_picture || clean.avatar || '';
+          const cleanExplicitlyCleared = Boolean(clean.photo_updated_at && !inPhoto && new Date(clean.photo_updated_at).getTime() >= exTime);
+          if (!inPhoto && exPhoto && !cleanExplicitlyCleared) {
+            merged.profile_picture = exPhoto;
+            merged.avatar = exPhoto;
+            merged.avatar_url = exPhoto;
+          }
+          return merged;
+        });
+      }
+      if (questionBanks.length > 0) {
+        const exQbSet = new Set((localData.excluded_question_bank || []).map(id => String(id).trim()));
+        localData.question_bank = mergeByKey(localData.question_bank || [], questionBanks, qb => String(qb.id || ''))
+          .filter(qb => !exQbSet.has(String(qb.id || '').trim()));
+      }
+
+      const resolved = path.resolve(DB_FILE);
+      const dir = path.dirname(resolved);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(resolved, JSON.stringify(localData, null, 2), 'utf8');
+    } catch (e) {
+      // Non-fatal
+    } finally {
+      activeCloudHydratePromise = null;
+    }
+  })();
+  return await activeCloudHydratePromise;
 }
 
 function escapeRegExpStr(s) {
   return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Direct MongoDB lookup fallback when a warm sibling serverless container lacks a recently created/updated teacher
-async function findTeacherWithMongoFallback(db, { email, username } = {}) {
+// Direct MongoDB & Cloud Blob lookup fallback when a warm sibling serverless container lacks a recently created/updated teacher
+async function findTeacherWithMongoFallback(db, { email, username, refreshFromRemote = false } = {}) {
   if (!db) return null;
   if (!Array.isArray(db.teachers)) db.teachers = [];
   let teacher = findBestTeacherRecord(db.teachers, { email, username });
-  if (teacher) return teacher;
+  if (teacher && !refreshFromRemote) return teacher;
 
   const qEmail = String(email || '').trim().toLowerCase();
   const qUser = String(username || '').trim().toLowerCase();
-  if (!qEmail && !qUser) return null;
+  if (!qEmail && !qUser) return teacher;
 
   try {
+    let remoteDocs = [];
     const mdb = await getMongoDb();
-    if (!mdb) return null;
-    const orConds = [];
-    if (qEmail) {
-      const rxEmail = new RegExp('^' + escapeRegExpStr(qEmail) + '$', 'i');
-      orConds.push({ email: rxEmail }, { username: rxEmail });
+    if (mdb) {
+      const orConds = [];
+      if (qEmail) {
+        const rxEmail = new RegExp('^' + escapeRegExpStr(qEmail) + '$', 'i');
+        orConds.push({ email: rxEmail }, { username: rxEmail });
+      }
+      if (qUser) {
+        const rxUser = new RegExp('^' + escapeRegExpStr(qUser) + '$', 'i');
+        orConds.push({ username: rxUser }, { email: rxUser }, { id: qUser }, { teacher_id: qUser });
+      }
+      if (orConds.length > 0) {
+        remoteDocs = await mdb.collection('teachers').find({ $or: orConds }).toArray().catch(() => []);
+      }
     }
-    if (qUser) {
-      const rxUser = new RegExp('^' + escapeRegExpStr(qUser) + '$', 'i');
-      orConds.push({ username: rxUser }, { email: rxUser }, { id: qUser }, { teacher_id: qUser });
+
+    if (remoteDocs.length === 0 && hasCloudBlobStore()) {
+      const candidates = [];
+      if (qEmail) candidates.push(`nigraan-db/teachers/email/${blobKeyHash(qEmail)}.json`, `nigraan-db/teachers/user/${blobKeyHash(qEmail)}.json`);
+      if (qUser && qUser !== qEmail) candidates.push(`nigraan-db/teachers/user/${blobKeyHash(qUser)}.json`, `nigraan-db/teachers/email/${blobKeyHash(qUser)}.json`);
+      const fetched = await Promise.all(Array.from(new Set(candidates)).map(p => cloudBlobGetJson(p)));
+      remoteDocs = fetched.filter(Boolean);
     }
-    if (orConds.length === 0) return null;
-    const docs = await mdb.collection('teachers').find({ $or: orConds }).toArray().catch(() => []);
-    if (Array.isArray(docs) && docs.length > 0) {
-      docs.forEach(doc => {
-        const clean = { ...doc };
-        delete clean._id;
+
+    if (Array.isArray(remoteDocs) && remoteDocs.length > 0) {
+      remoteDocs.forEach(doc => {
+        const clean = stripMongoId(doc);
         const already = db.teachers.findIndex(t =>
           (clean.email && t.email && String(t.email).toLowerCase() === String(clean.email).toLowerCase()) ||
           (clean.username && t.username && String(t.username).toLowerCase() === String(clean.username).toLowerCase())
         );
         if (already >= 0) {
-          db.teachers[already] = { ...db.teachers[already], ...clean };
+          const ex = db.teachers[already];
+          const exTs = new Date(ex.updated_at || ex.photo_updated_at || ex.created_at || 0).getTime();
+          const inTs = new Date(clean.updated_at || clean.photo_updated_at || clean.created_at || 0).getTime();
+          if (inTs >= exTs || (!ex.password && clean.password)) {
+            const merged = { ...ex, ...clean };
+            if (!merged.password && ex.password) merged.password = ex.password;
+            db.teachers[already] = merged;
+          }
         } else {
           db.teachers.push(clean);
         }
@@ -621,7 +970,7 @@ async function findTeacherWithMongoFallback(db, { email, username } = {}) {
   return teacher;
 }
 
-// Direct MongoDB lookup fallback for Exam Access Keys & Quiz IDs across serverless containers
+// Direct MongoDB & Cloud Blob lookup fallback for Exam Access Keys & Quiz IDs across serverless containers
 async function findQuizWithMongoFallback(db, { accessCode, quizId } = {}) {
   if (!db) return null;
   if (!Array.isArray(db.quizzes)) db.quizzes = [];
@@ -645,16 +994,23 @@ async function findQuizWithMongoFallback(db, { accessCode, quizId } = {}) {
   if (bestLocal) return bestLocal;
 
   try {
+    let docs = [];
     const mdb = await getMongoDb();
-    if (!mdb) return null;
-    const query = qId
-      ? { id: qId }
-      : { access_code: new RegExp('^\\s*' + escapeRegExpStr(code) + '\\s*$', 'i') };
-    const docs = await mdb.collection('quizzes').find(query).toArray().catch(() => []);
+    if (mdb) {
+      const query = qId
+        ? { id: qId }
+        : { access_code: new RegExp('^\\s*' + escapeRegExpStr(code) + '\\s*$', 'i') };
+      docs = await mdb.collection('quizzes').find(query).toArray().catch(() => []);
+    }
+    if (docs.length === 0 && hasCloudBlobStore()) {
+      const blobDoc = qId
+        ? await cloudBlobGetJson(`nigraan-db/quizzes/${blobKeyHash(qId)}.json`)
+        : (code ? await cloudBlobGetJson(`nigraan-db/quiz_codes/${blobKeyHash(code)}.json`) : null);
+      if (blobDoc) docs = [blobDoc];
+    }
     if (Array.isArray(docs) && docs.length > 0) {
       docs.forEach(doc => {
-        const clean = { ...doc };
-        delete clean._id;
+        const clean = stripMongoId(doc);
         if (!clean.id || exSet.has(String(clean.id).trim())) return;
         const idx = db.quizzes.findIndex(q => String(q.id) === String(clean.id));
         if (idx >= 0) {
@@ -695,9 +1051,10 @@ function writeDB(data, options = {}) {
       } catch (e) {}
     }
 
-    // Real-time automatic background synchronization to MongoDB
+    // Real-time automatic background synchronization to MongoDB & Cloud Blob
     if (!options.skipBackgroundMongo) {
       autoStoreToMongoDB(data, options.collections || null).catch(() => {});
+      autoStoreToCloudBlob(data, options).catch(() => {});
     }
 
     // Automatic real-time auto-store to PostgreSQL backend
@@ -712,13 +1069,16 @@ function writeDB(data, options = {}) {
   }
 }
 
-// Await MongoDB sync cleanly before ending serverless HTTP responses
+// Await cloud persistence sync cleanly before ending serverless HTTP responses
 async function flushWriteDB(data, options = {}) {
   const ok = writeDB(data, { skipBackgroundMongo: true });
   try {
     await Promise.race([
-      autoStoreToMongoDB(data, options.collections || null),
-      new Promise(resolve => setTimeout(resolve, 2500))
+      Promise.all([
+        autoStoreToMongoDB(data, options.collections || null).catch(() => {}),
+        autoStoreToCloudBlob(data, options).catch(() => {})
+      ]),
+      new Promise(resolve => setTimeout(resolve, 4000))
     ]);
   } catch (e) {}
   return ok;
@@ -2090,7 +2450,8 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
 
   if (pathname.startsWith('/api/')) {
-    await ensureMongoHydrated();
+    const forceDashSync = Boolean(pathname === '/api/teacher/dashboard-data' && parsedUrl.searchParams.get('sync') === '1');
+    await ensureMongoHydrated(forceDashSync);
   }
 
   // Debug route restricted to local development only
@@ -2112,13 +2473,18 @@ async function requestListener(req, res) {
   // 1. Health check & DB Summary
   if (req.method === 'GET' && pathname === '/api/health') {
     const db = readDB();
+    const mdb = await getMongoDb().catch(() => null);
+    const hasBlob = hasCloudBlobStore();
     const pgStatus = (pgDb && typeof pgDb.getStatus === 'function') ? pgDb.getStatus() : { connected: false, host: 'localhost', port: 5432, user: 'postgres' };
     return sendJSON(res, 200, {
       status: "online",
       system: "Nigraan Server",
       database_name: "nigraan",
-      database_engine: "MongoDB",
-      postgres_connected: false,
+      database_engine: mdb ? "MongoDB" : (hasBlob ? "Vercel Private Blob" : "Local JSON DB"),
+      mongo_connected: Boolean(mdb),
+      blob_connected: hasBlob,
+      persistent_cloud_db: Boolean(mdb || hasBlob),
+      postgres_connected: Boolean(pgStatus && pgStatus.connected),
       timestamp: new Date().toISOString(),
       active_sessions_count: Object.keys(db.active_sessions || {}).length,
       submissions_count: (db.submissions || []).length,
@@ -2128,11 +2494,15 @@ async function requestListener(req, res) {
 
   // 1b. Database Status
   if (req.method === 'GET' && pathname === '/api/database/status') {
+    const mdb = await getMongoDb().catch(() => null);
+    const hasBlob = hasCloudBlobStore();
     return sendJSON(res, 200, {
       success: true,
       database: "nigraan",
-      engine: "MongoDB",
-      connected: true,
+      engine: mdb ? "MongoDB" : (hasBlob ? "Vercel Private Blob" : "Local JSON DB"),
+      connected: Boolean(mdb || hasBlob || !process.env.VERCEL),
+      mongo_connected: Boolean(mdb),
+      blob_connected: hasBlob,
       tables: [
         "system_metadata",
         "quizzes",
@@ -2473,7 +2843,11 @@ async function requestListener(req, res) {
       // Automatically sync all exam questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, newQuiz, 'quiz_auto');
 
-      await flushWriteDB(db, { collections: ['quizzes', 'questionbanks', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['quizzes', 'questionbanks', 'system_state'],
+        quizzes: [newQuiz],
+        actorExclusionKey: quizActor.hasScope ? getActorStorageKey(quizActor) : undefined
+      });
       if (pgDb && typeof pgDb.saveQuiz === 'function') {
         pgDb.saveQuiz(newQuiz).catch(e => console.warn("⚠️ [PostgreSQL] Quiz auto-store warning:", e.message));
       }
@@ -2494,6 +2868,9 @@ async function requestListener(req, res) {
       const db = readDB();
       const initialLen = (db.quizzes || []).length;
       const cleanId = String(id).trim();
+      const deletedQuizCodes = (db.quizzes || [])
+        .filter(q => String(q.id || '').trim() === cleanId && q.access_code)
+        .map(q => String(q.access_code).trim().toUpperCase());
       db.quizzes = (db.quizzes || []).filter(q => String(q.id || '').trim() !== cleanId);
       if (!db.excluded_quizzes) db.excluded_quizzes = [];
       if (cleanId && !db.excluded_quizzes.includes(cleanId)) {
@@ -2503,7 +2880,12 @@ async function requestListener(req, res) {
       if (actor.hasScope && cleanId) {
         addActorExclusions(db, actor, 'quizzes', [cleanId]);
       }
-      await flushWriteDB(db, { collections: ['quizzes', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['quizzes', 'system_state'],
+        deletedQuizIds: [cleanId],
+        deletedQuizCodes,
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       return sendJSON(res, 200, {
         success: true,
         message: "Examination deleted successfully.",
@@ -2527,7 +2909,8 @@ async function requestListener(req, res) {
 
       const teacher = await findTeacherWithMongoFallback(db, {
         email: input.includes('@') ? input : '',
-        username: input
+        username: input,
+        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
       });
 
       if (teacher) {
@@ -2590,7 +2973,11 @@ async function requestListener(req, res) {
 
       if (!db.teachers) db.teachers = [];
       const normUsername = String(username || normEmail).trim().toLowerCase();
-      const duplicate = await findTeacherWithMongoFallback(db, { email: normEmail, username: normUsername });
+      const duplicate = await findTeacherWithMongoFallback(db, {
+        email: normEmail,
+        username: normUsername,
+        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+      });
       if (duplicate) {
         const inputPass = String(password).trim();
         const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
@@ -2775,7 +3162,11 @@ async function requestListener(req, res) {
 
       if (!db.teachers) db.teachers = [];
 
-      const duplicate = await findTeacherWithMongoFallback(db, { email: normEmail, username: normUsername || normEmail });
+      const duplicate = await findTeacherWithMongoFallback(db, {
+        email: normEmail,
+        username: normUsername || normEmail,
+        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+      });
 
       if (duplicate) {
         const inputPass = password.trim();
@@ -2805,7 +3196,7 @@ async function requestListener(req, res) {
               t.updated_at = duplicate.updated_at;
             }
           });
-          await flushWriteDB(db, { collections: ['teachers'] });
+          await flushWriteDB(db, { collections: ['teachers'], teachers: [duplicate] });
 
           return sendJSON(res, 200, {
             success: true,
@@ -2857,7 +3248,7 @@ async function requestListener(req, res) {
       };
 
       db.teachers.push(newTeacher);
-      await flushWriteDB(db, { collections: ['teachers'] });
+      await flushWriteDB(db, { collections: ['teachers'], teachers: [newTeacher] });
 
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
@@ -2933,7 +3324,8 @@ async function requestListener(req, res) {
 
       let teacher = await findTeacherWithMongoFallback(db, {
         email: inputEmail.includes('@') ? inputEmail : '',
-        username: inputEmail
+        username: inputEmail,
+        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
       });
 
       const validMasterPasses = [
@@ -3022,7 +3414,7 @@ async function requestListener(req, res) {
           t.last_login = teacher.last_login;
         }
       });
-      await flushWriteDB(db, { collections: ['teachers'] });
+      await flushWriteDB(db, { collections: ['teachers'], teachers: [teacher] });
 
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(teacher).catch(() => {});
@@ -3060,7 +3452,7 @@ async function requestListener(req, res) {
       const qEmail = (parsedUrl.searchParams.get('email') || "").trim().toLowerCase();
       const qUser = (parsedUrl.searchParams.get('username') || parsedUrl.searchParams.get('teacher_id') || parsedUrl.searchParams.get('id') || "").trim().toLowerCase();
       const db = readDB();
-      let teacher = (qEmail || qUser) ? await findTeacherWithMongoFallback(db, { email: qEmail, username: qUser }) : null;
+      let teacher = (qEmail || qUser) ? await findTeacherWithMongoFallback(db, { email: qEmail, username: qUser, refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore()) }) : null;
       if (!teacher && !qEmail && !qUser && (db.teachers || []).length > 0) {
         teacher = db.teachers[0];
       }
@@ -3114,7 +3506,7 @@ async function requestListener(req, res) {
       }
       const db = readDB();
       if (!db.teachers) db.teachers = [];
-      let teacher = await findTeacherWithMongoFallback(db, { email, username });
+      let teacher = await findTeacherWithMongoFallback(db, { email, username, refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore()) });
       const nowIso = new Date().toISOString();
       if (!teacher && (username || email)) {
         teacher = {
@@ -3198,7 +3590,7 @@ async function requestListener(req, res) {
         });
       }
 
-      await flushWriteDB(db, { collections: fullName ? ['teachers', 'quizzes'] : ['teachers'] });
+      await flushWriteDB(db, { collections: fullName ? ['teachers', 'quizzes'] : ['teachers'], teachers: [teacher] });
       if (pgDb && typeof pgDb.saveTeacher === 'function') {
         pgDb.saveTeacher(teacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher profile auto-store warning:", e.message));
       }
@@ -3270,7 +3662,10 @@ async function requestListener(req, res) {
       // Automatically sync all exam questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, targetQuiz, 'quiz_auto');
 
-      await flushWriteDB(db, { collections: ['quizzes', 'questionbanks', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['quizzes', 'questionbanks', 'system_state'],
+        quizzes: [targetQuiz]
+      });
 
       const totalMarks = (targetQuiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
 
@@ -3435,7 +3830,11 @@ async function requestListener(req, res) {
       let updatedTeacher = null;
       let updatedStudent = null;
       if (record.role === 'teacher' || (!record.role && db.teachers)) {
-        await findTeacherWithMongoFallback(db, { email: normEmail, username: record.username || normEmail });
+        await findTeacherWithMongoFallback(db, {
+          email: normEmail,
+          username: record.username || normEmail,
+          refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+        });
         const matchingTeachers = (db.teachers || []).filter(t =>
           (t.email && t.email.toLowerCase() === normEmail) ||
           (record.username && t.username && t.username.toLowerCase() === record.username.toLowerCase()) ||
@@ -3464,7 +3863,11 @@ async function requestListener(req, res) {
       }
 
       delete db.password_resets[normEmail];
-      await flushWriteDB(db, { collections: updatedTeacher ? ['teachers'] : (updatedStudent ? ['students'] : ['system_state']) });
+      await flushWriteDB(db, {
+        collections: updatedTeacher ? ['teachers'] : (updatedStudent ? ['students'] : ['system_state']),
+        teachers: updatedTeacher ? [updatedTeacher] : undefined,
+        students: updatedStudent ? [updatedStudent] : undefined
+      });
 
       // Confirmation email
       await sendEmail({
@@ -5048,6 +5451,8 @@ async function requestListener(req, res) {
 
       const db = readDB();
       const nowIso = new Date().toISOString();
+      let syncedStd = null;
+      let syncedTch = null;
       if (isStudent) {
         const normStudentId = targetUserId.toUpperCase();
         if (!db.students) db.students = [];
@@ -5070,6 +5475,7 @@ async function requestListener(req, res) {
           };
           db.students.push(student);
         }
+        syncedStd = student;
         if (db.active_sessions && db.active_sessions[normStudentId]) {
           db.active_sessions[normStudentId].avatar = savedUrl;
           db.active_sessions[normStudentId].profile_picture = savedUrl;
@@ -5077,7 +5483,11 @@ async function requestListener(req, res) {
       } else {
         const normUsername = targetUserId.toLowerCase();
         if (!db.teachers) db.teachers = [];
-        let teacher = findBestTeacherRecord(db.teachers, { email: normUsername, username: normUsername });
+        let teacher = await findTeacherWithMongoFallback(db, {
+          email: normUsername,
+          username: normUsername,
+          refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+        });
         if (!teacher) {
           teacher = {
             id: `TCH-${Date.now()}`,
@@ -5096,8 +5506,13 @@ async function requestListener(req, res) {
           db.teachers.push(teacher);
         }
         applyTeacherPhotoUpdate(db, teacher, savedUrl, nowIso);
+        syncedTch = teacher;
       }
-      await flushWriteDB(db);
+      await flushWriteDB(db, {
+        collections: isStudent ? ['students'] : ['teachers'],
+        students: syncedStd ? [syncedStd] : undefined,
+        teachers: syncedTch ? [syncedTch] : undefined
+      });
 
       return sendJSON(res, 200, {
         success: true,
@@ -5134,6 +5549,8 @@ async function requestListener(req, res) {
 
       const db = readDB();
       const nowIso = new Date().toISOString();
+      let delStd = null;
+      let delTch = null;
       if (isStudent) {
         const normStudentId = targetUserId.toUpperCase();
         let student = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
@@ -5141,6 +5558,7 @@ async function requestListener(req, res) {
           student.avatar = '';
           student.profile_picture = '';
           student.updated_at = nowIso;
+          delStd = student;
         }
         if (db.active_sessions && db.active_sessions[normStudentId]) {
           db.active_sessions[normStudentId].avatar = '';
@@ -5148,9 +5566,14 @@ async function requestListener(req, res) {
         }
       } else {
         const normUsername = targetUserId.toLowerCase();
-        const teacher = findBestTeacherRecord(db.teachers, { email: normUsername, username: normUsername });
+        const teacher = await findTeacherWithMongoFallback(db, {
+          email: normUsername,
+          username: normUsername,
+          refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+        });
         if (teacher) {
           applyTeacherPhotoUpdate(db, teacher, '', nowIso);
+          delTch = teacher;
         } else {
           (db.teachers || []).forEach(t => {
             if ((t.email && t.email.toLowerCase() === normUsername) ||
@@ -5160,11 +5583,16 @@ async function requestListener(req, res) {
               t.avatar = '';
               t.photo_updated_at = nowIso;
               t.updated_at = nowIso;
+              delTch = t;
             }
           });
         }
       }
-      await flushWriteDB(db);
+      await flushWriteDB(db, {
+        collections: isStudent ? ['students'] : ['teachers'],
+        students: delStd ? [delStd] : undefined,
+        teachers: delTch ? [delTch] : undefined
+      });
 
       return sendJSON(res, 200, {
         success: true,
@@ -5924,11 +6352,12 @@ async function requestListener(req, res) {
 
       // Reconcile teacher profile & avatar across stateless Vercel containers
       let syncedTeacherOut = null;
+      let syncedTeacherRaw = null;
       if (body.teacher_profile && typeof body.teacher_profile === 'object') {
         const tp = body.teacher_profile;
         const tpEmail = (tp.email || '').trim().toLowerCase();
         const tpUser = (tp.username || '').trim().toLowerCase();
-        let targetT = (tpEmail || tpUser) ? findBestTeacherRecord(db.teachers, { email: tpEmail, username: tpUser }) : null;
+        let targetT = (tpEmail || tpUser) ? await findTeacherWithMongoFallback(db, { email: tpEmail, username: tpUser, refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore()) }) : null;
         if (!targetT && (tpEmail || tpUser)) {
           targetT = {
             id: `TCH-${Date.now()}`,
@@ -5963,6 +6392,7 @@ async function requestListener(req, res) {
           if (tp.designation && !targetT.designation) targetT.designation = tp.designation;
         }
         if (targetT) {
+          syncedTeacherRaw = targetT;
           syncedTeacherOut = {
             username: targetT.username,
             full_name: targetT.full_name,
@@ -5977,7 +6407,10 @@ async function requestListener(req, res) {
         }
       }
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, {
+        teachers: syncedTeacherRaw ? [syncedTeacherRaw] : undefined,
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       return sendJSON(res, 200, {
         success: true,
         synchronized: true,
@@ -6423,7 +6856,11 @@ async function requestListener(req, res) {
         });
       }
 
-      await flushWriteDB(db, { collections: ['lab_subjects', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['lab_subjects', 'system_state'],
+        lab_subjects: [updatedSubj],
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       const returnedSubjects = actor.hasScope
         ? db.lab_subjects.filter(s => isRecordOwnedByTeacher(s, actor))
         : db.lab_subjects;
@@ -6471,7 +6908,11 @@ async function requestListener(req, res) {
 
       addActorExclusions(db, actor, 'subjects', [removedId, removedCode, targetId, targetCode]);
 
-      await flushWriteDB(db, { collections: ['lab_subjects', 'labs', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['lab_subjects', 'labs', 'system_state'],
+        deletedSubjectIds: [removedId, targetId].filter(Boolean),
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       const returnedSubjects = actor.hasScope
         ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor))
         : (db.lab_subjects || []);
@@ -6590,7 +7031,12 @@ async function requestListener(req, res) {
         });
       }
 
-      await flushWriteDB(db, { collections: ['lab_subjects', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['lab_subjects', 'system_state'],
+        classes: [classObj],
+        lab_subjects: actorSubjects,
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       const outClasses = actor.hasScope
         ? db.classes.filter(c => isClassOwnedByTeacher(c, actor, actorSubjects))
         : db.classes;
@@ -6626,10 +7072,16 @@ async function requestListener(req, res) {
       const actorSubjects = actor.hasScope ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor)) : (db.lab_subjects || []);
 
       // Remove only within teacher's scope
+      const removedClassKeys = [];
       if (Array.isArray(db.classes)) {
         db.classes = db.classes.filter(c => {
           if (actor.hasScope && !isClassOwnedByTeacher(c, actor, actorSubjects)) return true;
-          return !matchesClass(c);
+          if (matchesClass(c)) {
+            const ck = buildClassMergeKey(c);
+            if (ck) removedClassKeys.push(ck);
+            return false;
+          }
+          return true;
         });
       }
 
@@ -6655,7 +7107,12 @@ async function requestListener(req, res) {
 
       addActorExclusions(db, actor, 'classes', [targetId, targetName]);
 
-      await flushWriteDB(db, { collections: ['lab_subjects', 'labs', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['lab_subjects', 'labs', 'system_state'],
+        deletedClassKeys: removedClassKeys,
+        lab_subjects: actorSubjects,
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
       const outSubjects = actor.hasScope ? (db.lab_subjects || []).filter(s => isRecordOwnedByTeacher(s, actor)) : (db.lab_subjects || []);
       const outClasses = actor.hasScope ? (db.classes || []).filter(c => isClassOwnedByTeacher(c, actor, outSubjects)) : (db.classes || []);
       return sendJSON(res, 200, {
@@ -6749,7 +7206,10 @@ async function requestListener(req, res) {
       // Automatically sync all lab questions into that class & subject's Question Bank
       syncAssessmentQuestionsToBank(db, updatedLab, 'lab_auto');
 
-      await flushWriteDB(db, { collections: ['labs', 'questionbanks', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['labs', 'questionbanks', 'system_state'],
+        labs: [updatedLab]
+      });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query(`
@@ -6810,7 +7270,11 @@ async function requestListener(req, res) {
       if (actor.hasScope && cleanLabId) {
         addActorExclusions(db, actor, 'labs', [cleanLabId]);
       }
-      await flushWriteDB(db, { collections: ['labs', 'system_state'] });
+      await flushWriteDB(db, {
+        collections: ['labs', 'system_state'],
+        deletedLabIds: [cleanLabId].filter(Boolean),
+        actorExclusionKey: actor.hasScope ? getActorStorageKey(actor) : undefined
+      });
 
       if (pgDb && typeof pgDb.query === 'function') {
         pgDb.query('DELETE FROM labs WHERE id = $1', [id])

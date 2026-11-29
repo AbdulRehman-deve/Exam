@@ -5051,7 +5051,7 @@ int main() {
         const tEmail = encodeURIComponent(currentTeacher.email || '');
         const tUser = encodeURIComponent(currentTeacher.username || '');
         const tId = encodeURIComponent(currentTeacher.id || currentTeacher.teacher_id || '');
-        const res = await fetch(`/api/teacher/dashboard-data?teacher_email=${tEmail}&teacher_username=${tUser}&teacher_id=${tId}&t=${pollStartTime}`, { cache: 'no-store' });
+        const res = await fetch(`/api/teacher/dashboard-data?teacher_email=${tEmail}&teacher_username=${tUser}&teacher_id=${tId}${force ? '&sync=1' : ''}&t=${pollStartTime}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to fetch data');
         const data = await res.json();
 

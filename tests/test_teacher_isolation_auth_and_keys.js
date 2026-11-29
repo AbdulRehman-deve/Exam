@@ -383,6 +383,161 @@ async function runTests() {
     }
     console.log('✅ TEST 5 PASSED: Vercel frontend/api & frontend/backend teacher OTP signup & login verified!');
 
+    // -----------------------------------------------------------------------
+    // 6. Cold-Start Serverless Persistence Across Container Recycle (Cloud Blob Store)
+    // -----------------------------------------------------------------------
+    console.log('\n[TEST 6] Simulating Vercel cold container recycle with Private Blob store (Register -> Sign Out -> Cold Container Re-Login)...');
+    const mockBlobMap = new Map();
+    global.__MOCK_BLOB_STORE = {
+      put: async (pathname, body, opts) => {
+        mockBlobMap.set(pathname, String(body));
+        return { pathname, url: `https://mock.private.blob/${pathname}` };
+      },
+      get: async (pathname) => {
+        if (!mockBlobMap.has(pathname)) return null;
+        return {
+          statusCode: 200,
+          stream: new ReadableStream({
+            start(c) {
+              c.enqueue(Buffer.from(mockBlobMap.get(pathname), 'utf8'));
+              c.close();
+            }
+          }),
+          blob: { contentType: 'application/json' }
+        };
+      },
+      list: async ({ prefix } = {}) => {
+        const blobs = [];
+        for (const k of mockBlobMap.keys()) {
+          if (!prefix || k.startsWith(prefix)) blobs.push({ pathname: k });
+        }
+        return { blobs, hasMore: false };
+      },
+      del: async (paths) => {
+        (Array.isArray(paths) ? paths : [paths]).forEach(p => mockBlobMap.delete(p));
+      }
+    };
+
+    const prevVercel = process.env.VERCEL;
+    const prevMongoUri = process.env.MONGO_URI;
+    const tmpDbPath = path.join('/tmp', 'nigraan_database.json');
+    const tmpDbBackup = fs.existsSync(tmpDbPath) ? fs.readFileSync(tmpDbPath, 'utf8') : null;
+    try {
+      process.env.VERCEL = '1';
+      delete process.env.MONGO_URI;
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+
+      const cloudEmail = `khalid.cloud.${ts}@ntu.edu.pk`;
+      const cloudPass = 'CloudPersist2026!';
+      const clearServerCache = () => {
+        Object.keys(require.cache).forEach(k => {
+          if (k.includes('frontend\\backend\\server.js') || k.includes('frontend/backend/server.js') ||
+              k.includes('frontend\\api\\') || k.includes('frontend/api/')) {
+            delete require.cache[k];
+          }
+        });
+      };
+
+      // Container 1: Register teacher, create subject/class/quiz
+      clearServerCache();
+      const apiC1 = require(path.join(ROOT, 'frontend', 'api', 'index.js'));
+      const srvC1 = http.createServer(apiC1);
+      await new Promise(resolve => srvC1.listen(0, '127.0.0.1', resolve));
+      const c1Base = `http://127.0.0.1:${srvC1.address().port}`;
+      try {
+        await makeReq(c1Base, 'POST', '/api?__api_path=test/mock-smtp', { mode: 'success' });
+        const otp1 = await makeReq(c1Base, 'POST', '/api?__api_path=teacher/request-otp', {
+          full_name: 'Prof. Khalid Mahmood',
+          email: cloudEmail,
+          department: 'Computer Science',
+          password: cloudPass,
+          confirm_password: cloudPass
+        });
+        assert.strictEqual(otp1.status, 200, `Cloud Container 1 OTP failed: ${otp1.data?.message}`);
+
+        const reg1 = await makeReq(c1Base, 'POST', '/api?__api_path=teacher/register', {
+          full_name: 'Prof. Khalid Mahmood',
+          email: cloudEmail,
+          department: 'Computer Science',
+          password: cloudPass,
+          confirm_password: cloudPass,
+          otp: otp1.data.simulated_code,
+          otp_token: otp1.data.otp_token,
+          require_otp: true
+        });
+        assert.strictEqual(reg1.status, 200);
+        const subj1 = await makeReq(c1Base, 'POST', '/api?__api_path=lab-subjects/save', {
+          code: `CLD-${ts.toString().slice(-4)}`,
+          name: 'Cloud Persistence Subject',
+          teacher_email: cloudEmail,
+          teacher_username: cloudEmail
+        });
+        assert.strictEqual(subj1.status, 200);
+        const quizCodeCloud = String(810000 + (ts % 80000));
+        const qSave1 = await makeReq(c1Base, 'POST', '/api?__api_path=quiz/save', {
+          id: `QUIZ-CLOUD-${ts}`,
+          title: 'Cloud Cold Container Quiz',
+          course_code: `CLD-${ts.toString().slice(-4)}`,
+          class_section: 'BSCS-8A',
+          access_code: quizCodeCloud,
+          duration_minutes: 30,
+          teacher_email: cloudEmail,
+          teacher_username: cloudEmail,
+          teacher_name: 'Prof. Khalid Mahmood'
+        });
+        assert.strictEqual(qSave1.status, 200);
+        await makeReq(c1Base, 'POST', '/api?__api_path=test/mock-smtp', { mode: 'reset' }).catch(() => {});
+
+        // Simulate Container 1 shutting down and ephemeral /tmp wiped clean before Container 2 starts
+        if (typeof srvC1.closeAllConnections === 'function') srvC1.closeAllConnections();
+        await new Promise(resolve => srvC1.close(resolve));
+        if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+
+        // Container 2: Brand new cold container MUST authenticate signed-out teacher & unlock their exam key
+        clearServerCache();
+        const apiC2 = require(path.join(ROOT, 'frontend', 'api', 'index.js'));
+        const srvC2 = http.createServer(apiC2);
+        await new Promise(resolve => srvC2.listen(0, '127.0.0.1', resolve));
+        const c2Base = `http://127.0.0.1:${srvC2.address().port}`;
+        try {
+          const reLogin = await makeReq(c2Base, 'POST', '/api?__api_path=teacher/login', {
+            email: cloudEmail,
+            password: cloudPass
+          });
+          assert.strictEqual(reLogin.status, 200, `Cold Container 2 re-login failed (${reLogin.status}): ${reLogin.data?.message}`);
+          assert.strictEqual(reLogin.data.teacher.email, cloudEmail);
+
+          const dashC2 = await makeReq(c2Base, 'GET', `/api?__api_path=teacher/dashboard-data&teacher_email=${encodeURIComponent(cloudEmail)}&teacher_username=${encodeURIComponent(cloudEmail)}&sync=1`);
+          assert.strictEqual(dashC2.status, 200);
+          assert.ok((dashC2.data.lab_subjects || []).some(s => s.code === `CLD-${ts.toString().slice(-4)}`), 'Cold Container 2 recovered subject from Cloud Blob');
+          assert.ok((dashC2.data.quizzes || []).some(q => q.id === `QUIZ-CLOUD-${ts}`), 'Cold Container 2 recovered quiz from Cloud Blob');
+
+          const unlockC2 = await makeReq(c2Base, 'POST', '/api?__api_path=quiz/verify-access-code', {
+            access_code: quizCodeCloud,
+            student_id: `FA23-CLD-${ts.toString().slice(-4)}`,
+            student_name: 'Cloud Student',
+            student_email: `cld_std_${ts}@university.edu.pk`,
+            student_section: 'BSCS-8A'
+          });
+          assert.strictEqual(unlockC2.status, 200, `Cold Container 2 exam key unlock failed: ${unlockC2.data?.message}`);
+          assert.strictEqual(unlockC2.data.quiz.id, `QUIZ-CLOUD-${ts}`);
+        } finally {
+          if (typeof srvC2.closeAllConnections === 'function') srvC2.closeAllConnections();
+          await new Promise(resolve => srvC2.close(resolve));
+        }
+      } finally {
+        try { if (typeof srvC1.closeAllConnections === 'function') srvC1.closeAllConnections(); srvC1.close(); } catch (e) {}
+      }
+    } finally {
+      delete global.__MOCK_BLOB_STORE;
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevMongoUri !== undefined) process.env.MONGO_URI = prevMongoUri;
+      if (tmpDbBackup !== null) fs.writeFileSync(tmpDbPath, tmpDbBackup, 'utf8');
+      else if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+    console.log('✅ TEST 6 PASSED: Cold container re-login after sign-out, subjects, and exam keys persist via Cloud Blob!');
+
     console.log('\n================================================================');
     console.log('🏁 ALL NEW AUTH, ISOLATION, CLASSES & ACCESS KEY TESTS PASSED!');
     console.log('================================================================');

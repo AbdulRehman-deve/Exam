@@ -169,12 +169,15 @@ function fetchLocal(reqPath) {
     assert.strictEqual(healthJson.status, 'online', '/api/health must return status: online');
     console.log('✅ TEST 3 PASSED: Live routes (/, /index.css, /favicon.png, /student_portal, /teacher_portal, /api/health) all return 200 OK.');
   } finally {
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     server.close();
+    try { await require('mongoose').disconnect(); } catch (e) {}
   }
 
   console.log('\n================================================================');
   console.log('🏁 ALL GATEWAY LANDING UI & ICON VERIFICATION TESTS PASSED!');
   console.log('================================================================');
+  process.exit(0);
 })().catch(err => {
   console.error('❌ GATEWAY UI TEST FAILED:', err);
   process.exit(1);
