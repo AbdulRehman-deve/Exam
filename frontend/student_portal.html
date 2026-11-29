@@ -6167,6 +6167,22 @@ int main() {
           showFloatingExamToast(`✅ "${lab.title}" successfully submitted to instructor!`, 'success');
           const statusEl = document.getElementById('labIdeStatusMsg');
           if (statusEl) statusEl.innerText = `✅ Submitted at ${new Date().toLocaleTimeString()}`;
+          if (data && data.submission) {
+            const labSubRec = {
+              ...data.submission,
+              assessment_type: 'lab',
+              assessment_label: '💻 Lab Evaluation',
+              quiz_title: lab.title || data.submission.lab_title || 'Lab Evaluation',
+              course_code: lab.course_code || 'CS-201',
+              subject_name: lab.subject_name || lab.course_code || 'Programming Fundamentals-LAB',
+              total_exam_marks: lab.total_marks || 10,
+              submitted_at: data.submission.submitted_at || new Date().toISOString()
+            };
+            studentHistoryRecords.unshift(labSubRec);
+            studentSubjectSummaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+            saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, null);
+            syncStudentHistoryToServer(studentHistoryRecords);
+          }
           await loadStudentExamHistory();
         } else {
           alert(data.message || 'Error submitting lab');
@@ -7337,13 +7353,152 @@ int main() {
       return code.toUpperCase();
     }
 
+    // Student Scoped Storage Prefix for Academic History & Records
+    function getStudentHistoryStoragePrefix() {
+      if (!studentSession) return 'student_default';
+      const sid = (studentSession.student_id || studentSession.email || 'student_default')
+        .toString()
+        .trim()
+        .toUpperCase()
+        .replace(/[\s\-_]/g, '');
+      return `nigraan_history_${sid}`;
+    }
+
+    // Load cached records from browser localStorage
+    function loadCachedStudentExamHistory() {
+      try {
+        const prefix = getStudentHistoryStoragePrefix();
+        const rawHistory = localStorage.getItem(`${prefix}_records`);
+        const rawSummaries = localStorage.getItem(`${prefix}_summaries`);
+        const rawStats = localStorage.getItem(`${prefix}_stats`);
+        return {
+          history: rawHistory ? JSON.parse(rawHistory) : null,
+          summaries: rawSummaries ? JSON.parse(rawSummaries) : null,
+          stats: rawStats ? JSON.parse(rawStats) : null
+        };
+      } catch (e) {
+        return { history: null, summaries: null, stats: null };
+      }
+    }
+
+    // Persist records into browser localStorage
+    function saveCachedStudentExamHistory(history, summaries, stats) {
+      try {
+        const prefix = getStudentHistoryStoragePrefix();
+        if (Array.isArray(history)) {
+          localStorage.setItem(`${prefix}_records`, JSON.stringify(history));
+        }
+        if (Array.isArray(summaries)) {
+          localStorage.setItem(`${prefix}_summaries`, JSON.stringify(summaries));
+        }
+        if (stats && typeof stats === 'object') {
+          localStorage.setItem(`${prefix}_stats`, JSON.stringify(stats));
+        }
+      } catch (e) {}
+    }
+
+    // Dynamically derive subject summaries directly from history records
+    function synthesizeSubjectSummariesFromRecords(records) {
+      if (!Array.isArray(records) || records.length === 0) return [];
+      const map = new Map();
+      records.forEach(r => {
+        const rawCode = (r.course_code || 'DAC-1001L').trim().toUpperCase();
+        const code = normalizeCourseCodeClient(rawCode);
+        if (!map.has(code)) {
+          let name = r.subject_name || '';
+          if (!name || name === code) {
+            name = (code === 'DAC-1001L') ? 'Programming Fundamentals-LAB' : (r.quiz_title || code);
+          }
+          map.set(code, {
+            id: r.subject_id || `SUBJ-${code}`,
+            code: code,
+            name: name,
+            department: r.department || 'Computer Science',
+            icon: r.subject_icon || (r.assessment_type === 'lab' ? '💻' : '📚'),
+            total_quizzes_conducted: 1,
+            student_quizzes_completed: 0,
+            total_labs_conducted: 0,
+            student_labs_completed: 0,
+            marks_obtained: 0,
+            total_marks: 0,
+            graded_count: 0
+          });
+        }
+        const item = map.get(code);
+        if (r.assessment_type === 'lab') {
+          item.student_labs_completed++;
+          if (item.total_labs_conducted < item.student_labs_completed) {
+            item.total_labs_conducted = item.student_labs_completed;
+          }
+        } else {
+          item.student_quizzes_completed++;
+          if (item.total_quizzes_conducted < item.student_quizzes_completed) {
+            item.total_quizzes_conducted = item.student_quizzes_completed;
+          }
+        }
+        if (r.score !== null && r.score !== undefined && !isNaN(r.score)) {
+          item.marks_obtained += Number(r.score);
+          item.total_marks += Number(r.total_exam_marks) || 0;
+          item.graded_count++;
+        }
+      });
+
+      return Array.from(map.values()).map(s => {
+        const pct = s.total_marks > 0 ? Math.round((s.marks_obtained / s.total_marks) * 100) : null;
+        let grade = 'Pending';
+        if (pct !== null) {
+          if (pct >= 85) grade = 'A';
+          else if (pct >= 70) grade = 'B';
+          else if (pct >= 50) grade = 'C';
+          else grade = 'F';
+        }
+        return {
+          ...s,
+          total_assessments_conducted: s.total_quizzes_conducted + s.total_labs_conducted,
+          student_assessments_completed: s.student_quizzes_completed + s.student_labs_completed,
+          percentage: pct,
+          grade: grade
+        };
+      });
+    }
+
+    // Sync locally cached submissions back to server (resilient container re-hydration)
+    async function syncStudentHistoryToServer(records) {
+      if (!studentSession || !Array.isArray(records) || records.length === 0) return;
+      try {
+        await fetch('/api/student/sync-history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            student_id: studentSession.student_id,
+            email: studentSession.email,
+            records: records
+          })
+        });
+      } catch (e) {}
+    }
+
     // Fetch and display Student Past Quiz / Assessment History & Subject Breakdowns
     async function loadStudentExamHistory() {
       if (!studentSession) return;
       const studentId = studentSession.student_id;
       const email = studentSession.email;
-
       const badgeCount = document.getElementById('historyBadgeCount');
+
+      // 1. Immediately render cached data if available (instant 0ms response, no UI flash or badge count resetting to 0)
+      const cached = loadCachedStudentExamHistory();
+      if ((!studentHistoryRecords || studentHistoryRecords.length === 0) && cached.history && cached.history.length > 0) {
+        studentHistoryRecords = cached.history;
+        studentSubjectSummaries = (cached.summaries && cached.summaries.length > 0)
+          ? cached.summaries
+          : synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+        if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+        renderHistoryStats(cached.stats, studentHistoryRecords);
+        renderHistorySubjectCards(studentSubjectSummaries);
+        renderGateSubjectCards(studentSubjectSummaries);
+        renderHistorySubjectFilterChips(studentSubjectSummaries);
+        filterAndRenderHistoryRecords();
+      }
 
       try {
         const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}&t=${Date.now()}`, {
@@ -7357,10 +7512,53 @@ int main() {
         }
 
         if (data.success && Array.isArray(data.history)) {
-          studentHistoryRecords = data.history;
-          studentSubjectSummaries = Array.isArray(data.subject_summaries) ? data.subject_summaries : [];
+          const serverRecords = data.history;
+          let mergedRecords = [...serverRecords];
+
+          // Resilient merge: If client has submissions that the current server container did not have, preserve them!
+          const existingLocal = (studentHistoryRecords && studentHistoryRecords.length > 0)
+            ? studentHistoryRecords
+            : (cached.history || []);
+
+          let needsSyncBack = false;
+          existingLocal.forEach(locRec => {
+            if (!locRec) return;
+            const cleanIdStr = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
+            const locQId = String(locRec.quiz_id || '').trim();
+            const locSid = cleanIdStr(locRec.student_id);
+
+            const existsOnServer = mergedRecords.some(sr => {
+              if (sr.id && locRec.id && String(sr.id) === String(locRec.id)) return true;
+              const sameQuiz = locQId && String(sr.quiz_id || '').trim() === locQId;
+              const sameStudent = locSid && cleanIdStr(sr.student_id) === locSid;
+              const sameTime = sr.submitted_at && locRec.submitted_at && String(sr.submitted_at) === String(locRec.submitted_at);
+              const sameCode = sr.access_code && locRec.access_code && String(sr.access_code).trim().toUpperCase() === String(locRec.access_code).trim().toUpperCase();
+              return sameQuiz && sameStudent && (sameTime || sameCode);
+            });
+
+            if (!existsOnServer) {
+              mergedRecords.unshift(locRec);
+              needsSyncBack = true;
+            }
+          });
+
+          studentHistoryRecords = mergedRecords;
+
+          let summaries = Array.isArray(data.subject_summaries) ? data.subject_summaries : [];
+          if (summaries.length === 0 && studentHistoryRecords.length > 0) {
+            summaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+          }
+          studentSubjectSummaries = summaries;
 
           if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+
+          // Save resiliently to localStorage
+          saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, data.stats);
+
+          // If local cache had records missing on server container, sync them back
+          if (needsSyncBack) {
+            syncStudentHistoryToServer(studentHistoryRecords);
+          }
 
           // Ensure active filter remains valid if subjects list changed
           if (activeHistorySubjectFilter !== 'all') {
@@ -7388,9 +7586,24 @@ int main() {
           if (currentQuiz) {
             renderUnlockedQuiz(currentQuiz);
           }
+        } else {
+          // If server returned empty or error, retain cached records so UI never drops or disappears
+          if (studentHistoryRecords && studentHistoryRecords.length > 0) {
+            if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+            if (!studentSubjectSummaries || studentSubjectSummaries.length === 0) {
+              studentSubjectSummaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+            }
+            renderHistorySubjectCards(studentSubjectSummaries);
+            filterAndRenderHistoryRecords();
+            syncStudentHistoryToServer(studentHistoryRecords);
+          }
         }
       } catch (err) {
         console.error('Error loading student exam history:', err);
+        if (studentHistoryRecords && studentHistoryRecords.length > 0) {
+          if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+          filterAndRenderHistoryRecords();
+        }
       }
     }
 
@@ -7431,7 +7644,11 @@ int main() {
       const topAllBtn = document.getElementById('btnHistAllSubjectsTop');
       if (!grid) return;
 
-      const subjects = summaries || [];
+      let subjects = summaries || [];
+      if (subjects.length === 0 && studentHistoryRecords && studentHistoryRecords.length > 0) {
+        subjects = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+        studentSubjectSummaries = subjects;
+      }
       const normActive = normalizeCourseCodeClient(activeHistorySubjectFilter);
       const isAllActive = activeHistorySubjectFilter === 'all';
 
@@ -9594,268 +9811,6 @@ int main() {
 
     async function wordNewDocument() {
       if (!await nigraanConfirm('Start a new clean document? Current unsaved edits will be cleared.')) return;
-      const doc = document.getElementById('wordEditorDoc');
-      if (doc) {
-        doc.innerHTML = '<h2>Untitled Document</h2><p>Start typing your response here...</p>';
-        updateWordStats();
-        showFloatingExamToast('New document created.', 'info');
-      }
-    }
-
-    async function wordClearDoc() {
-      if (!await nigraanConfirm('Clear all document content?')) return;
-      const doc = document.getElementById('wordEditorDoc');
-      if (doc) {
-        doc.innerHTML = '<p><br></p>';
-        updateWordStats();
-      }
-    }
-
-    function exportWordHtml() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      const htmlContent = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>Exam Document</title>
-<style>
-  body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; line-height: 1.6; max-width: 820px; margin: 40px auto; padding: 20px; color: #1e293b; }
-  table { border-collapse: collapse; width: 100%; margin: 14px 0; }
-  table, th, td { border: 1px solid #94a3b8; padding: 8px 10px; }
-  th { background: #f1f5f9; font-weight: 700; }
-</style>
-</head>
-<body>
-${doc.innerHTML}
-</body>
-</html>`;
-      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'Exam_Document.html';
-      a.click();
-      showFloatingExamToast('⬇️ Document exported as HTML.', 'info');
-    }
-
-    function openWordFindReplace() {
-      const findText = prompt('Enter text to search for:');
-      if (!findText) return;
-      const replaceText = prompt(`Replace "${findText}" with:`);
-      if (replaceText === null) return;
-
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      const currentHtml = doc.innerHTML;
-      if (!currentHtml.includes(findText)) {
-        showFloatingExamToast(`No matches found for "${findText}".`, 'warning');
-        return;
-      }
-      doc.innerHTML = currentHtml.split(findText).join(replaceText);
-      updateWordStats();
-      showFloatingExamToast(`Replaced occurrences of "${findText}" with "${replaceText}".`, 'info');
-    }
-
-    function showWordCountModal() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      const text = doc.innerText.trim();
-      const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
-      const chars = text.length;
-      const charsNoSpace = text.replace(/\s+/g, '').length;
-      const paragraphs = text.split(/\n+/).filter(Boolean).length;
-      const readingTime = Math.ceil(words / 200);
-
-      alert(`📊 Microsoft Word — Document Statistics:\n\n• Words: ${words}\n• Characters (with spaces): ${chars}\n• Characters (no spaces): ${charsNoSpace}\n• Paragraphs: ${paragraphs}\n• Estimated Reading Time: ~${readingTime} min`);
-    }
-
-    function updateWordStats() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      const text = doc.innerText.trim();
-      const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
-      const chars = text.length;
-
-      const wEl = document.getElementById('wordWordCount');
-      const cEl = document.getElementById('wordCharCount');
-      const liveSummary = document.getElementById('wordLiveSummary');
-
-      if (wEl) wEl.innerText = `Words: ${words}`;
-      if (cEl) cEl.innerText = `Characters: ${chars}`;
-      if (liveSummary) liveSummary.innerText = `Words: ${words} | Chars: ${chars}`;
-    }
-
-    function saveWordDocument() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      try {
-        localStorage.setItem(getScopedStudentStorageKey('exam_word', currentQuiz?.id || 'active'), doc.innerHTML);
-      } catch (e) {}
-      triggerAutoSaveFeedback();
-      showFloatingExamToast('💾 Word document saved successfully.', 'info');
-    }
-
-    function copyWordContent() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(doc.innerText);
-      }
-      showFloatingExamToast('📋 Document text copied to clipboard.', 'info');
-    }
-
-    function insertWordIntoAnswer() {
-      const doc = document.getElementById('wordEditorDoc');
-      if (!doc) return;
-      const content = doc.innerText.trim();
-      if (!content) {
-        showFloatingExamToast('⚠️ Word document is empty.', 'warning');
-        return;
-      }
-      insertContentIntoActiveAnswer(content, 'Word document content');
-    }
-
-    // =========================================================================
-    // TOOL 3: MICROSOFT EXCEL SPREADSHEET LOGIC
-    // =========================================================================
-    let excelRows = 15;
-    let excelCols = 8;
-    let excelData = {};
-    let activeExcelCell = 'A1';
-    let excelInitialized = false;
-
-    function switchExcelRibbonTab(tabName) {
-      ['file', 'home', 'insert', 'formulas', 'data', 'view'].forEach(t => {
-        const btn = document.getElementById(`excelTabBtn_${t}`);
-        const panel = document.getElementById(`excelPanel_${t}`);
-        if (btn) {
-          if (t === tabName) btn.classList.add('active');
-          else btn.classList.remove('active');
-        }
-        if (panel) {
-          if (t === tabName) panel.classList.add('active');
-          else panel.classList.remove('active');
-        }
-      });
-    }
-
-    function getExcelColLetter(idx) {
-      let str = '';
-      let n = idx;
-      while (n >= 0) {
-        str = String.fromCharCode(65 + (n % 26)) + str;
-        n = Math.floor(n / 26) - 1;
-      }
-      return str;
-    }
-
-    function getExcelColIndex(letter) {
-      let idx = 0;
-      const upper = letter.toUpperCase();
-      for (let i = 0; i < upper.length; i++) {
-        idx = idx * 26 + (upper.charCodeAt(i) - 64);
-      }
-      return idx - 1;
-    }
-
-    function initExcelGridIfNeeded() {
-      if (excelInitialized) return;
-      excelInitialized = true;
-
-      // Seed with starter professional calculation sheet
-      excelData = {
-        'A1': { raw: 'Component', bold: true },
-        'B1': { raw: 'Quantity', bold: true },
-        'C1': { raw: 'Unit Price', bold: true },
-        'D1': { raw: 'Total Cost', bold: true },
-
-        'A2': { raw: 'High-Speed CPU Core' },
-        'B2': { raw: '4' },
-        'C2': { raw: '185', format: 'currency' },
-        'D2': { raw: '=B2*C2', format: 'currency' },
-
-        'A3': { raw: 'DDR5 32GB RAM' },
-        'B3': { raw: '2' },
-        'C3': { raw: '120', format: 'currency' },
-        'D3': { raw: '=B3*C3', format: 'currency' },
-
-        'A4': { raw: 'NVMe Gen4 SSD 2TB' },
-        'B4': { raw: '3' },
-        'C4': { raw: '145', format: 'currency' },
-        'D4': { raw: '=B4*C4', format: 'currency' },
-
-        'A5': { raw: 'Grand Summary', bold: true },
-        'B5': { raw: '=SUM(B2:B4)', bold: true },
-        'C5': { raw: '―', italic: true },
-        'D5': { raw: '=SUM(D2:D4)', bold: true, format: 'currency' }
-      };
-
-      recalculateExcelGrid();
-      renderExcelGrid();
-      selectExcelCell('A1');
-    }
-
-    function renderExcelGrid() {
-      const table = document.getElementById('excelGridTable');
-      if (!table) return;
-
-      let html = '<thead><tr><th style="width: 44px; min-width: 44px; background: var(--bg-surface); z-index: 10;"></th>';
-      for (let c = 0; c < excelCols; c++) {
-        const colLetter = getExcelColLetter(c);
-        html += `<th id="excelColHeader_${colLetter}" style="min-width: 95px;">${colLetter}</th>`;
-      }
-      html += '</tr></thead><tbody>';
-
-      for (let r = 1; r <= excelRows; r++) {
-        html += `<tr><th class="excel-row-header" id="excelRowHeader_${r}" style="width: 44px; min-width: 44px;">${r}</th>`;
-        for (let c = 0; c < excelCols; c++) {
-          const colLetter = getExcelColLetter(c);
-          const cellId = `${colLetter}${r}`;
-          const cell = excelData[cellId] || {};
-          const isAct = (cellId === activeExcelCell);
-          const style = [];
-          if (cell.bold) style.push('font-weight: 700');
-          if (cell.italic) style.push('font-style: italic');
-          if (cell.underline) style.push('text-decoration: underline');
-          if (cell.color) style.push(`color: ${cell.color}`);
-          if (cell.bg) style.push(`background-color: ${cell.bg}`);
-          if (cell.align) style.push(`text-align: ${cell.align}`);
-          if (cell.border === 'all') style.push('border: 1px solid #1e293b');
-          if (cell.wrap) style.push('white-space: normal; word-break: break-word');
-
-          const displayVal = (cell.value !== undefined) ? cell.value : (cell.raw || '');
-
-          html += `
-            <td id="excel_cell_${cellId}"
-                class="excel-cell ${isAct ? 'active-cell' : ''}"
-                style="${style.join('; ')}"
-                data-cell="${cellId}"
-                contenteditable="true"
-                spellcheck="false"
-                onclick="selectExcelCell('${cellId}')"
-                onfocus="selectExcelCell('${cellId}')"
-                onblur="onExcelCellBlur('${cellId}', this.innerText)"
-                onkeydown="onExcelCellKeydown(event, ${c}, ${r})">${escapeHtml(displayVal)}</td>
-          `;
-        }
-        html += '</tr>';
-      }
-      html += '</tbody>';
-      table.innerHTML = html;
-
-      updateExcelStatus();
-    }
-
-    function selectExcelCell(cellId) {
-      activeExcelCell = cellId;
-
-      document.querySelectorAll('.excel-cell.active-cell').forEach(c => c.classList.remove('active-cell'));
-      document.querySelectorAll('.excel-table th.active-header').forEach(h => h.classList.remove('active-header'));
-
-      const td = document.getElementById(`excel_cell_${cellId}`);
-      if (td) td.classList.add('active-cell');
-
       const match = cellId.match(/^([A-Z]+)(\d+)$/);
       if (match) {
         const colLetter = match[1];
@@ -12812,6 +12767,9 @@ ${doc.innerHTML}
             total_exam_marks: quizSnapshot?.total_marks || (quizSnapshot?.questions || []).reduce((s, q) => s + (parseInt(q.marks, 10) || 0), 0) || 50
           };
           studentHistoryRecords.unshift(currentViewedSubmission);
+          studentSubjectSummaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+          saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, null);
+          syncStudentHistoryToServer(studentHistoryRecords);
         }
 
         // Clear student-scoped draft keys after successful submission

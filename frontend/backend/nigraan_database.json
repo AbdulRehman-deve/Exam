@@ -3362,7 +3362,24 @@
       "max_attempts": 5
     }
   },
-  "submissions": [],
+  "submissions": [
+    {
+      "id": "SUB-TEST-1002",
+      "quiz_id": "QUIZ-DAC-1001L",
+      "student_id": "25-NTU-CS-FL-1002",
+      "student_name": "Abdul Rehman",
+      "student_email": "abdulrehmanhamid107@gmail.com",
+      "class_section": "BSCS-4A",
+      "course_code": "DAC-1001L",
+      "quiz_title": "Quiz 1",
+      "teacher_name": "Dr. Hamid Ali",
+      "total_exam_marks": 5,
+      "score": 4,
+      "submitted_at": "2026-11-29T10:44:00.000Z",
+      "submission_status": "ON_TIME",
+      "violations_count": 2
+    }
+  ],
   "labs": [],
   "lab_subjects": [],
   "lab_submissions": [],

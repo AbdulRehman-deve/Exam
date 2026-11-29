@@ -2620,8 +2620,9 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
 
   if (pathname.startsWith('/api/')) {
-    const forceDashSync = Boolean(pathname === '/api/teacher/dashboard-data' && parsedUrl.searchParams.get('sync') === '1');
-    const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data');
+    const isStudentHistory = Boolean(pathname === '/api/student/history' || pathname === '/api/student/sync-history');
+    const forceDashSync = Boolean(pathname === '/api/teacher/dashboard-data' && parsedUrl.searchParams.get('sync') === '1') || isStudentHistory;
+    const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data') || isStudentHistory;
     await ensureMongoHydrated(isDashPoll || forceDashSync, { bypassThrottle: forceDashSync });
   }
 
@@ -5146,15 +5147,18 @@ async function requestListener(req, res) {
   // 5b. Student Past Exam History & Subject-Wise Records (Quizzes + Lab Evaluations)
   if (req.method === 'GET' && pathname === '/api/student/history') {
     try {
+      await ensureMongoHydrated(true, { bypassThrottle: true });
       const studentIdParam = parsedUrl.searchParams.get('student_id') || "";
       const emailParam = parsedUrl.searchParams.get('email') || "";
 
       const normId = studentIdParam.trim().toUpperCase();
       const normEmail = emailParam.trim().toLowerCase();
+      const cleanId = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
+      const cleanTargetId = cleanId(normId);
 
       const db = readDB();
       const studentObj = (db.students || []).find(s =>
-        (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+        (cleanTargetId && cleanId(s.student_id) === cleanTargetId) ||
         (normEmail && s.email && s.email.toLowerCase() === normEmail)
       ) || {};
 
@@ -5162,8 +5166,7 @@ async function requestListener(req, res) {
       if (!studentObj.student_id && !studentObj.email) {
         const sessionKey = Object.keys(db.active_sessions || {}).find(k => {
           const s = db.active_sessions[k];
-          return (normId && k.toUpperCase() === normId) ||
-                 (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+          return (cleanTargetId && (cleanId(k) === cleanTargetId || cleanId(s.student_id) === cleanTargetId)) ||
                  (normEmail && s.email && s.email.toLowerCase() === normEmail);
         });
         if (sessionKey) {
@@ -5178,7 +5181,7 @@ async function requestListener(req, res) {
 
       if (!studentObj.student_id && !studentObj.email) {
         const subMatch = (db.submissions || []).find(s =>
-          (normId && s.student_id && s.student_id.toUpperCase() === normId) ||
+          (cleanTargetId && cleanId(s.student_id) === cleanTargetId) ||
           (normEmail && (s.student_email || s.email) && (s.student_email || s.email).toLowerCase() === normEmail)
         );
         if (subMatch) {
@@ -5191,10 +5194,12 @@ async function requestListener(req, res) {
 
       const effectiveId = normId || (studentObj.student_id ? studentObj.student_id.toUpperCase() : "");
       const effectiveEmail = normEmail || (studentObj.email ? studentObj.email.toLowerCase() : "");
+      const normCleanEffectiveId = cleanId(effectiveId);
 
       // Helper to match student
       const isStudentMatch = (sId, sEmail) => {
-        const idMatch = Boolean(effectiveId && sId && sId.toString().trim().toUpperCase() === effectiveId);
+        const curCleanId = cleanId(sId);
+        const idMatch = Boolean(normCleanEffectiveId && curCleanId && curCleanId === normCleanEffectiveId);
         const emailMatch = Boolean(effectiveEmail && sEmail && sEmail.toString().trim().toLowerCase() === effectiveEmail);
         return idMatch || emailMatch;
       };
@@ -5216,12 +5221,21 @@ async function requestListener(req, res) {
 
       const deriveSubjectName = (explicitName, title, code) => {
         if (explicitName && String(explicitName).trim()) return String(explicitName).trim();
+        const normCode = String(code || '').trim().toUpperCase();
+        if (normCode === 'DAC-1001L' || normCode === 'DAC-1001') return 'Programming Fundamentals-LAB';
+        if (normCode === 'CS-201') return 'Object Oriented Programming';
+        if (normCode === 'CS-301') return 'Advanced Operating Systems';
+        if (normCode === 'CS-401') return 'Database Systems';
+        if (normCode === 'CS-402') return 'Cloud Computing & Security';
         const t = String(title || '').trim();
         if (!t) return code || "Course Subject";
         const prefixed = t.match(/^[A-Z]{2,}[-\s]?\d+\s*[:\-]\s*(.+)$/i);
         if (prefixed && prefixed[1]) {
           const cleaned = prefixed[1].replace(/\s+Assessment$/i, '').trim();
           if (cleaned) return cleaned;
+        }
+        if (/^(?:quiz|exam|lab(?:\s*eval)?|midterm|final|assessment)\s*\d*$/i.test(t)) {
+          return code || "Course Subject";
         }
         return t;
       };
@@ -5560,6 +5574,80 @@ async function requestListener(req, res) {
         stats: stats,
         subject_summaries: subjectSummaries,
         history: allHistory
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 5b-2. Sync Student History from client cache (resilient serverless container recovery)
+  if (req.method === 'POST' && pathname === '/api/student/sync-history') {
+    try {
+      const payload = await parseJSONBody(req);
+      const studentId = String(payload.student_id || '').trim();
+      const email = String(payload.email || '').trim().toLowerCase();
+      const clientRecords = Array.isArray(payload.records) ? payload.records : [];
+
+      if (!studentId && !email) {
+        return sendJSON(res, 400, { success: false, message: 'student_id or email is required' });
+      }
+
+      await ensureMongoHydrated(true, { bypassThrottle: true });
+      const db = readDB();
+      if (!Array.isArray(db.submissions)) db.submissions = [];
+      if (!Array.isArray(db.lab_submissions)) db.lab_submissions = [];
+
+      const cleanId = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
+      const normCleanStudentId = cleanId(studentId);
+
+      let addedCount = 0;
+      const newlyAddedSubs = [];
+      const newlyAddedLabSubs = [];
+
+      clientRecords.forEach(rec => {
+        if (!rec) return;
+        const isLab = rec.assessment_type === 'lab';
+        const targetList = isLab ? db.lab_submissions : db.submissions;
+
+        const exists = targetList.some(item => {
+          if (rec.id && item.id && String(rec.id) === String(item.id)) return true;
+          const sameQuiz = rec.quiz_id && item.quiz_id && String(rec.quiz_id).trim() === String(item.quiz_id).trim();
+          const itemCleanId = cleanId(item.student_id);
+          const sameStudent = (normCleanStudentId && itemCleanId && normCleanStudentId === itemCleanId) ||
+                              (email && (item.student_email || item.email) && String(item.student_email || item.email).trim().toLowerCase() === email);
+          const sameTime = rec.submitted_at && item.submitted_at && String(rec.submitted_at) === String(item.submitted_at);
+          const sameCode = rec.access_code && item.access_code && String(rec.access_code).trim().toUpperCase() === String(item.access_code).trim().toUpperCase();
+          return sameQuiz && sameStudent && (sameTime || sameCode);
+        });
+
+        if (!exists) {
+          const cleanRec = { ...rec };
+          delete cleanRec.assessment_type;
+          delete cleanRec.assessment_label;
+          if (isLab) {
+            db.lab_submissions.unshift(cleanRec);
+            newlyAddedLabSubs.push(cleanRec);
+          } else {
+            db.submissions.unshift(cleanRec);
+            newlyAddedSubs.push(cleanRec);
+          }
+          addedCount++;
+        }
+      });
+
+      if (addedCount > 0) {
+        await flushWriteDB(db, {
+          collections: ['submissions', 'lab_submissions'],
+          submissions: newlyAddedSubs,
+          lab_submissions: newlyAddedLabSubs
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        added_count: addedCount,
+        total_submissions: db.submissions.length,
+        total_lab_submissions: db.lab_submissions.length
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
