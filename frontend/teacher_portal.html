@@ -3491,8 +3491,13 @@ int main() {
     function backToTeacherRegForm() {
       const mainFields = document.getElementById('teacherAuthMainFields');
       const otpStep = document.getElementById('teacherOtpStep');
+      const alertBox = document.getElementById('teacherAuthAlert');
       if (mainFields) mainFields.style.display = 'block';
       if (otpStep) otpStep.style.display = 'none';
+      if (alertBox) {
+        alertBox.style.display = 'none';
+        alertBox.innerText = '';
+      }
       if (teacherOtpResendInterval) {
         clearInterval(teacherOtpResendInterval);
         teacherOtpResendInterval = null;
@@ -4137,9 +4142,8 @@ int main() {
               setTimeout(() => otpInputEl.focus(), 50);
             }
             if (alertBox) {
-              alertBox.style.display = 'block';
-              alertBox.className = 'auth-alert info';
-              alertBox.innerText = otpData.message || `Verification code sent to ${regPayload.email}.`;
+              alertBox.style.display = 'none';
+              alertBox.innerText = '';
             }
             startTeacherOtpResendTimer();
             showToast(`Verification code sent to ${regPayload.email}`);
@@ -4179,9 +4183,8 @@ int main() {
           pendingTeacherRegistration.otp_token = data.otp_token || '';
           startTeacherOtpResendTimer();
           if (alertBox) {
-            alertBox.style.display = 'block';
-            alertBox.className = 'auth-alert info';
-            alertBox.innerText = data.message || 'Verification code re-sent.';
+            alertBox.style.display = 'none';
+            alertBox.innerText = '';
           }
           showToast('New verification code dispatched!');
         } else {
