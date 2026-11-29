@@ -398,7 +398,17 @@ async function runInBatches(tasks, batchSize = 10) {
 
 function isRecentRecord(item, windowMs = 300000) {
   if (!item || typeof item !== 'object') return false;
-  const ts = new Date(item.updated_at || item.photo_updated_at || item.last_login || item.created_at || 0).getTime();
+  const ts = new Date(
+    item.updated_at ||
+    item.photo_updated_at ||
+    item.submitted_at_iso ||
+    item.submitted_at ||
+    item.last_heartbeat ||
+    item.last_login ||
+    item.created_at ||
+    item.started_at ||
+    0
+  ).getTime();
   return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) <= windowMs;
 }
 
@@ -6130,6 +6140,8 @@ async function requestListener(req, res) {
         answers: answers || (session ? session.draft_answers : {}) || {},
         dev_cpp_code: dev_cpp_code || (session ? session.draft_dev_cpp : "") || "",
         submitted_at: submittedAt,
+        created_at: submittedAt,
+        updated_at: submittedAt,
         elapsed_seconds: elapsed_seconds || 0,
         duration_seconds: duration_seconds || (quiz.duration_minutes ? quiz.duration_minutes * 60 : 3600),
         submission_status: submissionStatus, // 'ON_TIME' or 'AUTO_SUBMITTED'
@@ -8734,7 +8746,10 @@ async function requestListener(req, res) {
       sub.submitted_at_iso = new Date().toISOString();
       sub.updated_at = new Date().toISOString();
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, {
+        collections: ['lab_submissions'],
+        lab_submissions: [sub]
+      });
 
       return sendJSON(res, 200, {
         success: true,
