@@ -7206,10 +7206,17 @@ int main() {
             alertBox.style.display = 'block';
             if (data.schedule_status === 'EARLY') {
               alertBox.className = 'alert-box warning';
+              alertBox.innerText = data.message || `Access Key "${code}" not found. Please confirm the key with your teacher.`;
+            } else if (data.error_code === 'SECTION_MISMATCH') {
+              alertBox.className = 'alert-box danger';
+              alertBox.innerHTML = `🚫 <strong>Section Mismatch:</strong> ${escapeHtml(data.message || 'This exam key is reserved for another section.')}`;
+            } else if (data.error_code === 'SECTION_REQUIRED') {
+              alertBox.className = 'alert-box warning';
+              alertBox.innerHTML = `⚠️ <strong>Section Required:</strong> ${escapeHtml(data.message || 'Please update your student profile with your section before entering an exam key.')}`;
             } else {
               alertBox.className = 'alert-box danger';
+              alertBox.innerText = data.message || `Access Key "${code}" not found. Please confirm the key with your teacher.`;
             }
-            alertBox.innerText = data.message || `Access Key "${code}" not found. Please confirm the key with your teacher.`;
           }
         }
       } catch (err) {

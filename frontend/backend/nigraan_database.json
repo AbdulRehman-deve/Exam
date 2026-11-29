@@ -980,6 +980,16 @@
       "department": "Computer Science",
       "section": "BSCS-6A",
       "created_at": "2026-11-24T15:25:25.086Z"
+    },
+    {
+      "student_id": "25-NTU-CS-FL-1002",
+      "full_name": "Student",
+      "email": "25-ntu-cs-fl-1002@university.edu.pk",
+      "department": "Computer Science",
+      "section": "BSCS-3A",
+      "created_at": "2026-11-29T12:10:02.936Z",
+      "last_exam_unlocked_at": "2026-11-29T12:10:02.936Z",
+      "updated_at": "2026-11-29T12:10:02.936Z"
     }
   ],
   "teachers": [
@@ -1721,6 +1731,26 @@
       "updated_at": "2026-11-29T07:41:00.549Z",
       "photo_updated_at": "2026-11-29T07:41:00.549Z",
       "last_login": "2026-11-29T07:40:59.969Z"
+    },
+    {
+      "id": "TCH-1795954111402",
+      "teacher_id": "TCH-1795954111402",
+      "username": "qb_pic_prof_1795954109818",
+      "full_name": "Temp Verification Professor",
+      "email": "qb_pic_prof_1795954109818@university.edu.pk",
+      "department": "Computer Science",
+      "phone": "",
+      "designation": "",
+      "profile_picture": "",
+      "avatar": "",
+      "avatar_url": "",
+      "role": "Instructor / Examiner",
+      "email_verified": true,
+      "password": "scrypt$91fbf8e40b22d415d6b7aa01eae7f01f$a54b60765936dc6d7404309e1111fc0a7e5873128eee95cb339a73991e6883b6",
+      "created_at": "2026-11-29T12:08:31.402Z",
+      "updated_at": "2026-11-29T12:08:33.704Z",
+      "photo_updated_at": "2026-11-29T12:08:33.704Z",
+      "last_login": "2026-11-29T12:08:33.395Z"
     }
   ],
   "quizzes": [
@@ -2800,7 +2830,32 @@
       ]
     }
   ],
-  "active_sessions": {},
+  "active_sessions": {
+    "25-NTU-CS-FL-1002": {
+      "session_token": "unlock-1795954202936",
+      "student_id": "25-NTU-CS-FL-1002",
+      "student_name": "Student",
+      "email": "25-ntu-cs-fl-1002@university.edu.pk",
+      "section": "BSCS-3A",
+      "department": "Computer Science",
+      "started_at": "2026-11-29T12:10:03.040Z",
+      "violations_count": 0,
+      "violation_logs": [],
+      "status": "ACTIVE",
+      "unlocked_at": "2026-11-29T12:10:03.040Z",
+      "quiz_id": "QUIZ-SPLIT-LAMBDA-TEST",
+      "quiz_title": "Split Lambda Quiz",
+      "course_code": "COC-31",
+      "access_code": "778899",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_name": "Course Instructor",
+      "exam_status": "IN_PROGRESS",
+      "in_exam": true,
+      "last_heartbeat": "2026-11-29T12:10:03.040Z",
+      "_blobSyncedAt": 1795954203040
+    }
+  },
   "otps": {
     "student.sec.4652321@university.edu.pk": {
       "hash": "fcc0df66ab2d707fde874c2c85bba17c8b719f9bf1b3f22d63b08852293c88fb",
@@ -3898,7 +3953,7 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "1",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-29T07:40:57.720Z",
+      "updated_at": "2026-11-29T12:08:31.367Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
@@ -3922,7 +3977,7 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "2",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-29T07:40:57.720Z",
+      "updated_at": "2026-11-29T12:08:31.367Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
@@ -3946,10 +4001,58 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "3",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-29T07:40:57.720Z",
+      "updated_at": "2026-11-29T12:08:31.367Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
+    },
+    {
+      "id": "QB-158597-177",
+      "course_code": "COC-31",
+      "class_section": "BSCS-3A",
+      "subject_name": "COC-31: DS Assessment PKT Exact Window",
+      "teacher_name": "Course Instructor",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_id": "",
+      "topic": "Trees & BST",
+      "title": "Implement BST",
+      "type": "coding",
+      "statement": "Implement BST",
+      "marks": 10,
+      "starter_code": "",
+      "hints": "",
+      "options": [],
+      "correct_index": 0,
+      "source": "quiz_auto",
+      "source_id": "QUIZ-PKT-TZ-TEST",
+      "source_q_id": "101",
+      "created_at": "2026-11-29T12:09:18.597Z",
+      "updated_at": "2026-11-29T12:10:02.889Z"
+    },
+    {
+      "id": "QB-203017-452",
+      "course_code": "COC-31",
+      "class_section": "",
+      "subject_name": "Split Lambda Quiz",
+      "teacher_name": "Course Instructor",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_id": "",
+      "topic": "Midterm Exam",
+      "title": "Q1",
+      "type": "coding",
+      "statement": "Q1",
+      "marks": 5,
+      "starter_code": "",
+      "hints": "",
+      "options": [],
+      "correct_index": 0,
+      "source": "quiz_auto",
+      "source_id": "QUIZ-SPLIT-LAMBDA-TEST",
+      "source_q_id": "1",
+      "created_at": "2026-11-29T12:10:03.017Z",
+      "updated_at": "2026-11-29T12:10:03.017Z"
     }
   ],
   "password_resets": {},
@@ -4882,11 +4985,13 @@
   "excluded_quizzes": [
     "QUIZ-SCHED-714349",
     "TEST-QB-QUIZ-1795577347526",
-    "TEST-QB-QUIZ-1795938053949"
+    "TEST-QB-QUIZ-1795938053949",
+    "TEST-QB-QUIZ-1795954109818"
   ],
   "excluded_labs": [
     "TEST-QB-LAB-1795577347526",
-    "TEST-QB-LAB-1795938053949"
+    "TEST-QB-LAB-1795938053949",
+    "TEST-QB-LAB-1795954109818"
   ],
   "excluded_question_bank": [
     "QB-349086-690",
@@ -4898,7 +5003,12 @@
     "QB-057262-551",
     "QB-057452-159",
     "QB-057501-844",
-    "QB-057602-566"
+    "QB-057602-566",
+    "QB-111067-635",
+    "QB-111067-735",
+    "QB-111218-224",
+    "QB-111251-122",
+    "QB-111309-538"
   ],
   "excluded_question_bank_keys": [
     "COC-31::BSCS-3A::examautosynctheory_1795577347526: compare stack and queue time complexities.",
@@ -4910,7 +5020,12 @@
     "COC-31::BSCS-3A::examautosynccoding_1795938053949: implement binary search on sorted array in c++.",
     "COC-31::BSCS-3A::labautosyncinit_1795938053949: implement doubly linked list insertion at head.",
     "COC-31::BSCS-3A::labautosyncadd_1795938053949: implement circular queue using array.",
-    "COC-31::BSCS-3A::manualqbentry_1795938053949: implement merge sort recursively."
+    "COC-31::BSCS-3A::manualqbentry_1795938053949: implement merge sort recursively.",
+    "COC-31::BSCS-3A::examautosynctheory_1795954109818: compare stack and queue time complexities.",
+    "COC-31::BSCS-3A::examautosynccoding_1795954109818: implement binary search on sorted array in c++.",
+    "COC-31::BSCS-3A::labautosyncinit_1795954109818: implement doubly linked list insertion at head.",
+    "COC-31::BSCS-3A::labautosyncadd_1795954109818: implement circular queue using array.",
+    "COC-31::BSCS-3A::manualqbentry_1795954109818: implement merge sort recursively."
   ],
   "exam_drafts": {}
 }

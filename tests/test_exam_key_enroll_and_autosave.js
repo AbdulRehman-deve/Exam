@@ -108,10 +108,31 @@ function request(method, reqPath, body) {
     console.log('✅ PASSED: Teacher & Student DB registrations & login timestamps flushed.');
 
     // 2. Teacher creates Exam for CS-3A & empty classes stay strictly isolated
-    console.log('\n[TEST 2] Exam Access Key unlock -> auto-enroll into class roster & strict class isolation...');
+    console.log('\n[TEST 2] Teacher manually enrolls students & Exam Access Key unlock does NOT auto-enroll into class roster...');
     const empty5ARes = await request('GET', `/api/lab-classes/students?class_name=${encodeURIComponent(class5A)}`);
     assert.strictEqual(empty5ARes.status, 200);
     assert.strictEqual(empty5ARes.json.students.length, 0, 'Fresh section BSCS-5A must not pull unrelated students from other sections');
+
+    // Teacher manually enrolls Student A and Student B into CS-3A
+    const enrA = await request('POST', '/api/lab-classes/students/enroll', {
+      student_id: stdA,
+      full_name: 'Ayesha Khan',
+      email: `ayesha.${uid}@univ.edu`,
+      section: class3A,
+      session: 'Fall'
+    });
+    assert.strictEqual(enrA.status, 200);
+    assert.strictEqual(enrA.json.success, true);
+
+    const enrB = await request('POST', '/api/lab-classes/students/enroll', {
+      student_id: stdB,
+      full_name: 'Bilal Ahmed',
+      email: `bilal.${uid}@univ.edu`,
+      section: class3A,
+      session: 'Fall'
+    });
+    assert.strictEqual(enrB.status, 200);
+    assert.strictEqual(enrB.json.success, true);
 
     const examRes = await request('POST', '/api/quiz/save', {
       title: `Midterm Exam ${class3A}`,
@@ -131,12 +152,10 @@ function request(method, reqPath, body) {
     const quizId = examRes.json.quiz.id;
     assert(accessCode && quizId, 'Quiz created with access_code and id');
 
-    // Unlock Exam Key by Student A & Student B (plus an unregistered candidate logging in via key!)
-    const walkInStudentId = `FA24-WALKIN-${String(uid).slice(-4)}`;
+    // Unlock Exam Key by Student A & Student B (who belong to class3A)
     for (const st of [
       { id: stdA, name: 'Ayesha Khan', email: `ayesha.${uid}@univ.edu`, section: class3A },
-      { id: stdB, name: 'Bilal Ahmed', email: `bilal.${uid}@univ.edu`, section: class3A },
-      { id: walkInStudentId, name: 'Walkin Key Student', email: `walkin.${uid}@univ.edu`, section: '' }
+      { id: stdB, name: 'Bilal Ahmed', email: `bilal.${uid}@univ.edu`, section: class3A }
     ]) {
       const unlock = await request('POST', '/api/quiz/verify-access-code', {
         access_code: accessCode,
@@ -149,14 +168,37 @@ function request(method, reqPath, body) {
       assert.strictEqual(unlock.json.success, true);
     }
 
+    // Verify a student without section cannot unlock exam
+    const noSectionStudentId = `FA24-NOSEC-${String(uid).slice(-4)}`;
+    const noSecUnlock = await request('POST', '/api/quiz/verify-access-code', {
+      access_code: accessCode,
+      student_id: noSectionStudentId,
+      student_name: 'No Section Student',
+      student_email: `nosec.${uid}@univ.edu`,
+      student_section: ''
+    });
+    assert.strictEqual(noSecUnlock.status, 403);
+    assert.strictEqual(noSecUnlock.json.error_code, 'SECTION_REQUIRED');
+
+    // Verify a student from another section (CS5A) cannot unlock exam
+    const otherSectionStudentId = `FA24-OTHER-${String(uid).slice(-4)}`;
+    const otherSecUnlock = await request('POST', '/api/quiz/verify-access-code', {
+      access_code: accessCode,
+      student_id: otherSectionStudentId,
+      student_name: 'Other Section Student',
+      student_email: `other.${uid}@univ.edu`,
+      student_section: class5A
+    });
+    assert.strictEqual(otherSecUnlock.status, 403);
+    assert.strictEqual(otherSecUnlock.json.error_code, 'SECTION_MISMATCH');
+
     const roster3A = await request('GET', `/api/lab-classes/students?class_name=${encodeURIComponent(class3A)}`);
     assert.strictEqual(roster3A.status, 200);
     const ids3A = roster3A.json.students.map(s => s.student_id);
-    assert(ids3A.includes(stdA), 'Student A auto-enrolled in CS-3A roster via Exam Key');
-    assert(ids3A.includes(stdB), 'Student B auto-enrolled in CS-3A roster via Exam Key');
-    assert(ids3A.includes(walkInStudentId), 'Walk-in Exam Key student auto-enrolled in CS-3A roster');
-    const walkInRow = roster3A.json.students.find(s => s.student_id === walkInStudentId);
-    assert.strictEqual(walkInRow.enrolled_via, 'EXAM_ACCESS_KEY', 'Roster tracks EXAM_ACCESS_KEY enrollment source');
+    assert(ids3A.includes(stdA), 'Student A manually enrolled in CS-3A roster');
+    assert(ids3A.includes(stdB), 'Student B manually enrolled in CS-3A roster');
+    assert(!ids3A.includes(noSectionStudentId), 'Unregistered student NOT enrolled in CS-3A roster via exam key');
+    assert(!ids3A.includes(otherSectionStudentId), 'Mismatched section student NOT enrolled in CS-3A roster');
 
     // Check BSCS-5B manual enrollment and per-class summary counts
     const enr5B = await request('POST', '/api/lab-classes/students/enroll', {
@@ -173,11 +215,10 @@ function request(method, reqPath, body) {
     assert.strictEqual(summaryRes.status, 200);
     const c3A = summaryRes.json.classes.find(c => (c.section || c.class_name || '').toUpperCase() === class3A.toUpperCase());
     const c5B = summaryRes.json.classes.find(c => (c.section || c.class_name || '').toUpperCase() === class5B.toUpperCase());
-    assert(c3A && c3A.count === 3, `Expected 3 students in ${class3A}, got ${c3A && c3A.count}`);
-    assert(c3A.via_exam_key === 3, `Expected via_exam_key=3 in ${class3A}, got ${c3A.via_exam_key}`);
+    assert(c3A && c3A.count === 2, `Expected 2 students in ${class3A}, got ${c3A && c3A.count}`);
     assert(c5B && c5B.count === 1, `Expected 1 student in ${class5B}, got ${c5B && c5B.count}`);
 
-    // Create & dispatch a Practical Lab to CS-3A class -> all 3 Exam Key students receive it
+    // Create & dispatch a Practical Lab to CS-3A class -> both enrolled students receive it
     const labRes = await request('POST', '/api/labs/save', {
       title: 'Stack & Queue Practical',
       lab_number: 'Lab 01',
@@ -194,9 +235,10 @@ function request(method, reqPath, body) {
       teacher_name: 'Dr. Isolation Tester'
     });
     assert.strictEqual(assignRes.status, 200);
-    assert.strictEqual(assignRes.json.assigned_count, 3, 'All 3 Exam Key students in section received the practical lab');
-    assert(assignRes.json.assigned_students.includes(walkInStudentId), 'Walk-in Exam Key student in assigned_students');
-    console.log('✅ PASSED: Exam Key logins auto-enrolled students class-wise and received Practical Labs.');
+    assert.strictEqual(assignRes.json.assigned_count, 2, 'Both manually enrolled students in section received the practical lab');
+    assert(assignRes.json.assigned_students.includes(stdA), 'Student A in assigned_students');
+    assert(assignRes.json.assigned_students.includes(stdB), 'Student B in assigned_students');
+    console.log('✅ PASSED: Enrolled students received Practical Labs while exam key unlock does not auto-enroll.');
 
     // 3. Dynamic Auto-Save, Manual Save & Timer Recovery (Isolated per Student)
     console.log('\n[TEST 3] Dynamic Exam Auto-Save, Manual Save & Remaining Timer recovery...');
@@ -322,7 +364,7 @@ function request(method, reqPath, body) {
     assert(teacherHtml.includes('id="rosterClassWiseCountsBar"'), 'Teacher Enrolled Students panel shows class-wise student counts');
     assert(teacherHtml.includes('function renderClassWiseCountsBar()'), 'renderClassWiseCountsBar() implemented');
     assert(teacherHtml.includes('function onEnrollClassSelectChange(selectedVal)'), 'onEnrollClassSelectChange(selectedVal) implemented');
-    assert(teacherHtml.includes('EXAM_ACCESS_KEY'), 'Teacher roster surfaces Exam Access Key auto-enrolled students');
+    assert(teacherHtml.includes('openEnrollStudentModal'), 'Teacher portal provides manual student enrollment control');
     console.log('✅ PASSED: All frontend UI controls & isolation hooks verified.');
 
     console.log('\n================================================================');

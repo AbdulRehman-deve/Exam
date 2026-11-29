@@ -1548,6 +1548,8 @@ function enrollStudentInExamClass(db, studentInfo = {}, matchedQuiz = null) {
   );
   const resolvedSubjName = String(matchedQuiz.subject_name || (matchedSubjMeta && matchedSubjMeta.name) || '').trim();
 
+  // Only update last_exam_unlocked_at if student was ALREADY manually enrolled by the teacher.
+  // Exam access key entry must NEVER auto-enroll students into class rosters.
   const existingEnr = db.student_enrollments.find(e =>
     (e.student_id || '').trim().toUpperCase() === normId &&
     ((e.class_name && e.class_name.trim().toUpperCase() === targetSecUpper) ||
@@ -1556,51 +1558,10 @@ function enrollStudentInExamClass(db, studentInfo = {}, matchedQuiz = null) {
   );
 
   if (existingEnr) {
-    existingEnr.student_name = studentObj.full_name;
-    existingEnr.email = studentObj.email;
-    existingEnr.department = studentObj.department;
-    existingEnr.class_id = classId;
-    existingEnr.class_name = targetSection;
-    existingEnr.section = targetSection;
-    if (courseCode && !existingEnr.course_code) existingEnr.course_code = courseCode;
-    if (resolvedSubjName && (!existingEnr.subject_name || existingEnr.course_code === courseCode)) {
-      existingEnr.subject_name = resolvedSubjName;
-    }
     if (matchedQuiz.id) existingEnr.exam_quiz_id = matchedQuiz.id;
     if (matchedQuiz.access_code) existingEnr.exam_access_code = matchedQuiz.access_code;
     existingEnr.last_exam_unlocked_at = nowIso;
-    if (!existingEnr.enrolled_via || existingEnr.enrolled_via === 'CLASS_ROSTER') {
-      existingEnr.enrolled_via = 'EXAM_ACCESS_KEY';
-    }
-  } else {
-    db.student_enrollments.push({
-      id: `ENR-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      student_id: normId,
-      student_name: studentObj.full_name,
-      email: studentObj.email,
-      department: studentObj.department,
-      class_id: classId,
-      class_name: targetSection,
-      section: targetSection,
-      course_code: courseCode || 'CS-201',
-      subject_id: matchedQuiz.subject_id || (matchedSubjMeta && matchedSubjMeta.id) || '',
-      subject_name: resolvedSubjName,
-      exam_quiz_id: matchedQuiz.id || '',
-      exam_access_code: matchedQuiz.access_code || '',
-      session: (matchedClass && matchedClass.session) || 'Fall',
-      semester: (matchedClass && matchedClass.semester) || 'Semester 3',
-      degree: (matchedClass && matchedClass.degree) || 'BS Computer Science',
-      enrolled_via: 'EXAM_ACCESS_KEY',
-      joined_at: nowIso,
-      last_exam_unlocked_at: nowIso
-    });
   }
-
-  [targetSecUpper, classId.toUpperCase()].forEach(k => {
-    if (k && !db.class_roster_initialized.includes(k)) {
-      db.class_roster_initialized.push(k);
-    }
-  });
 
   if (pgDb && typeof pgDb.saveStudent === 'function') {
     pgDb.saveStudent(studentObj).catch(() => {});
@@ -1683,6 +1644,7 @@ function computeClassRosterSummary(db, extraExcludedSet = new Set()) {
   };
 
   (db.student_enrollments || []).forEach(e => {
+    if (e.enrolled_via === 'EXAM_ACCESS_KEY') return;
     const secName = String(e.class_name || e.section || '').trim();
     const secUpper = secName.toUpperCase();
     if (!secUpper || !metaMap.has(secUpper)) return;
@@ -1693,20 +1655,9 @@ function computeClassRosterSummary(db, extraExcludedSet = new Set()) {
     }
   });
 
-  (db.students || []).forEach(s => {
-    const secName = String(s.section || '').trim();
-    const secUpper = secName.toUpperCase();
-    if (!secUpper || !metaMap.has(secUpper)) return;
-    const entry = metaMap.get(secUpper);
-    const sKey = String(s.student_id || '').trim().toUpperCase();
-    if (!isExcludedFor(sKey, secUpper, entry.class_id) && !entry.studentsMap.has(sKey)) {
-      entry.studentsMap.set(sKey, { enrolled_via: s.enrolled_via || 'PORTAL' });
-    }
-  });
-
   const classes = Array.from(metaMap.values()).map(entry => {
     const vals = Array.from(entry.studentsMap.values());
-    const viaExamKey = vals.filter(v => v.enrolled_via === 'EXAM_ACCESS_KEY').length;
+    const viaExamKey = 0;
     return {
       class_name: entry.class_name,
       section: entry.class_name,
@@ -1716,7 +1667,7 @@ function computeClassRosterSummary(db, extraExcludedSet = new Set()) {
       degree: entry.degree,
       count: vals.length,
       via_exam_key: viaExamKey,
-      via_manual: vals.length - viaExamKey
+      via_manual: vals.length
     };
   }).sort((a, b) => a.class_name.localeCompare(b.class_name));
 
@@ -2799,6 +2750,37 @@ async function requestListener(req, res) {
         });
       }
 
+      // Validate section scoping: if the quiz belongs to a specific section, only students from that section can unlock it
+      const quizSection = String(matchedQuiz.class_section || matchedQuiz.section || '').trim();
+      const normStudentId = String(student_id || '').trim().toUpperCase();
+      const studentObj = (normStudentId && db.students) ? db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId) : null;
+      const currentActiveSess = (normStudentId && db.active_sessions) ? db.active_sessions[normStudentId] : null;
+      const effectiveStudentSection = String(
+        (studentObj && studentObj.section) ||
+        student_section ||
+        (currentActiveSess && currentActiveSess.section) ||
+        ''
+      ).trim();
+
+      if (quizSection && quizSection.toUpperCase() !== 'ALL') {
+        const normQuizSec = quizSection.toUpperCase();
+        const normStdSec = effectiveStudentSection.toUpperCase();
+        if (normStdSec && normStdSec !== normQuizSec) {
+          return sendJSON(res, 403, {
+            success: false,
+            error_code: "SECTION_MISMATCH",
+            message: `Access Denied: This exam key is reserved exclusively for section "${quizSection}". Your registered section is "${effectiveStudentSection}".`
+          });
+        }
+        if (!normStdSec) {
+          return sendJSON(res, 403, {
+            success: false,
+            error_code: "SECTION_REQUIRED",
+            message: `Access Denied: This exam is reserved exclusively for section "${quizSection}". Please update your student profile with your section before accessing.`
+          });
+        }
+      }
+
       // Helper to bind student to exam, capture class enrollment from Exam Key, and recover any saved draft
       const bindUnlockAndRecoverDraft = async () => {
         let savedDraftAnswers = null;
@@ -2827,7 +2809,7 @@ async function requestListener(req, res) {
               student_id: normStudentId,
               student_name: (studentObj && (studentObj.full_name || studentObj.name)) || student_name || "Candidate",
               email: (studentObj && studentObj.email) || student_email || `${normStudentId.toLowerCase()}@university.edu.pk`,
-              section: matchedQuiz.class_section || (studentObj && studentObj.section) || student_section || "BSCS-3A",
+              section: matchedQuiz.class_section || (studentObj && studentObj.section) || student_section || "",
               department: (studentObj && studentObj.department) || department || "Computer Science",
               started_at: nowIso,
               violations_count: 0,
@@ -6375,7 +6357,9 @@ async function requestListener(req, res) {
 
       const quiz = (db.quizzes || []).find(q => q.id === quiz_id) || {};
       const assignedTeacherName = quiz.teacher_name || (session && session.teacher_name) || "Course Instructor";
-      const resolvedSection = (payload.class_section || (session && session.section) || (studentObj && studentObj.section) || quiz.class_section || "").trim();
+      const assignedTeacherUsername = quiz.teacher_username || quiz.instructor_username || quiz.author_username || (session && session.teacher_username) || "";
+      const assignedTeacherEmail = quiz.teacher_email || (session && session.teacher_email) || "";
+      const resolvedSection = (quiz.class_section || quiz.section || payload.class_section || (session && session.section) || (studentObj && studentObj.section) || "").trim();
       const resolvedName = (payload.student_name || (session && session.student_name) || (studentObj && (studentObj.full_name || studentObj.name)) || "Student").trim();
       const resolvedEmail = (payload.student_email || (session && session.email) || (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
 
@@ -6387,6 +6371,9 @@ async function requestListener(req, res) {
         course_code: quiz.course_code || payload.course_code || "CS-201",
         quiz_type: quiz.quiz_type || "Midterm Exam",
         class_section: resolvedSection,
+        section: resolvedSection,
+        teacher_username: assignedTeacherUsername,
+        teacher_email: assignedTeacherEmail,
         teacher_name: assignedTeacherName,
         student_id: normStudentId,
         student_name: resolvedName,
@@ -6409,16 +6396,6 @@ async function requestListener(req, res) {
 
       if (!Array.isArray(db.submissions)) db.submissions = [];
       db.submissions.unshift(submissionRecord);
-
-      if (quiz && quiz.id) {
-        enrollStudentInExamClass(db, {
-          student_id: normStudentId,
-          student_name: resolvedName,
-          email: resolvedEmail,
-          section: resolvedSection,
-          department: (studentObj && studentObj.department) || 'Computer Science'
-        }, quiz);
-      }
 
       // Release active session lock and remove in-progress exam draft
       delete db.active_sessions[normStudentId];
@@ -8290,6 +8267,8 @@ async function requestListener(req, res) {
 
       // 1. First add all explicitly enrolled students from db.student_enrollments
       allEnrollments.forEach(enr => {
+        // Candidates unlocking via Exam Access Key must NEVER show up in teacher enrolled class rosters
+        if (enr.enrolled_via === 'EXAM_ACCESS_KEY') return;
         const matchesClass = (classId && enr.class_id === classId) ||
           (className && ((enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
                          (enr.section && enr.section.toLowerCase() === className.toLowerCase())));
@@ -8308,114 +8287,12 @@ async function requestListener(req, res) {
             semester: stdRecord?.semester || 'Semester 4',
             degree: stdRecord?.degree || 'BS Computer Science',
             created_at: enr.joined_at || stdRecord?.created_at || new Date().toISOString(),
-            enrolled_via: enr.enrolled_via || 'TEAM_CODE',
+            enrolled_via: enr.enrolled_via || 'TEACHER_MANUAL',
             joined_at: enr.joined_at || stdRecord?.last_enrolled_at || new Date().toISOString(),
             join_code: enr.join_code
           });
         }
       });
-
-      // 2. Add students from db.students whose section or class_id matches
-      allStudents.forEach(s => {
-        const matchesClass = (classId && s.class_id === classId) ||
-          (className && s.section && s.section.toLowerCase() === className.toLowerCase());
-        if (matchesClass && s.student_id && !isExcluded(s.student_id)) {
-          const sKey = s.student_id.toUpperCase();
-          if (!studentMap.has(sKey)) {
-            studentMap.set(sKey, {
-              student_id: s.student_id,
-              roll_no: s.student_id,
-              full_name: s.full_name || s.name || 'Student',
-              name: s.full_name || s.name || 'Student',
-              email: s.email || `${s.student_id.toLowerCase()}@university.edu.pk`,
-              department: s.department || 'Computer Science',
-              section: s.section || className || '',
-              session: s.session || 'Fall',
-              semester: s.semester || 'Semester 4',
-              degree: s.degree || 'BS Computer Science',
-              created_at: s.created_at || new Date().toISOString(),
-              enrolled_via: s.enrolled_via || 'PORTAL',
-              joined_at: s.last_enrolled_at || s.created_at,
-              join_code: s.join_code
-            });
-          }
-        }
-      });
-
-      // 3. Add students from active_sessions if active in this section
-      Object.values(activeSessions).forEach(sess => {
-        if (sess && sess.student_id && sess.section && className && sess.section.toLowerCase() === className.toLowerCase()) {
-          const sKey = sess.student_id.toUpperCase();
-          if (!studentMap.has(sKey) && !isExcluded(sess.student_id)) {
-            studentMap.set(sKey, {
-              student_id: sess.student_id,
-              roll_no: sess.student_id,
-              full_name: sess.student_name || 'Student',
-              name: sess.student_name || 'Student',
-              email: sess.email || `${sess.student_id.toLowerCase()}@university.edu.pk`,
-              department: sess.department || 'Computer Science',
-              section: sess.section || className,
-              session: 'Fall',
-              semester: 'Semester 4',
-              degree: 'BS Computer Science',
-              created_at: sess.started_at,
-              enrolled_via: 'ACTIVE_SESSION',
-              joined_at: sess.started_at
-            });
-          }
-        }
-      });
-
-      // 4. If class has not been initialized yet and has 0 students, seed first 10 students into student_enrollments
-      const classWasEverInitialized = db.class_roster_initialized && (
-        db.class_roster_initialized.includes(classKey) ||
-        (className && db.class_roster_initialized.includes(className.toUpperCase())) ||
-        (classId && db.class_roster_initialized.includes(classId.toUpperCase()))
-      );
-      if (studentMap.size === 0 && className && !classWasEverInitialized) {
-        const available = allStudents.filter(s =>
-          s.section && s.section.toLowerCase() === className.toLowerCase() && !isExcluded(s.student_id)
-        );
-        if (available.length > 0) {
-          if (!db.student_enrollments) db.student_enrollments = [];
-          if (!db.class_roster_initialized) db.class_roster_initialized = [];
-          
-          available.forEach((s, idx) => {
-            const sKey = (s.student_id || '').toUpperCase();
-            const joinedTime = new Date(Date.now() - (idx * 60000)).toISOString();
-            const enr = {
-              id: `ENR-${Date.now()}-${idx}-${Math.floor(1000 + Math.random() * 9000)}`,
-              student_id: s.student_id,
-              student_name: s.full_name || s.name || 'Student',
-              class_id: classId || `CLS-${className.toUpperCase().replace(/\s+/g, '-')}`,
-              class_name: className,
-              section: className,
-              joined_at: joinedTime,
-              enrolled_via: 'CLASS_ROSTER'
-            };
-            db.student_enrollments.push(enr);
-            studentMap.set(sKey, {
-              student_id: s.student_id,
-              roll_no: s.student_id,
-              full_name: s.full_name || s.name || 'Student',
-              name: s.full_name || s.name || 'Student',
-              email: s.email || `${s.student_id.toLowerCase()}@university.edu.pk`,
-              department: s.department || 'Computer Science',
-              section: className,
-              session: s.session || 'Fall',
-              semester: s.semester || 'Semester 3',
-              degree: s.degree || 'BS Computer Science',
-              created_at: joinedTime,
-              enrolled_via: 'CLASS_ROSTER',
-              joined_at: joinedTime
-            });
-          });
-          if (!db.class_roster_initialized.includes(classKey)) {
-            db.class_roster_initialized.push(classKey);
-          }
-          await flushWriteDB(db);
-        }
-      }
 
       let matching = Array.from(studentMap.values());
 

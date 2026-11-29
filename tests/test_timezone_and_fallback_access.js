@@ -128,6 +128,7 @@ async function runTests() {
       const unlockRes = await httpReq(vercelPort, 'POST', '/api/quiz/verify-access-code', {
         access_code: accessCodeExact,
         student_id: '25-NTU-CS-FL-1002',
+        student_section: 'BSCS-3A',
         client_tz_offset_minutes: pktOffsetMinutes
       });
       assert.strictEqual(unlockRes.status, 200, `Expected 200 UNLOCKED at PKT time, got ${unlockRes.status}: ${unlockRes.data.message}`);

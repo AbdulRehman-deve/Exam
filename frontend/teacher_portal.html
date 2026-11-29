@@ -5900,7 +5900,7 @@ int main() {
           student_name: sub.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
           email: email || studentInfo.email || '',
           avatar: studentInfo.avatar || studentInfo.profile_picture || '',
-          class_section: sub.class_section || sub.section || studentInfo.section || '',
+          class_section: sub.class_section || sub.section || (matchedQuiz && matchedQuiz.class_section) || studentInfo.section || '',
           course_code: sub.course_code || (matchedQuiz && matchedQuiz.course_code) || 'CS-201',
           quiz_id: sub.quiz_id || '',
           quiz_title: sub.quiz_title || sub.title || (matchedQuiz && matchedQuiz.title) || 'Examination',
@@ -7778,8 +7778,18 @@ int main() {
     }
 
     function getSubmissionSection(sub) {
-      if (!sub) return 'BSCS-3A';
-      return (sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentSubClass && currentSubClass.name) || (currentQuiz && currentQuiz.class_section) || 'BSCS-3A').trim();
+      if (!sub) return '';
+      if (sub.class_section && String(sub.class_section).trim()) return sub.class_section.trim();
+      if (sub.section && String(sub.section).trim()) return sub.section.trim();
+      const matchedQuiz = (allQuizzesList || []).find(q => q && q.id && q.id === (sub.quiz_id || sub.lab_id)) || (labsList || []).find(l => l && l.id && l.id === (sub.lab_id || sub.quiz_id));
+      if (matchedQuiz && (matchedQuiz.class_section || matchedQuiz.section)) {
+        return (matchedQuiz.class_section || matchedQuiz.section).trim();
+      }
+      const studentRec = (studentsList || []).find(s => s && s.student_id && s.student_id === sub.student_id);
+      if (studentRec && (studentRec.section || studentRec.class_section)) {
+        return (studentRec.section || studentRec.class_section).trim();
+      }
+      return (currentSubClass?.name || currentQuiz?.class_section || '').trim();
     }
 
     function getSubmissionSubject(sub) {
@@ -8307,7 +8317,7 @@ int main() {
         const matchSubj = !sUpper || qCode.includes(sUpper) || qTitle.includes(sUpper) || (sNameUpper && sNameUpper.length > 3 && qTitle.includes(sNameUpper));
 
         if (matchClass && matchSubj) {
-          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !qSec));
+          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !qSec || qSec === cUpper));
           const totalMarks = (q.questions || []).reduce((acc, cur) => acc + (parseInt(cur.marks, 10) || 5), 0) || q.total_marks || 50;
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
@@ -8344,7 +8354,7 @@ int main() {
         const matchSubj = !sUpper || lSubj.includes(sUpper) || lTitle.includes(sUpper) || (sNameUpper && sNameUpper.length > 3 && lTitle.includes(sNameUpper));
 
         if (matchClass && matchSubj) {
-          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !lSec));
+          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !lSec || lSec === cUpper));
           const totalMarks = parseInt(l.marks || l.total_marks, 10) || 20;
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
@@ -8532,12 +8542,15 @@ int main() {
         matched = [...teacherSubs, ...teacherLabSubs].filter(s => s.quiz_id === itemId || s.lab_id === itemId || s.assessment_id === itemId);
       }
 
-      if (currentSubClass && currentSubClass.name) {
+      if (currentSubClass && currentSubClass.name && matched.length > 0) {
         const cName = currentSubClass.name.toUpperCase();
-        matched = matched.filter(s => {
+        const classFiltered = matched.filter(s => {
           const sec = getSubmissionSection(s).toUpperCase();
           return !sec || sec === cName;
         });
+        if (classFiltered.length > 0) {
+          matched = classFiltered;
+        }
       }
 
       return matched;
@@ -13082,14 +13095,13 @@ int main() {
       allClasses.forEach(c => {
         const k = String(c.name || '').trim().toUpperCase();
         if (k && !countMap.has(k)) {
-          countMap.set(k, { class_name: c.name, class_id: c.id, count: 0, via_exam_key: 0 });
+          countMap.set(k, { class_name: c.name, class_id: c.id, count: 0 });
         }
       });
       if (currentLabClass && currentLabClass.name) {
         const curUpper = currentLabClass.name.trim().toUpperCase();
-        const existing = countMap.get(curUpper) || { class_name: currentLabClass.name, class_id: currentLabClass.id, via_exam_key: 0 };
+        const existing = countMap.get(curUpper) || { class_name: currentLabClass.name, class_id: currentLabClass.id };
         existing.count = Array.isArray(currentClassStudents) ? currentClassStudents.length : (existing.count || 0);
-        existing.via_exam_key = (currentClassStudents || []).filter(s => s.enrolled_via === 'EXAM_ACCESS_KEY').length;
         countMap.set(curUpper, existing);
       }
 
@@ -13103,13 +13115,12 @@ int main() {
       bar.innerHTML = `<span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">📂 Class-Wise Students:</span>` +
         items.map(item => {
           const isCur = item.class_name.trim().toUpperCase() === curNameUpper;
-          const examHint = item.via_exam_key > 0 ? ` • ${item.via_exam_key} via Key` : '';
           return `
             <button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-outline'}"
               style="padding: 2px 10px; font-size: 0.74rem; border-radius: 999px; font-weight: 700;"
               onclick="openEnrollStudentModal('${escapeHtml(item.class_name)}')"
               title="Click to enroll a student into ${escapeHtml(item.class_name)}">
-              🎓 ${escapeHtml(item.class_name)}: ${item.count}${examHint}
+              🎓 ${escapeHtml(item.class_name)}: ${item.count}
             </button>
           `;
         }).join('');
