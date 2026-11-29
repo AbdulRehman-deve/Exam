@@ -329,6 +329,60 @@ async function runTests() {
     assert.ok(studentHtml.includes("k.startsWith('nigraan_custom_quizzes__')"), 'Student portal supports teacher-scoped local fallback keys');
     console.log('✅ TEST 4 PASSED: All frontend security, scoping, and schedule-leak contracts verified!');
 
+    // -----------------------------------------------------------------------
+    // 5. Vercel Frontend Serverless Routing (?__api_path= & frontend/api/)
+    // -----------------------------------------------------------------------
+    console.log('\n[TEST 5] Testing Vercel frontend/api & frontend/backend teacher signup routing...');
+    const frontendApiHandler = require(path.join(ROOT, 'frontend', 'api', 'index.js'));
+    const frontendTeacherOtpWrapper = require(path.join(ROOT, 'frontend', 'api', 'teacher', 'request-otp.js'));
+    const rootTeacherOtpWrapper = require(path.join(ROOT, 'api', 'teacher', 'request-otp.js'));
+
+    const srvFrontend = http.createServer(frontendApiHandler);
+    await new Promise(resolve => srvFrontend.listen(0, '127.0.0.1', resolve));
+    try {
+      const fBase = `http://127.0.0.1:${srvFrontend.address().port}`;
+      await makeReq(fBase, 'POST', '/api?__api_path=test/mock-smtp', { mode: 'success' });
+      const fEmail = `vercel_teacher_${ts}@university.edu.pk`;
+      const fPass = 'VercelPass2026';
+      const fOtp = await makeReq(fBase, 'POST', '/api?__api_path=teacher/request-otp', {
+        full_name: 'Prof Vercel Verified',
+        email: fEmail,
+        department: 'Software Engineering',
+        password: fPass,
+        confirm_password: fPass
+      });
+      assert.strictEqual(fOtp.status, 200, `frontend/api ?__api_path=teacher/request-otp failed (${fOtp.status}): ${fOtp.data?.message}`);
+      assert.ok(fOtp.data.simulated_code && fOtp.data.otp_token, 'frontend/api returned OTP code and signed token');
+
+      const fReg = await makeReq(fBase, 'POST', '/api?__api_path=teacher/register', {
+        full_name: 'Prof Vercel Verified',
+        email: fEmail,
+        department: 'Software Engineering',
+        password: fPass,
+        confirm_password: fPass,
+        otp: fOtp.data.simulated_code,
+        otp_token: fOtp.data.otp_token,
+        require_otp: true
+      });
+      assert.strictEqual(fReg.status, 200, `frontend/api ?__api_path=teacher/register failed: ${fReg.data?.message}`);
+      assert.strictEqual(fReg.data.success, true);
+
+      const fLogin = await makeReq(fBase, 'POST', '/api?__api_path=teacher/login', {
+        email: fEmail,
+        password: fPass
+      });
+      assert.strictEqual(fLogin.status, 200, 'Vercel frontend teacher login succeeds after signup');
+
+      // Also verify direct file-route wrappers do not 404
+      assert.strictEqual(typeof frontendTeacherOtpWrapper, 'function');
+      assert.strictEqual(typeof rootTeacherOtpWrapper, 'function');
+      await makeReq(fBase, 'POST', '/api?__api_path=test/mock-smtp', { mode: 'reset' }).catch(() => {});
+    } finally {
+      if (typeof srvFrontend.closeAllConnections === 'function') srvFrontend.closeAllConnections();
+      await new Promise(resolve => srvFrontend.close(resolve));
+    }
+    console.log('✅ TEST 5 PASSED: Vercel frontend/api & frontend/backend teacher OTP signup & login verified!');
+
     console.log('\n================================================================');
     console.log('🏁 ALL NEW AUTH, ISOLATION, CLASSES & ACCESS KEY TESTS PASSED!');
     console.log('================================================================');

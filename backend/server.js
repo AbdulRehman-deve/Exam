@@ -211,7 +211,9 @@ function readDB() {
 const DB_SYNC_TARGETS = [
   DB_FILE,
   path.join(__dirname, 'nigraan_database.json'),
-  path.join(__dirname, '..', 'frontend', 'backend', 'nigraan_database.json'),
+  ...(path.basename(path.resolve(__dirname, '..')).toLowerCase() === 'frontend'
+    ? [path.join(__dirname, '..', '..', 'backend', 'nigraan_database.json')]
+    : [path.join(__dirname, '..', 'frontend', 'backend', 'nigraan_database.json')]),
   path.join(process.cwd(), 'backend', 'nigraan_database.json'),
   path.join(process.cwd(), 'frontend', 'backend', 'nigraan_database.json')
 ];
@@ -681,6 +683,10 @@ function writeDB(data, options = {}) {
       if (written.has(resolved)) continue;
       try {
         const dir = path.dirname(resolved);
+        // On non-DB_FILE mirror paths, never auto-create unrelated nested frontend/backend folders
+        if (resolved !== path.resolve(DB_FILE) && !fs.existsSync(resolved) && !fs.existsSync(dir)) {
+          continue;
+        }
         if (!fs.existsSync(dir)) {
           fs.mkdirSync(dir, { recursive: true });
         }
@@ -1626,9 +1632,9 @@ function createTransporter(cfg) {
         user: cfg.user.trim(),
         pass: cleanPass
       },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-      socketTimeout: 20000,
+      connectionTimeout: process.env.VERCEL ? 8000 : 15000,
+      greetingTimeout: process.env.VERCEL ? 8000 : 15000,
+      socketTimeout: process.env.VERCEL ? 10000 : 20000,
       tls: {
         rejectUnauthorized: false
       }
@@ -1690,11 +1696,13 @@ function initMailTransporter() {
     mailTransporter = createTransporter(cfg);
     if (mailTransporter) {
       console.log(`📧 Outgoing SMTP initialized from ${cfg.source} (${cfg.host}:${cfg.port} as ${cfg.user})`);
-      mailTransporter.verify().then(() => {
-        console.log(`✅ Outgoing SMTP connection verified successfully with ${cfg.host}! Live candidate emails enabled.`);
-      }).catch(err => {
-        console.warn(`⚠️ Outgoing SMTP verification warning: ${err.message}`);
-      });
+      if (!process.env.VERCEL) {
+        mailTransporter.verify().then(() => {
+          console.log(`✅ Outgoing SMTP connection verified successfully with ${cfg.host}! Live candidate emails enabled.`);
+        }).catch(err => {
+          console.warn(`⚠️ Outgoing SMTP verification warning: ${err.message}`);
+        });
+      }
     }
   } else {
     mailTransporter = null;
@@ -1783,14 +1791,34 @@ async function sendEmail({ to, subject, text, html }) {
 
   try {
     // Await sendMail operation from Nodemailer
-    const info = await activeTransporter.sendMail({
-      from: fromHeader,
-      replyTo: replyToHeader,
-      to: normTo,
-      subject: subject,
-      text: text,
-      html: html
-    });
+    let info;
+    try {
+      info = await activeTransporter.sendMail({
+        from: fromHeader,
+        replyTo: replyToHeader,
+        to: normTo,
+        subject: subject,
+        text: text,
+        html: html
+      });
+    } catch (primaryErr) {
+      const errMsg = String(primaryErr && primaryErr.message || '');
+      const isTimeoutOrConn = /timeout|timed out|greeting never received|econn|socket|connection closed/i.test(errMsg);
+      const canRetry465 = !mockMailTransporter && currentSmtpConfig &&
+        /smtp\.gmail\.com/i.test(String(currentSmtpConfig.host || '')) &&
+        Number(currentSmtpConfig.port) === 587 && isTimeoutOrConn;
+      if (!canRetry465) throw primaryErr;
+      const sslTransporter = createTransporter({ ...currentSmtpConfig, port: 465 });
+      if (!sslTransporter) throw primaryErr;
+      info = await sslTransporter.sendMail({
+        from: fromHeader,
+        replyTo: replyToHeader,
+        to: normTo,
+        subject: subject,
+        text: text,
+        html: html
+      });
+    }
 
     const emailLogEntry = {
       id: `MAIL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1974,12 +2002,15 @@ async function requestListener(req, res) {
   const host = req.headers.host || 'localhost';
   let resolvedPath = '';
 
-  // 1. Check if request URL contains an explicit __api_path parameter (from vercel.json rewrite)
+  // 1. Check if request URL contains an explicit __api_path or __upload_path parameter (from vercel.json rewrite)
   try {
     const rawParsed = new URL(req.url, `http://${host}`);
     const apiParam = rawParsed.searchParams.get('__api_path');
+    const uploadParam = rawParsed.searchParams.get('__upload_path');
     if (apiParam) {
       resolvedPath = '/api/' + apiParam.replace(/^\/+/, '').replace(/\.js$/, '');
+    } else if (uploadParam) {
+      resolvedPath = '/uploads/' + uploadParam.replace(/^\/+/, '');
     }
   } catch (e) { }
 

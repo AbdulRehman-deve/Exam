@@ -24,6 +24,8 @@ const quizSchema = new mongoose.Schema({
   exam_date:          { type: String },
   start_time:         { type: String },
   end_time:           { type: String },
+  utc_offset_minutes: { type: Number },
+  integrity_sig:      { type: String },
   grace_period_minutes:{ type: Number, default: 0 },
   instructions:       { type: String },
   questions:          [questionSchema],

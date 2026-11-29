@@ -62,6 +62,10 @@
       "destination": "/teacher_portal.html"
     },
     {
+      "source": "/uploads/(.*)",
+      "destination": "/api?__upload_path=$1"
+    },
+    {
       "source": "/",
       "destination": "/index.html"
     }

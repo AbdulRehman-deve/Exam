@@ -1,3 +1,7 @@
-const serverHandler = require('../backend/server.js');
-module.exports = serverHandler;
+const serverExport = require('../backend/server.js');
+const requestListener = serverExport.requestListener || serverExport;
 
+module.exports = async (req, res) => {
+  req.url = '/api/health' + (req.url && req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+  return requestListener(req, res);
+};
