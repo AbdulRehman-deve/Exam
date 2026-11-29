@@ -3402,18 +3402,10 @@ int main() {
         } catch (e) {}
       }
 
-      // Attach strict submit protection to teacher auth form
+      // Attach strict single-submit guard without duplicating inline onsubmit handler
       const authForm = document.getElementById('teacherAuthForm');
       if (authForm && !authForm.__nigraanBound) {
         authForm.__nigraanBound = true;
-        authForm.addEventListener('submit', function(e) {
-          if (e) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-          handleTeacherAuthSubmit(e);
-          return false;
-        });
       }
 
       try {
@@ -3709,7 +3701,9 @@ int main() {
       }, 100);
     }
 
+    let isTeacherForgotSending = false;
     async function handleTeacherForgotSendOtp(isResend = false) {
+      if (isTeacherForgotSending) return;
       const emailInput = document.getElementById('teacherForgotEmailInput');
       const alertBox = document.getElementById('teacherForgotAlert');
       const btn = document.getElementById('btnTeacherForgotSendOtp');
@@ -3725,6 +3719,7 @@ int main() {
         return;
       }
 
+      isTeacherForgotSending = true;
       if (btn) {
         btn.disabled = true;
         btn.innerHTML = isResend ? 'Resending Code...' : 'Sending Code...';
@@ -3772,6 +3767,7 @@ int main() {
           alertBox.innerText = '❌ Network error requesting password recovery.';
         }
       } finally {
+        isTeacherForgotSending = false;
         if (btn) {
           btn.disabled = false;
           btn.innerHTML = '📨 Send Recovery Code';
@@ -3926,11 +3922,22 @@ int main() {
       }
     }
 
+    let isTeacherAuthSubmitting = false;
+    let isTeacherOtpResending = false;
+    let isTeacherOtpVerifying = false;
+
     async function handleTeacherAuthSubmit(e) {
       if (e) {
         e.preventDefault();
         e.stopPropagation();
       }
+      // If Step 2 OTP screen is visible, Enter key verifies OTP rather than dispatching a duplicate code
+      const otpStepEl = document.getElementById('teacherOtpStep');
+      if (otpStepEl && otpStepEl.style.display !== 'none') {
+        verifyTeacherOtpAndRegister();
+        return false;
+      }
+      if (isTeacherAuthSubmitting) return false;
       if (window.location.search) {
         try {
           window.history.replaceState({}, document.title, window.location.pathname);
@@ -3966,6 +3973,7 @@ int main() {
         }
 
         // Both username and password provided:
+        isTeacherAuthSubmitting = true;
         submitBtn.disabled = true;
         submitBtn.innerHTML = 'Authenticating...';
         try {
@@ -4062,6 +4070,7 @@ int main() {
             alertBox.innerText = '❌ Network error connecting to server.';
           }
         } finally {
+          isTeacherAuthSubmitting = false;
           submitBtn.disabled = false;
           submitBtn.innerHTML = 'Login';
         }
@@ -4135,6 +4144,7 @@ int main() {
           phone
         };
 
+        isTeacherAuthSubmitting = true;
         submitBtn.disabled = true;
         submitBtn.innerHTML = '⏳ Sending Verification Code...';
         try {
@@ -4185,6 +4195,7 @@ int main() {
             alertBox.innerText = '❌ Network error connecting to server: ' + err.message;
           }
         } finally {
+          isTeacherAuthSubmitting = false;
           submitBtn.disabled = false;
           submitBtn.innerHTML = 'Sign up';
         }
@@ -4192,9 +4203,11 @@ int main() {
     }
 
     async function resendTeacherRegisterOtp() {
+      if (isTeacherOtpResending) return;
       if (!pendingTeacherRegistration || !pendingTeacherRegistration.payload) return;
       const btn = document.getElementById('btnResendTeacherOtp');
       const alertBox = document.getElementById('teacherAuthAlert');
+      isTeacherOtpResending = true;
       if (btn) btn.disabled = true;
       try {
         const res = await fetch('/api/teacher/request-otp', {
@@ -4221,10 +4234,13 @@ int main() {
         }
       } catch (err) {
         if (btn) btn.disabled = false;
+      } finally {
+        isTeacherOtpResending = false;
       }
     }
 
     async function verifyTeacherOtpAndRegister() {
+      if (isTeacherOtpVerifying) return;
       if (!pendingTeacherRegistration || !pendingTeacherRegistration.payload) {
         backToTeacherRegForm();
         return;
@@ -4243,6 +4259,7 @@ int main() {
         return;
       }
 
+      isTeacherOtpVerifying = true;
       if (verifyBtn) {
         verifyBtn.disabled = true;
         verifyBtn.innerHTML = '⏳ Verifying & Creating Account...';
@@ -4315,6 +4332,7 @@ int main() {
           alertBox.innerText = '❌ Network error connecting to server: ' + err.message;
         }
       } finally {
+        isTeacherOtpVerifying = false;
         if (verifyBtn) {
           verifyBtn.disabled = false;
           verifyBtn.innerHTML = 'Verify Email & Create Account';

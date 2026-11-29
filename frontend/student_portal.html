@@ -3588,7 +3588,9 @@ Press any key to continue . . .</div>
     }
 
     // Step 1: Request OTP from Server
-    async function requestStudentOTP() {
+    let isStudentOtpRequesting = false;
+    async function requestStudentOTP(isRetry = false) {
+      if (!isRetry && isStudentOtpRequesting) return;
       const email = document.getElementById('studentEmailInput').value.trim().toLowerCase();
       const student_id = document.getElementById('studentIdInput').value.trim().toUpperCase();
       const full_name = document.getElementById('studentNameInput').value.trim();
@@ -3638,6 +3640,7 @@ Press any key to continue . . .</div>
           return;
         }
 
+        isStudentOtpRequesting = true;
         btn.disabled = true;
         btn.innerText = '⏳ Registering Account...';
 
@@ -3751,6 +3754,7 @@ Press any key to continue . . .</div>
               alertBox.innerHTML = `⚠️ <strong>Account Registered:</strong> ${otpData.message || 'Please log in to receive your code.'}<br><button type="button" class="btn btn-outline btn-sm" onclick="switchAuthMode('login')" style="margin-top: 0.5rem; background: var(--bg-card); color: var(--text-main);">👉 Switch to Login</button>`;
               btn.disabled = false;
               btn.innerText = 'Sign up';
+              isStudentOtpRequesting = false;
               return;
             }
           } else {
@@ -3763,6 +3767,7 @@ Press any key to continue . . .</div>
             }
             btn.disabled = false;
             btn.innerText = 'Sign up';
+            isStudentOtpRequesting = false;
             return;
           }
         } catch (err) {
@@ -3771,6 +3776,7 @@ Press any key to continue . . .</div>
           alertBox.innerText = 'Network error contacting examination server for registration: ' + err.message;
           btn.disabled = false;
           btn.innerText = 'Sign up';
+          isStudentOtpRequesting = false;
           return;
         }
       }
@@ -3781,10 +3787,12 @@ Press any key to continue . . .</div>
       if (savedUntil && savedUntil > Date.now() && (!savedEmail || savedEmail === email)) {
         const remaining = Math.ceil((savedUntil - Date.now()) / 1000);
         startOtpCooldownTimer(remaining, email, true);
+        isStudentOtpRequesting = false;
         return;
       }
 
       // Returning Student Login Flow: Verify account exists and dispatch 6-digit OTP
+      isStudentOtpRequesting = true;
       btn.disabled = true;
       btn.innerText = '⏳ Verifying & Dispatching OTP...';
 
@@ -3881,7 +3889,8 @@ Press any key to continue . . .</div>
                   })
                 });
                 if (autoRegRes.ok) {
-                  return requestStudentOTP();
+                  isStudentOtpRequesting = false;
+                  return requestStudentOTP(true);
                 }
               } catch(reRegErr) {}
             }
@@ -3909,6 +3918,8 @@ Press any key to continue . . .</div>
         alertBox.innerText = 'Network error contacting examination server.';
         btn.disabled = false;
         btn.innerText = 'Login';
+      } finally {
+        isStudentOtpRequesting = false;
       }
     }
 

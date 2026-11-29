@@ -2466,6 +2466,26 @@ const authRateLimitBuckets = new Map();
 const AUTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const AUTH_RATE_LIMIT_MAX_REQ = 30;
 
+// Single-flight deduplication locks prevent duplicate emails on concurrent double-submits
+const inFlightTeacherOtpRequests = new Map();
+const inFlightStudentOtpRequests = new Map();
+const inFlightForgotResetRequests = new Map();
+const inFlightTeacherRegisterRequests = new Map();
+
+async function runSingleFlightByKey(flightMap, key, workFn) {
+  if (!key) return await workFn();
+  if (flightMap.has(key)) {
+    return await flightMap.get(key);
+  }
+  const promise = (async () => await workFn())();
+  flightMap.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    flightMap.delete(key);
+  }
+}
+
 function getClientIp(req) {
   const fwd = req.headers['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
@@ -3115,7 +3135,6 @@ async function requestListener(req, res) {
     try {
       const body = await parseJSONBody(req);
       const { full_name, email, department, username, password, confirm_password } = body;
-      const db = readDB();
       const rawEmail = String(email || username || '').trim();
       const normEmail = rawEmail.toLowerCase();
       const effectiveDept = String(department || 'Computer Science and Engineering').trim();
@@ -3144,105 +3163,147 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: passVal.message });
       }
 
-      if (!db.teachers) db.teachers = [];
-      const normUsername = String(username || normEmail).trim().toLowerCase();
-      const duplicate = await findTeacherWithMongoFallback(db, {
-        email: normEmail,
-        username: normUsername,
-        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
-      });
-      if (duplicate) {
-        const inputPass = String(password).trim();
-        const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
-        const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
-        const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
-        if (!isMaster && !hasDefaultPass && !matchesExisting) {
-          return sendJSON(res, 400, {
-            success: false,
-            email_exists: true,
-            message: `This email '${rawEmail}' is already registered with an instructor account. Please log in with your password.`
-          });
-        }
-      }
-
-      if (!db.teacher_otps) db.teacher_otps = {};
-      const existingOtpRec = db.teacher_otps[normEmail];
-      if (existingOtpRec && existingOtpRec.last_sent_at) {
-        const elapsed = Date.now() - new Date(existingOtpRec.last_sent_at).getTime();
-        if (elapsed < 20000) {
-          const waitSec = Math.ceil((20000 - elapsed) / 1000);
-          return sendJSON(res, 429, {
-            success: false,
-            message: `A verification code was just sent to ${normEmail}. Please wait ${waitSec}s before resending.`
-          });
-        }
-      }
-
-      const otp = generateOTP();
-      const otpHash = hashOTP(otp, normEmail);
-      const expMs = Date.now() + 5 * 60 * 1000;
-      const nowIso = new Date().toISOString();
-      db.teacher_otps[normEmail] = {
-        email: normEmail,
-        otp_hash: otpHash,
-        expires_at: new Date(expMs).toISOString(),
-        last_sent_at: nowIso,
-        attempts: 0
-      };
-      writeDB(db, { skipBackgroundMongo: true });
-
-      const otpToken = generateSignedOtpToken({
-        email: normEmail,
-        hash: otpHash,
-        purpose: 'teacher_register',
-        exp: expMs
-      });
-
-      const safeName = String(full_name).trim().replace(/[<>&]/g, '');
-      const emailResult = await sendEmail({
-        to: normEmail,
-        subject: `Nigraan Faculty Verification Code: ${otp}`,
-        text: `Dear ${safeName},\n\nYour 6-digit Nigraan Faculty account verification code is: ${otp}\n\nThis code is valid for 5 minutes. Never share this code with anyone.\n\nNigraan Assessment Cloud`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
-            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
-              <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Security Verification</h2>
-              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Confirm Your Instructor Registration Email</div>
-            </div>
-            <div style="padding: 24px; color: #1e293b;">
-              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
-              <p style="font-size: 14px; line-height: 1.6; color: #475569;">Use the 6-digit security code below to verify your email address and activate your instructor portal account:</p>
-              <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 22px 0;">
-                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 700;">Verification Code</div>
-                <div style="font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${otp}</div>
-                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">Valid for 5 minutes</div>
-              </div>
-              <p style="font-size: 12px; color: #64748b;">You will sign in using your chosen password after verification.</p>
-            </div>
-          </div>
-        `
-      });
-
-      if (!emailResult.success) {
-        return sendJSON(res, 502, {
-          success: false,
-          message: emailResult.message || 'Failed to dispatch verification email.'
+      const out = await runSingleFlightByKey(inFlightTeacherOtpRequests, normEmail, async () => {
+        const db = readDB();
+        if (!db.teachers) db.teachers = [];
+        const normUsername = String(username || normEmail).trim().toLowerCase();
+        const duplicate = await findTeacherWithMongoFallback(db, {
+          email: normEmail,
+          username: normUsername,
+          refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
         });
-      }
+        if (duplicate) {
+          const inputPass = String(password).trim();
+          const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
+          const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
+          const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
+          if (!isMaster && !hasDefaultPass && !matchesExisting) {
+            return {
+              status: 400,
+              body: {
+                success: false,
+                email_exists: true,
+                message: `This email '${rawEmail}' is already registered with an instructor account. Please log in with your password.`
+              }
+            };
+          }
+        }
 
-      const exposeSim = Boolean((mockMailTransporter && mockMailTransporter !== 'UNCONFIGURED') || process.env.NODE_ENV === 'test' || emailResult.method === 'simulated');
-      return sendJSON(res, 200, {
-        success: true,
-        otp_token: otpToken,
-        email: normEmail,
-        smtp_delivered: Boolean(emailResult.smtp_delivered),
-        delivery_method: emailResult.method,
-        simulated_code: exposeSim ? otp : undefined,
-        expires_in_seconds: 300,
-        message: emailResult.smtp_delivered
-          ? `6-digit verification code sent to ${normEmail}. Check your inbox or spam folder.`
-          : `Verification code generated for ${normEmail}.`
+        if (!db.teacher_otps) db.teacher_otps = {};
+        let existingOtpRec = db.teacher_otps[normEmail];
+        const teacherOtpBlobPath = `nigraan-db/teacher_otps/${blobKeyHash(normEmail)}.json`;
+        if (hasCloudBlobStore()) {
+          const remoteOtpRec = await cloudBlobGetJson(teacherOtpBlobPath);
+          if (remoteOtpRec && remoteOtpRec.last_sent_at) {
+            const locTs = existingOtpRec && existingOtpRec.last_sent_at ? new Date(existingOtpRec.last_sent_at).getTime() : 0;
+            const remTs = new Date(remoteOtpRec.last_sent_at).getTime();
+            if (remTs > locTs) existingOtpRec = remoteOtpRec;
+          }
+        }
+
+        if (existingOtpRec && existingOtpRec.last_sent_at) {
+          const elapsed = Date.now() - new Date(existingOtpRec.last_sent_at).getTime();
+          if (elapsed < 20000) {
+            const waitSec = Math.ceil((20000 - elapsed) / 1000);
+            return {
+              status: 429,
+              body: {
+                success: false,
+                error_code: 'RESEND_RATE_LIMITED',
+                retry_after_seconds: waitSec,
+                message: `A verification code was just sent to ${normEmail}. Please wait ${waitSec}s before resending.`
+              }
+            };
+          }
+        }
+
+        const otp = generateOTP();
+        const otpHash = hashOTP(otp, normEmail);
+        const expMs = Date.now() + 5 * 60 * 1000;
+        const nowIso = new Date().toISOString();
+        const otpRecord = {
+          email: normEmail,
+          otp_hash: otpHash,
+          expires_at: new Date(expMs).toISOString(),
+          last_sent_at: nowIso,
+          attempts: 0
+        };
+        // Reserve OTP slot BEFORE dispatching email to prevent duplicate sends across containers
+        db.teacher_otps[normEmail] = otpRecord;
+        writeDB(db, { skipBackgroundMongo: true });
+        if (hasCloudBlobStore()) {
+          await cloudBlobPutJson(teacherOtpBlobPath, otpRecord);
+        }
+
+        const otpToken = generateSignedOtpToken({
+          email: normEmail,
+          hash: otpHash,
+          purpose: 'teacher_register',
+          exp: expMs
+        });
+
+        const safeName = String(full_name).trim().replace(/[<>&]/g, '');
+        const emailResult = await sendEmail({
+          to: normEmail,
+          subject: `Nigraan Faculty Verification Code: ${otp}`,
+          text: `Dear ${safeName},\n\nYour 6-digit Nigraan Faculty account verification code is: ${otp}\n\nThis code is valid for 5 minutes. Never share this code with anyone.\n\nNigraan Assessment Cloud`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+              <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+                <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Security Verification</h2>
+                <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Confirm Your Instructor Registration Email</div>
+              </div>
+              <div style="padding: 24px; color: #1e293b;">
+                <p style="font-size: 15px; margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+                <p style="font-size: 14px; line-height: 1.6; color: #475569;">Use the 6-digit security code below to verify your email address and activate your instructor portal account:</p>
+                <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 22px 0;">
+                  <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 700;">Verification Code</div>
+                  <div style="font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${otp}</div>
+                  <div style="font-size: 12px; color: #ef4444; font-weight: 600;">Valid for 5 minutes</div>
+                </div>
+                <p style="font-size: 12px; color: #64748b;">You will sign in using your chosen password after verification.</p>
+              </div>
+            </div>
+          `
+        });
+
+        if (!emailResult.success) {
+          const rollbackDb = readDB();
+          if (rollbackDb.teacher_otps && rollbackDb.teacher_otps[normEmail]) {
+            delete rollbackDb.teacher_otps[normEmail];
+            writeDB(rollbackDb, { skipBackgroundMongo: true });
+          }
+          if (hasCloudBlobStore()) {
+            await cloudBlobDel(teacherOtpBlobPath);
+          }
+          return {
+            status: 502,
+            body: {
+              success: false,
+              message: emailResult.message || 'Failed to dispatch verification email.'
+            }
+          };
+        }
+
+        const exposeSim = Boolean((mockMailTransporter && mockMailTransporter !== 'UNCONFIGURED') || process.env.NODE_ENV === 'test' || emailResult.method === 'simulated');
+        return {
+          status: 200,
+          body: {
+            success: true,
+            otp_token: otpToken,
+            email: normEmail,
+            smtp_delivered: Boolean(emailResult.smtp_delivered),
+            delivery_method: emailResult.method,
+            simulated_code: exposeSim ? otp : undefined,
+            expires_in_seconds: 300,
+            message: emailResult.smtp_delivered
+              ? `6-digit verification code sent to ${normEmail}. Check your inbox or spam folder.`
+              : `Verification code generated for ${normEmail}.`
+          }
+        };
       });
+
+      return sendJSON(res, out.status, out.body);
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -3290,190 +3351,217 @@ async function requestListener(req, res) {
         });
       }
 
-      // Enforce 6-digit email OTP verification when requested by portal or in strict production mode
-      const mustVerifyOtp = Boolean(require_otp || otp !== undefined || otp_token !== undefined || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DIRECT_TEACHER_REGISTER !== 'true'));
-      if (mustVerifyOtp) {
-        const cleanOtp = String(otp || '').trim();
-        if (!cleanOtp || cleanOtp.length !== 6) {
-          return sendJSON(res, 400, {
-            success: false,
-            otp_required: true,
-            message: "Please enter the 6-digit email verification code sent to your inbox."
-          });
-        }
-        let otpVerified = false;
-        const storedOtp = db.teacher_otps && db.teacher_otps[normEmail];
-        if (storedOtp) {
-          if (new Date() <= new Date(storedOtp.expires_at)) {
-            if ((storedOtp.attempts || 0) >= 5) {
-              return sendJSON(res, 429, { success: false, message: "Too many incorrect verification attempts. Please request a new code." });
+      const out = await runSingleFlightByKey(inFlightTeacherRegisterRequests, normEmail, async () => {
+        const regDb = readDB();
+        // Enforce 6-digit email OTP verification when requested by portal or in strict production mode
+        const mustVerifyOtp = Boolean(require_otp || otp !== undefined || otp_token !== undefined || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DIRECT_TEACHER_REGISTER !== 'true'));
+        if (mustVerifyOtp) {
+          const cleanOtp = String(otp || '').trim();
+          if (!cleanOtp || cleanOtp.length !== 6) {
+            return {
+              status: 400,
+              body: {
+                success: false,
+                otp_required: true,
+                message: "Please enter the 6-digit email verification code sent to your inbox."
+              }
+            };
+          }
+          let otpVerified = false;
+          let storedOtp = regDb.teacher_otps && regDb.teacher_otps[normEmail];
+          const teacherOtpBlobPath = `nigraan-db/teacher_otps/${blobKeyHash(normEmail)}.json`;
+          if (!storedOtp && hasCloudBlobStore()) {
+            storedOtp = await cloudBlobGetJson(teacherOtpBlobPath);
+          }
+          if (storedOtp) {
+            if (new Date() <= new Date(storedOtp.expires_at)) {
+              if ((storedOtp.attempts || 0) >= 5) {
+                return { status: 429, body: { success: false, message: "Too many incorrect verification attempts. Please request a new code." } };
+              }
+              if (verifyOTPHash(cleanOtp, normEmail, storedOtp.otp_hash)) {
+                otpVerified = true;
+              } else {
+                storedOtp.attempts = (storedOtp.attempts || 0) + 1;
+                writeDB(regDb, { skipBackgroundMongo: true });
+              }
             }
-            if (verifyOTPHash(cleanOtp, normEmail, storedOtp.otp_hash)) {
+          }
+          if (!otpVerified && otp_token) {
+            const decoded = verifySignedOtpToken(otp_token);
+            if (decoded && decoded.purpose === 'teacher_register' && decoded.email === normEmail && verifyOTPHash(cleanOtp, normEmail, decoded.hash)) {
               otpVerified = true;
-            } else {
-              storedOtp.attempts = (storedOtp.attempts || 0) + 1;
-              writeDB(db, { skipBackgroundMongo: true });
             }
           }
-        }
-        if (!otpVerified && otp_token) {
-          const decoded = verifySignedOtpToken(otp_token);
-          if (decoded && decoded.purpose === 'teacher_register' && decoded.email === normEmail && verifyOTPHash(cleanOtp, normEmail, decoded.hash)) {
-            otpVerified = true;
+          if (!otpVerified) {
+            return {
+              status: 400,
+              body: {
+                success: false,
+                message: "Invalid or expired verification code. Please check your email and try again."
+              }
+            };
+          }
+          if (regDb.teacher_otps && regDb.teacher_otps[normEmail]) {
+            delete regDb.teacher_otps[normEmail];
+          }
+          if (hasCloudBlobStore()) {
+            cloudBlobDel(teacherOtpBlobPath).catch(() => {});
           }
         }
-        if (!otpVerified) {
-          return sendJSON(res, 400, {
-            success: false,
-            message: "Invalid or expired verification code. Please check your email and try again."
-          });
-        }
-        if (db.teacher_otps && db.teacher_otps[normEmail]) {
-          delete db.teacher_otps[normEmail];
-        }
-      }
 
-      if (!db.teachers) db.teachers = [];
+        if (!regDb.teachers) regDb.teachers = [];
 
-      const duplicate = await findTeacherWithMongoFallback(db, {
-        email: normEmail,
-        username: normUsername || normEmail,
-        refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
-      });
+        const duplicate = await findTeacherWithMongoFallback(regDb, {
+          email: normEmail,
+          username: normUsername || normEmail,
+          refreshFromRemote: Boolean(process.env.VERCEL || hasCloudBlobStore())
+        });
 
-      if (duplicate) {
-        const inputPass = password.trim();
-        const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
-        const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
-        const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
+        if (duplicate) {
+          const inputPass = password.trim();
+          const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
+          const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
+          const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
 
-        if (isMaster || matchesExisting || hasDefaultPass) {
-          const hashedPass = hashPasswordScrypt(inputPass);
-          duplicate.password = hashedPass;
-          duplicate.email_verified = true;
-          duplicate.username = String(duplicate.username || normUsername || normEmail).trim().toLowerCase();
-          if (full_name) duplicate.full_name = full_name.trim();
-          if (effectiveDept) duplicate.department = effectiveDept;
-          if (phone) duplicate.phone = phone.trim();
-          duplicate.updated_at = new Date().toISOString();
+          if (isMaster || matchesExisting || hasDefaultPass) {
+            const hashedPass = hashPasswordScrypt(inputPass);
+            duplicate.password = hashedPass;
+            duplicate.email_verified = true;
+            duplicate.username = String(duplicate.username || normUsername || normEmail).trim().toLowerCase();
+            if (full_name) duplicate.full_name = full_name.trim();
+            if (effectiveDept) duplicate.department = effectiveDept;
+            if (phone) duplicate.phone = phone.trim();
+            duplicate.updated_at = new Date().toISOString();
 
-          // Sync across any duplicate teacher entries
-          db.teachers.forEach(t => {
-            if ((t.email && t.email.toLowerCase() === normEmail) || (normUsername && t.username && t.username.toLowerCase() === normUsername)) {
-              t.password = hashedPass;
-              t.email_verified = true;
-              t.username = String(t.username || normUsername || normEmail).trim().toLowerCase();
-              if (full_name) t.full_name = full_name.trim();
-              if (effectiveDept) t.department = effectiveDept;
-              if (phone) t.phone = phone.trim();
-              t.updated_at = duplicate.updated_at;
+            // Sync across any duplicate teacher entries
+            regDb.teachers.forEach(t => {
+              if ((t.email && t.email.toLowerCase() === normEmail) || (normUsername && t.username && t.username.toLowerCase() === normUsername)) {
+                t.password = hashedPass;
+                t.email_verified = true;
+                t.username = String(t.username || normUsername || normEmail).trim().toLowerCase();
+                if (full_name) t.full_name = full_name.trim();
+                if (effectiveDept) t.department = effectiveDept;
+                if (phone) t.phone = phone.trim();
+                t.updated_at = duplicate.updated_at;
+              }
+            });
+            await flushWriteDB(regDb, { collections: ['teachers'], teachers: [duplicate] });
+
+            return {
+              status: 200,
+              body: {
+                success: true,
+                message: "Instructor account verified and authenticated successfully!",
+                token: "TEACHER-AUTH-" + Date.now(),
+                teacher: {
+                  id: duplicate.id || duplicate.teacher_id || 'TCH-001',
+                  teacher_id: duplicate.teacher_id || duplicate.id || 'TCH-001',
+                  username: duplicate.username || normUsername,
+                  full_name: duplicate.full_name,
+                  email: duplicate.email || normEmail,
+                  department: duplicate.department || effectiveDept,
+                  designation: duplicate.designation || "",
+                  phone: duplicate.phone || "",
+                  profile_picture: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
+                  avatar: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
+                  updated_at: duplicate.updated_at || duplicate.created_at || "",
+                  role: duplicate.role || "Instructor / Examiner"
+                }
+              }
+            };
+          }
+
+          return {
+            status: 400,
+            body: {
+              success: false,
+              email_exists: true,
+              message: `This email '${rawEmail}' is already registered with an instructor account. Please log in with your password.`
             }
-          });
-          await flushWriteDB(db, { collections: ['teachers'], teachers: [duplicate] });
+          };
+        }
 
-          return sendJSON(res, 200, {
+        const regNowIso = new Date().toISOString();
+        const newTeacherId = `TCH-${Date.now()}`;
+        const newTeacher = {
+          id: newTeacherId,
+          teacher_id: newTeacherId,
+          username: normUsername || normEmail,
+          full_name: full_name.trim(),
+          email: normEmail,
+          department: effectiveDept,
+          phone: (phone || '').trim(),
+          designation: (body.designation || '').trim(),
+          profile_picture: (body.profile_picture || body.avatar || ''),
+          avatar: (body.profile_picture || body.avatar || ''),
+          avatar_url: (body.profile_picture || body.avatar || ''),
+          role: "Instructor / Examiner",
+          email_verified: true,
+          password: hashPasswordScrypt(password.trim()),
+          created_at: regNowIso,
+          updated_at: regNowIso
+        };
+
+        regDb.teachers.push(newTeacher);
+        await flushWriteDB(regDb, { collections: ['teachers'], teachers: [newTeacher] });
+
+        if (pgDb && typeof pgDb.saveTeacher === 'function') {
+          pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
+        }
+
+        // Send actual welcome / account confirmation email (bounded so slow SMTP never delays UI)
+        const cleanNameHtml = String(newTeacher.full_name).replace(/[<>&]/g, '');
+        await Promise.race([
+          sendEmail({
+            to: normEmail,
+            subject: `Welcome to Nigraan • Faculty Account Confirmed`,
+            text: `Dear ${newTeacher.full_name},\n\nYour Nigraan Instructor account is now registered and verified.\nEmail / Login ID: ${normEmail}\nDepartment: ${effectiveDept}\n\nPlease use your chosen password whenever you sign back in.\n\nNigraan Assessment Cloud`,
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+                <div style="background: #4f46e5; padding: 20px; text-align: center; color: #ffffff;">
+                  <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Account Activated</h2>
+                </div>
+                <div style="padding: 24px; color: #1e293b;">
+                  <p style="font-size: 15px; margin-top: 0;">Dear <strong>${cleanNameHtml}</strong>,</p>
+                  <p style="font-size: 14px; line-height: 1.6; color: #475569;">Your faculty portal registration is confirmed. Every class, subject, lab, and exam you create is stored privately under your account.</p>
+                  <div style="background: #f8fafc; border-radius: 8px; padding: 14px; margin: 16px 0; font-size: 13px; color: #334155;">
+                    <div><strong>Login Email:</strong> ${normEmail}</div>
+                    <div><strong>Department:</strong> ${effectiveDept.replace(/[<>&]/g, '')}</div>
+                    <div><strong>Instructor ID:</strong> ${newTeacher.id}</div>
+                  </div>
+                  <p style="font-size: 12px; color: #64748b;">Sign in anytime on the Teacher Portal with your email and the password you chose during registration.</p>
+                </div>
+              </div>
+            `
+          }).catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 1800))
+        ]);
+
+        return {
+          status: 200,
+          body: {
             success: true,
-            message: "Instructor account verified and authenticated successfully!",
+            message: `Instructor account registered successfully! Confirmation email sent to ${normEmail}.`,
             token: "TEACHER-AUTH-" + Date.now(),
             teacher: {
-              id: duplicate.id || duplicate.teacher_id || 'TCH-001',
-              teacher_id: duplicate.teacher_id || duplicate.id || 'TCH-001',
-              username: duplicate.username || normUsername,
-              full_name: duplicate.full_name,
-              email: duplicate.email || normEmail,
-              department: duplicate.department || effectiveDept,
-              designation: duplicate.designation || "",
-              phone: duplicate.phone || "",
-              profile_picture: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
-              avatar: duplicate.profile_picture || duplicate.avatar || duplicate.avatar_url || "",
-              updated_at: duplicate.updated_at || duplicate.created_at || "",
-              role: duplicate.role || "Instructor / Examiner"
+              id: newTeacher.id,
+              teacher_id: newTeacher.teacher_id,
+              username: newTeacher.username,
+              full_name: newTeacher.full_name,
+              email: newTeacher.email,
+              department: newTeacher.department,
+              designation: newTeacher.designation || "",
+              phone: newTeacher.phone || "",
+              profile_picture: newTeacher.profile_picture || "",
+              avatar: newTeacher.avatar || "",
+              updated_at: newTeacher.updated_at,
+              role: newTeacher.role
             }
-          });
-        }
-
-        return sendJSON(res, 400, {
-          success: false,
-          email_exists: true,
-          message: `This email '${rawEmail}' is already registered with an instructor account. Please log in with your password.`
-        });
-      }
-
-      const regNowIso = new Date().toISOString();
-      const newTeacherId = `TCH-${Date.now()}`;
-      const newTeacher = {
-        id: newTeacherId,
-        teacher_id: newTeacherId,
-        username: normUsername || normEmail,
-        full_name: full_name.trim(),
-        email: normEmail,
-        department: effectiveDept,
-        phone: (phone || '').trim(),
-        designation: (body.designation || '').trim(),
-        profile_picture: (body.profile_picture || body.avatar || ''),
-        avatar: (body.profile_picture || body.avatar || ''),
-        avatar_url: (body.profile_picture || body.avatar || ''),
-        role: "Instructor / Examiner",
-        email_verified: true,
-        password: hashPasswordScrypt(password.trim()),
-        created_at: regNowIso,
-        updated_at: regNowIso
-      };
-
-      db.teachers.push(newTeacher);
-      await flushWriteDB(db, { collections: ['teachers'], teachers: [newTeacher] });
-
-      if (pgDb && typeof pgDb.saveTeacher === 'function') {
-        pgDb.saveTeacher(newTeacher).catch(e => console.warn("⚠️ [PostgreSQL] Teacher registration auto-store warning:", e.message));
-      }
-
-      // Send actual welcome / account confirmation email (bounded so slow SMTP never delays UI)
-      const cleanNameHtml = String(newTeacher.full_name).replace(/[<>&]/g, '');
-      await Promise.race([
-        sendEmail({
-          to: normEmail,
-          subject: `Welcome to Nigraan • Faculty Account Confirmed`,
-          text: `Dear ${newTeacher.full_name},\n\nYour Nigraan Instructor account is now registered and verified.\nEmail / Login ID: ${normEmail}\nDepartment: ${effectiveDept}\n\nPlease use your chosen password whenever you sign back in.\n\nNigraan Assessment Cloud`,
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
-              <div style="background: #4f46e5; padding: 20px; text-align: center; color: #ffffff;">
-                <h2 style="margin: 0; font-size: 20px;">Nigraan Faculty Account Activated</h2>
-              </div>
-              <div style="padding: 24px; color: #1e293b;">
-                <p style="font-size: 15px; margin-top: 0;">Dear <strong>${cleanNameHtml}</strong>,</p>
-                <p style="font-size: 14px; line-height: 1.6; color: #475569;">Your faculty portal registration is confirmed. Every class, subject, lab, and exam you create is stored privately under your account.</p>
-                <div style="background: #f8fafc; border-radius: 8px; padding: 14px; margin: 16px 0; font-size: 13px; color: #334155;">
-                  <div><strong>Login Email:</strong> ${normEmail}</div>
-                  <div><strong>Department:</strong> ${effectiveDept.replace(/[<>&]/g, '')}</div>
-                  <div><strong>Instructor ID:</strong> ${newTeacher.id}</div>
-                </div>
-                <p style="font-size: 12px; color: #64748b;">Sign in anytime on the Teacher Portal with your email and the password you chose during registration.</p>
-              </div>
-            </div>
-          `
-        }).catch(() => {}),
-        new Promise(resolve => setTimeout(resolve, 1800))
-      ]);
-
-      return sendJSON(res, 200, {
-        success: true,
-        message: `Instructor account registered successfully! Confirmation email sent to ${normEmail}.`,
-        token: "TEACHER-AUTH-" + Date.now(),
-        teacher: {
-          id: newTeacher.id,
-          teacher_id: newTeacher.teacher_id,
-          username: newTeacher.username,
-          full_name: newTeacher.full_name,
-          email: newTeacher.email,
-          department: newTeacher.department,
-          designation: newTeacher.designation || "",
-          phone: newTeacher.phone || "",
-          profile_picture: newTeacher.profile_picture || "",
-          avatar: newTeacher.avatar || "",
-          updated_at: newTeacher.updated_at,
-          role: newTeacher.role
-        }
+          }
+        };
       });
+
+      return sendJSON(res, out.status, out.body);
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -3863,103 +3951,113 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: "Please provide your registered email address or username." });
       }
 
-      const db = readDB();
-      if (!db.password_resets) db.password_resets = {};
+      const out = await runSingleFlightByKey(inFlightForgotResetRequests, `${role || 'any'}::${query}`, async () => {
+        const db = readDB();
+        if (!db.password_resets) db.password_resets = {};
 
-      let targetUser = null;
-      let targetEmail = "";
-      let targetName = "";
-      let resolvedRole = role || 'teacher';
+        let targetUser = null;
+        let targetEmail = "";
+        let targetName = "";
+        let resolvedRole = role || 'teacher';
 
-      if (resolvedRole === 'teacher' || !role) {
-        targetUser = await findTeacherWithMongoFallback(db, {
-          email: query.includes('@') ? query : '',
-          username: query
-        });
-        if (targetUser) {
-          resolvedRole = 'teacher';
-          targetEmail = targetUser.email.toLowerCase();
-          targetName = targetUser.full_name || targetUser.username;
+        if (resolvedRole === 'teacher' || !role) {
+          targetUser = await findTeacherWithMongoFallback(db, {
+            email: query.includes('@') ? query : '',
+            username: query
+          });
+          if (targetUser) {
+            resolvedRole = 'teacher';
+            targetEmail = targetUser.email.toLowerCase();
+            targetName = targetUser.full_name || targetUser.username;
+          }
         }
-      }
 
-      if (!targetUser && (resolvedRole === 'student' || !role)) {
-        targetUser = (db.students || []).find(s =>
-          (s.email && s.email.toLowerCase() === query) ||
-          (s.student_id && s.student_id.toLowerCase() === query)
-        );
-        if (targetUser) {
-          resolvedRole = 'student';
-          targetEmail = targetUser.email.toLowerCase();
-          targetName = targetUser.full_name || targetUser.student_id;
+        if (!targetUser && (resolvedRole === 'student' || !role)) {
+          targetUser = (db.students || []).find(s =>
+            (s.email && s.email.toLowerCase() === query) ||
+            (s.student_id && s.student_id.toLowerCase() === query)
+          );
+          if (targetUser) {
+            resolvedRole = 'student';
+            targetEmail = targetUser.email.toLowerCase();
+            targetName = targetUser.full_name || targetUser.student_id;
+          }
         }
-      }
 
-      if (!targetUser) {
-        return sendJSON(res, 404, {
-          success: false,
-          message: `No registered account found matching "${query}". Please check your email or register first.`
-        });
-      }
+        if (!targetUser) {
+          return {
+            status: 404,
+            body: {
+              success: false,
+              message: `No registered account found matching "${query}". Please check your email or register first.`
+            }
+          };
+        }
 
-      const resetCode = generateOTP();
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 minutes
+        const resetCode = generateOTP();
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 minutes
 
-      db.password_resets[targetEmail] = {
-        code: resetCode,
-        role: resolvedRole,
-        username: targetUser.username || targetUser.student_id,
-        email: targetEmail,
-        expires_at: expiresAt
-      };
-      writeDB(db);
+        db.password_resets[targetEmail] = {
+          code: resetCode,
+          role: resolvedRole,
+          username: targetUser.username || targetUser.student_id,
+          email: targetEmail,
+          expires_at: expiresAt
+        };
+        writeDB(db);
 
-      // Dispatch password reset email
-      const emailResult = await sendEmail({
-        to: targetEmail,
-        subject: `Nigraan • Password Reset Verification Code: ${resetCode}`,
-        text: `Dear ${targetName},\n\nYou requested a password recovery code for your Nigraan account (${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'}).\n\nYour 6-Digit Verification Reset Code is: ${resetCode}\n\nThis code expires in 10 minutes.\nIf you did not request this, please verify your account security immediately.\n\nNigraan Examination Security System`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
-              <h2 style="margin: 0; font-size: 20px;">Nigraan • Password Recovery</h2>
-              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Account Security & Credential Reset</div>
-            </div>
-            <div style="padding: 24px; color: #1e293b;">
-              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${targetName}</strong>,</p>
-              <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-                A password recovery code was requested for your ${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'} account.
-              </p>
-              <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
-                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Password Reset Code</div>
-                <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${resetCode}</div>
-                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 10 minutes • Never share this code</div>
+        // Dispatch password reset email
+        const emailResult = await sendEmail({
+          to: targetEmail,
+          subject: `Nigraan • Password Reset Verification Code: ${resetCode}`,
+          text: `Dear ${targetName},\n\nYou requested a password recovery code for your Nigraan account (${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'}).\n\nYour 6-Digit Verification Reset Code is: ${resetCode}\n\nThis code expires in 10 minutes.\nIf you did not request this, please verify your account security immediately.\n\nNigraan Examination Security System`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+              <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+                <h2 style="margin: 0; font-size: 20px;">Nigraan • Password Recovery</h2>
+                <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Account Security & Credential Reset</div>
               </div>
-              <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
-                Enter this code in the password reset window to establish a new password. For security, passwords and codes are never displayed on-screen.
-              </p>
+              <div style="padding: 24px; color: #1e293b;">
+                <p style="font-size: 15px; margin-top: 0;">Dear <strong>${targetName}</strong>,</p>
+                <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+                  A password recovery code was requested for your ${resolvedRole === 'teacher' ? 'Faculty Instructor' : 'Student'} account.
+                </p>
+                <div style="background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
+                  <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Password Reset Code</div>
+                  <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;">${resetCode}</div>
+                  <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 10 minutes • Never share this code</div>
+                </div>
+                <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
+                  Enter this code in the password reset window to establish a new password. For security, passwords and codes are never displayed on-screen.
+                </p>
+              </div>
+              <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
+                <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
+                <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
+              </div>
             </div>
-            <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
-              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
-              <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
-            </div>
-          </div>
-        `
+          `
+        });
+
+        return {
+          status: 200,
+          body: {
+            success: true,
+            smtp_delivered: emailResult.smtp_delivered,
+            delivery_method: emailResult.method,
+            preview_url: emailResult.preview_url,
+            message: emailResult.smtp_delivered
+              ? `Password reset code sent directly to ${targetEmail} via SMTP. Please check your inbox and spam folder.`
+              : `Password reset verification code generated for ${targetEmail}. (SMTP unconfigured; email logged to Live Mailbox Viewer).`,
+            email: targetEmail,
+            role: resolvedRole,
+            simulated_code: resetCode,
+            expires_at: expiresAt
+          }
+        };
       });
 
-      return sendJSON(res, 200, {
-        success: true,
-        smtp_delivered: emailResult.smtp_delivered,
-        delivery_method: emailResult.method,
-        preview_url: emailResult.preview_url,
-        message: emailResult.smtp_delivered
-          ? `Password reset code sent directly to ${targetEmail} via SMTP. Please check your inbox and spam folder.`
-          : `Password reset verification code generated for ${targetEmail}. (SMTP unconfigured; email logged to Live Mailbox Viewer).`,
-        email: targetEmail,
-        role: resolvedRole,
-        simulated_code: resetCode,
-        expires_at: expiresAt
-      });
+      return sendJSON(res, out.status, out.body);
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -4250,21 +4348,38 @@ async function requestListener(req, res) {
   }
 
   // 3l. Test-Suite Mock SMTP Controller (Testing & CI only)
+  if (!global.__nigraanMockEmailLog) global.__nigraanMockEmailLog = [];
+  if (req.method === 'GET' && pathname === '/api/test/mock-emails') {
+    if (process.env.NODE_ENV === 'production') {
+      return sendJSON(res, 403, { success: false, message: "Test controller disabled in production." });
+    }
+    return sendJSON(res, 200, { success: true, emails: global.__nigraanMockEmailLog });
+  }
   if (req.method === 'POST' && pathname === '/api/test/mock-smtp') {
     if (process.env.NODE_ENV === 'production') {
       return sendJSON(res, 403, { success: false, message: "Test controller disabled in production." });
     }
     try {
-      const { mode, error_message } = await parseJSONBody(req);
+      const { mode, error_message, delay_ms } = await parseJSONBody(req);
       if (mode === 'success') {
+        const mockDelay = Math.min(Math.max(Number(delay_ms) || 0, 0), 500);
+        global.__nigraanMockEmailLog = [];
         mockMailTransporter = {
           verify: async () => true,
-          sendMail: async (opts) => ({
-            messageId: `<mock-${Date.now()}@nigraan.test>`,
-            response: '250 2.0.0 OK (Mocked)',
-            accepted: [opts.to],
-            rejected: []
-          })
+          sendMail: async (opts) => {
+            if (mockDelay > 0) await new Promise(r => setTimeout(r, mockDelay));
+            global.__nigraanMockEmailLog.push({
+              to: String(opts.to || '').trim().toLowerCase(),
+              subject: opts.subject || '',
+              at: Date.now()
+            });
+            return {
+              messageId: `<mock-${Date.now()}@nigraan.test>`,
+              response: '250 2.0.0 OK (Mocked)',
+              accepted: [opts.to],
+              rejected: []
+            };
+          }
         };
         return sendJSON(res, 200, { success: true, message: "Mock SMTP set to SUCCESS" });
       } else if (mode === 'auth_failure') {
@@ -4319,275 +4434,302 @@ async function requestListener(req, res) {
         });
       }
 
-      const db = readDB();
-      if (!db.students) db.students = [];
+      const out = await runSingleFlightByKey(inFlightStudentOtpRequests, normEmail, async () => {
+        const db = readDB();
+        if (!db.students) db.students = [];
 
-      let normStudentId = (student_id || "").trim().toUpperCase();
-      let normFullName = (full_name || "").trim();
-      let normSection = (section || "").trim();
-      let normDept = (department || "").trim();
-      const nowIso = new Date().toISOString();
+        let normStudentId = (student_id || "").trim().toUpperCase();
+        let normFullName = (full_name || "").trim();
+        let normSection = (section || "").trim();
+        let normDept = (department || "").trim();
+        const nowIso = new Date().toISOString();
 
-      // Look up student in registered roster (email first, then student_id)
-      let matchedStudent = db.students.find(s => s.email && s.email.toLowerCase() === normEmail);
-      if (!matchedStudent && normStudentId) {
-        matchedStudent = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
-      }
-
-      if (is_registration) {
-        if (!normStudentId || !normFullName) {
-          return sendJSON(res, 400, {
-            success: false,
-            message: "Student Registration ID, Full Name, and Email are required for new registration."
-          });
+        // Look up student in registered roster (email first, then student_id)
+        let matchedStudent = db.students.find(s => s.email && s.email.toLowerCase() === normEmail);
+        if (!matchedStudent && normStudentId) {
+          matchedStudent = db.students.find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
         }
-        if (matchedStudent) {
-          matchedStudent.email = normEmail;
-          matchedStudent.full_name = normFullName;
-          if (normSection) {
-            matchedStudent.section = normSection;
-            matchedStudent.section_updated_at = nowIso;
+
+        if (is_registration) {
+          if (!normStudentId || !normFullName) {
+            return {
+              status: 400,
+              body: {
+                success: false,
+                message: "Student Registration ID, Full Name, and Email are required for new registration."
+              }
+            };
           }
-          if (normDept) matchedStudent.department = normDept;
-          if (normPhone) {
-            matchedStudent.phone = normPhone;
-            matchedStudent.phone_number = normPhone;
-          } else {
-            normPhone = matchedStudent.phone || matchedStudent.phone_number || '';
-          }
-          matchedStudent.updated_at = nowIso;
-          await flushWriteDB(db);
-        } else {
-          normSection = normSection || "BSCS-4A";
-          normDept = normDept || "Computer Science";
-          const newStudent = {
-            student_id: normStudentId,
-            full_name: normFullName,
-            email: normEmail,
-            phone: normPhone,
-            phone_number: normPhone,
-            department: normDept,
-            section: normSection,
-            section_updated_at: nowIso,
-            created_at: nowIso,
-            updated_at: nowIso
-          };
-          db.students.push(newStudent);
-          await flushWriteDB(db);
-          matchedStudent = newStudent;
-        }
-      } else {
-        // Returning candidate login flow
-        if (matchedStudent) {
-          let dirtyStudent = false;
-          if (!matchedStudent.email || matchedStudent.email.toLowerCase() !== normEmail) {
-            console.log(`📧 Updating student [${matchedStudent.student_id}] email from [${matchedStudent.email}] to [${normEmail}]`);
+          if (matchedStudent) {
             matchedStudent.email = normEmail;
-            dirtyStudent = true;
-          }
-          if (normPhone && matchedStudent.phone !== normPhone) {
-            matchedStudent.phone = normPhone;
-            matchedStudent.phone_number = normPhone;
-            dirtyStudent = true;
-          }
-          // Preserve stored student section unless missing or client carries a strictly newer profile update
-          const srvSecTs = new Date(matchedStudent.section_updated_at || matchedStudent.updated_at || 0).getTime();
-          const cliSecTs = new Date(section_updated_at || 0).getTime();
-          if (normSection && (!matchedStudent.section || (cliSecTs > srvSecTs))) {
-            matchedStudent.section = normSection;
-            matchedStudent.section_updated_at = section_updated_at || nowIso;
-            matchedStudent.updated_at = nowIso;
-            dirtyStudent = true;
-          }
-          if (dirtyStudent) await flushWriteDB(db);
-          normStudentId = matchedStudent.student_id;
-          normFullName = matchedStudent.full_name || normFullName || "Candidate";
-          normSection = matchedStudent.section || normSection || "BSCS-4A";
-          normDept = matchedStudent.department || normDept || "Computer Science";
-          normPhone = (matchedStudent.phone && matchedStudent.phone !== 'N/A') ? matchedStudent.phone : (matchedStudent.phone_number || normPhone || '');
-        } else if (normStudentId && normFullName) {
-          // Explicit registration data provided in request
-          normSection = normSection || "BSCS-4A";
-          normDept = normDept || "Computer Science";
-          const newStudent = {
-            student_id: normStudentId,
-            full_name: normFullName,
-            email: normEmail,
-            phone: normPhone,
-            phone_number: normPhone,
-            department: normDept,
-            section: normSection,
-            section_updated_at: section_updated_at || nowIso,
-            created_at: nowIso,
-            updated_at: nowIso
-          };
-          db.students.push(newStudent);
-          await flushWriteDB(db);
-          matchedStudent = newStudent;
-          console.log(`👤 Registered candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
-        } else {
-          return sendJSON(res, 404, {
-            success: false,
-            not_registered: true,
-            message: `Student account for [${email}] is not registered. Please register first so that your account is created.`
-          });
-        }
-      }
-
-      // Check if student already has an ACTIVE session
-      const activeSession = db.active_sessions[normStudentId];
-      if (activeSession && activeSession.status === 'ACTIVE') {
-        const lastSeen = (Date.now() - new Date(activeSession.last_heartbeat).getTime()) / 1000;
-        // If heartbeat is fresh (within last 90 seconds), strictly block concurrent login
-        if (lastSeen < 90) {
-          return sendJSON(res, 403, {
-            success: false,
-            error_code: "CONCURRENT_LOGIN_BLOCKED",
-            message: `⚠️ Access Denied: Student ID [${normStudentId}] is ALREADY LOGGED IN on another workstation (${activeSession.client_info || 'Unknown device'}). Concurrent logins are prohibited!`,
-            active_session: {
-              started_at: activeSession.started_at,
-              client_info: activeSession.client_info
+            matchedStudent.full_name = normFullName;
+            if (normSection) {
+              matchedStudent.section = normSection;
+              matchedStudent.section_updated_at = nowIso;
             }
-          });
+            if (normDept) matchedStudent.department = normDept;
+            if (normPhone) {
+              matchedStudent.phone = normPhone;
+              matchedStudent.phone_number = normPhone;
+            } else {
+              normPhone = matchedStudent.phone || matchedStudent.phone_number || '';
+            }
+            matchedStudent.updated_at = nowIso;
+            await flushWriteDB(db);
+          } else {
+            normSection = normSection || "BSCS-4A";
+            normDept = normDept || "Computer Science";
+            const newStudent = {
+              student_id: normStudentId,
+              full_name: normFullName,
+              email: normEmail,
+              phone: normPhone,
+              phone_number: normPhone,
+              department: normDept,
+              section: normSection,
+              section_updated_at: nowIso,
+              created_at: nowIso,
+              updated_at: nowIso
+            };
+            db.students.push(newStudent);
+            await flushWriteDB(db);
+            matchedStudent = newStudent;
+          }
+        } else {
+          // Returning candidate login flow
+          if (matchedStudent) {
+            let dirtyStudent = false;
+            if (!matchedStudent.email || matchedStudent.email.toLowerCase() !== normEmail) {
+              console.log(`📧 Updating student [${matchedStudent.student_id}] email from [${matchedStudent.email}] to [${normEmail}]`);
+              matchedStudent.email = normEmail;
+              dirtyStudent = true;
+            }
+            if (normPhone && matchedStudent.phone !== normPhone) {
+              matchedStudent.phone = normPhone;
+              matchedStudent.phone_number = normPhone;
+              dirtyStudent = true;
+            }
+            // Preserve stored student section unless missing or client carries a strictly newer profile update
+            const srvSecTs = new Date(matchedStudent.section_updated_at || matchedStudent.updated_at || 0).getTime();
+            const cliSecTs = new Date(section_updated_at || 0).getTime();
+            if (normSection && (!matchedStudent.section || (cliSecTs > srvSecTs))) {
+              matchedStudent.section = normSection;
+              matchedStudent.section_updated_at = section_updated_at || nowIso;
+              matchedStudent.updated_at = nowIso;
+              dirtyStudent = true;
+            }
+            if (dirtyStudent) await flushWriteDB(db);
+            normStudentId = matchedStudent.student_id;
+            normFullName = matchedStudent.full_name || normFullName || "Candidate";
+            normSection = matchedStudent.section || normSection || "BSCS-4A";
+            normDept = matchedStudent.department || normDept || "Computer Science";
+            normPhone = (matchedStudent.phone && matchedStudent.phone !== 'N/A') ? matchedStudent.phone : (matchedStudent.phone_number || normPhone || '');
+          } else if (normStudentId && normFullName) {
+            // Explicit registration data provided in request
+            normSection = normSection || "BSCS-4A";
+            normDept = normDept || "Computer Science";
+            const newStudent = {
+              student_id: normStudentId,
+              full_name: normFullName,
+              email: normEmail,
+              phone: normPhone,
+              phone_number: normPhone,
+              department: normDept,
+              section: normSection,
+              section_updated_at: section_updated_at || nowIso,
+              created_at: nowIso,
+              updated_at: nowIso
+            };
+            db.students.push(newStudent);
+            await flushWriteDB(db);
+            matchedStudent = newStudent;
+            console.log(`👤 Registered candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
+          } else {
+            return {
+              status: 404,
+              body: {
+                success: false,
+                not_registered: true,
+                message: `Student account for [${email}] is not registered. Please register first so that your account is created.`
+              }
+            };
+          }
         }
-      }
 
-      // Enforce Resend Rate Limiting (60-second cooldown per email)
-      const existingRecord = (db.otps || {})[normEmail];
-      if (existingRecord && existingRecord.last_sent_at) {
-        const elapsedSeconds = (Date.now() - existingRecord.last_sent_at) / 1000;
-        const COOLDOWN_SECONDS = 60;
-        if (elapsedSeconds < COOLDOWN_SECONDS) {
-          const retryAfter = Math.ceil(COOLDOWN_SECONDS - elapsedSeconds);
-          return sendJSON(res, 429, {
-            success: false,
-            error_code: "RESEND_RATE_LIMITED",
-            message: `Please wait ${retryAfter} second(s) before requesting a new verification code.`,
-            retry_after_seconds: retryAfter
-          });
+        // Check if student already has an ACTIVE session
+        const activeSession = db.active_sessions[normStudentId];
+        if (activeSession && activeSession.status === 'ACTIVE') {
+          const lastSeen = (Date.now() - new Date(activeSession.last_heartbeat).getTime()) / 1000;
+          // If heartbeat is fresh (within last 90 seconds), strictly block concurrent login
+          if (lastSeen < 90) {
+            return {
+              status: 403,
+              body: {
+                success: false,
+                error_code: "CONCURRENT_LOGIN_BLOCKED",
+                message: `⚠️ Access Denied: Student ID [${normStudentId}] is ALREADY LOGGED IN on another workstation (${activeSession.client_info || 'Unknown device'}). Concurrent logins are prohibited!`,
+                active_session: {
+                  started_at: activeSession.started_at,
+                  client_info: activeSession.client_info
+                }
+              }
+            };
+          }
         }
-      }
 
-      // Generate cryptographically secure 6-digit OTP
-      const otpCode = generateSecureOTP();
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
-
-      // Dispatch email via real SMTP first
-      const emailResult = await sendEmail({
-        to: normEmail,
-        subject: `Nigraan • Student Exam Verification OTP: ${otpCode}`,
-        text: `Dear ${normFullName || 'Student'},\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: ${otpCode}\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: ${normStudentId}\nSection: ${normSection || 'BSCS-4A'}\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-            <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
-              <h2 style="margin: 0; font-size: 20px; letter-spacing: 0.5px;">Nigraan • Secure Examination Portal</h2>
-              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Online Evaluation & Anti-Cheat Engine</div>
-            </div>
-            <div style="padding: 24px; color: #1e293b;">
-              <p style="font-size: 15px; margin-top: 0;">Dear <strong>${normFullName || 'Student'}</strong>,</p>
-              <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-                You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>${normStudentId}</strong> (Section: <strong>${normSection || 'BSCS-4A'}</strong>).
-              </p>
-              <div style="background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
-                <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Your One-Time Password (OTP)</div>
-                <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;">${otpCode}</div>
-                <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>
-              </div>
-              <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
-                For security reasons, never share this code with anyone. Passwords and codes are confidential.
-              </p>
-            </div>
-            <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
-              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
-              <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
-            </div>
-          </div>
-        `
-      });
-
-      // Handle SMTP failure - do not leave a phantom OTP in the database!
-      if (!emailResult.success) {
-        if (emailResult.error_code === 'SMTP_UNCONFIGURED') {
-          return sendJSON(res, 503, {
-            success: false,
-            error_code: 'SMTP_UNCONFIGURED',
-            message: 'Email delivery service is currently unconfigured on the server. Please contact your examination administrator or configure SMTP credentials in .env.'
-          });
+        // Enforce Resend Rate Limiting (60-second cooldown per email)
+        const existingRecord = (db.otps || {})[normEmail];
+        if (existingRecord && existingRecord.last_sent_at) {
+          const elapsedSeconds = (Date.now() - existingRecord.last_sent_at) / 1000;
+          const COOLDOWN_SECONDS = 60;
+          if (elapsedSeconds < COOLDOWN_SECONDS) {
+            const retryAfter = Math.ceil(COOLDOWN_SECONDS - elapsedSeconds);
+            return {
+              status: 429,
+              body: {
+                success: false,
+                error_code: "RESEND_RATE_LIMITED",
+                message: `Please wait ${retryAfter} second(s) before requesting a new verification code.`,
+                retry_after_seconds: retryAfter
+              }
+            };
+          }
         }
-        return sendJSON(res, 500, {
-          success: false,
-          error_code: emailResult.error_code || 'EMAIL_DELIVERY_FAILED',
-          message: emailResult.message || 'Failed to dispatch verification code to your email. Please try again later.'
-        });
-      }
 
-      // Email send succeeded: Hash the OTP and store in database
-      const hashedCode = hashOTP(otpCode, normEmail);
-      const currentDb = readDB();
-      if (!currentDb.otps) currentDb.otps = {};
-      currentDb.otps[normEmail] = {
-        hash: hashedCode,
-        // In non-production testing, retain plaintext code for automated test validation
-        code: (process.env.NODE_ENV !== 'production') ? otpCode : undefined,
-        student_id: normStudentId,
-        full_name: normFullName || "Student",
-        phone: normPhone,
-        phone_number: normPhone,
-        section: normSection || "BSCS-4A",
-        section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
-        department: normDept || "Computer Science",
-        is_registration: !!is_registration,
-        expires_at: expiresAt,
-        created_at: new Date().toISOString(),
-        last_sent_at: Date.now(),
-        attempts: 0,
-        max_attempts: 5
-      };
-      writeDB(currentDb);
-
-      const otpToken = generateSignedOtpToken({
-        email: normEmail,
-        student_id: normStudentId,
-        full_name: normFullName || "Student",
-        phone: normPhone,
-        section: normSection || "BSCS-4A",
-        section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
-        department: normDept || "Computer Science",
-        is_registration: !!is_registration,
-        hash: hashedCode,
-        exp: Date.now() + 5 * 60 * 1000
-      });
-
-      const isProd = process.env.NODE_ENV === 'production';
-      const responsePayload = {
-        success: true,
-        smtp_delivered: emailResult.smtp_delivered,
-        message: emailResult.smtp_delivered
-          ? `A 6-digit verification code has been dispatched to ${normEmail}. Please check your inbox (and spam folder).`
-          : `Verification code generated for testing.`,
-        otp_token: otpToken,
-        expires_in_minutes: 5,
-        resend_cooldown_seconds: 60,
-        student: {
+        // Generate cryptographically secure 6-digit OTP and reserve slot before email dispatch
+        const otpCode = generateSecureOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
+        const hashedCode = hashOTP(otpCode, normEmail);
+        const currentDb = readDB();
+        if (!currentDb.otps) currentDb.otps = {};
+        currentDb.otps[normEmail] = {
+          hash: hashedCode,
+          // In non-production testing, retain plaintext code for automated test validation
+          code: (process.env.NODE_ENV !== 'production') ? otpCode : undefined,
           student_id: normStudentId,
           full_name: normFullName || "Student",
-          email: normEmail,
           phone: normPhone,
           phone_number: normPhone,
           section: normSection || "BSCS-4A",
           section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
           department: normDept || "Computer Science",
-          is_new_registration: !!is_registration
+          is_registration: !!is_registration,
+          expires_at: expiresAt,
+          created_at: new Date().toISOString(),
+          last_sent_at: Date.now(),
+          attempts: 0,
+          max_attempts: 5
+        };
+        writeDB(currentDb);
+
+        // Dispatch email via real SMTP first
+        const emailResult = await sendEmail({
+          to: normEmail,
+          subject: `Nigraan • Student Exam Verification OTP: ${otpCode}`,
+          text: `Dear ${normFullName || 'Student'},\n\nYour One-Time Password (OTP) for the Nigraan examination portal is: ${otpCode}\n\nThis verification code is valid for 5 minutes.\nStudent Roll No: ${normStudentId}\nSection: ${normSection || 'BSCS-4A'}\n\nFor security reasons, never share this code with anyone.\n\nNigraan Examination Security System`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+              <div style="background: #0f172a; padding: 20px; text-align: center; color: #ffffff;">
+                <h2 style="margin: 0; font-size: 20px; letter-spacing: 0.5px;">Nigraan • Secure Examination Portal</h2>
+                <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Institutional Online Evaluation & Anti-Cheat Engine</div>
+              </div>
+              <div style="padding: 24px; color: #1e293b;">
+                <p style="font-size: 15px; margin-top: 0;">Dear <strong>${normFullName || 'Student'}</strong>,</p>
+                <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+                  You have requested a secure One-Time Password (OTP) to authenticate into the examination terminal for Student ID <strong>${normStudentId}</strong> (Section: <strong>${normSection || 'BSCS-4A'}</strong>).
+                </p>
+                <div style="background: #f8fafc; border: 2px dashed #06b6d4; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
+                  <div style="font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Your One-Time Password (OTP)</div>
+                  <div style="font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #0891b2; font-family: monospace; margin: 8px 0;">${otpCode}</div>
+                  <div style="font-size: 12px; color: #ef4444; font-weight: 600;">⏱️ Valid for 5 minutes only • Single workstation lock enforced</div>
+                </div>
+                <p style="font-size: 12.5px; color: #64748b; line-height: 1.5;">
+                  For security reasons, never share this code with anyone. Passwords and codes are confidential.
+                </p>
+              </div>
+              <div style="background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
+                <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>
+                <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>
+              </div>
+            </div>
+          `
+        });
+
+        // Handle SMTP failure - roll back phantom OTP reservation
+        if (!emailResult.success) {
+          const rollbackDb = readDB();
+          if (rollbackDb.otps && rollbackDb.otps[normEmail]) {
+            delete rollbackDb.otps[normEmail];
+            writeDB(rollbackDb, { skipBackgroundMongo: true });
+          }
+          if (emailResult.error_code === 'SMTP_UNCONFIGURED') {
+            return {
+              status: 503,
+              body: {
+                success: false,
+                error_code: 'SMTP_UNCONFIGURED',
+                message: 'Email delivery service is currently unconfigured on the server. Please contact your examination administrator or configure SMTP credentials in .env.'
+              }
+            };
+          }
+          return {
+            status: 500,
+            body: {
+              success: false,
+              error_code: emailResult.error_code || 'EMAIL_DELIVERY_FAILED',
+              message: emailResult.message || 'Failed to dispatch verification code to your email. Please try again later.'
+            }
+          };
         }
-      };
 
-      // Expose simulated_otp if real SMTP was not delivered (e.g. unconfigured cloud test environment)
-      if (!isProd || !emailResult.smtp_delivered) {
-        responsePayload.simulated_otp = otpCode;
+        const otpToken = generateSignedOtpToken({
+          email: normEmail,
+          student_id: normStudentId,
+          full_name: normFullName || "Student",
+          phone: normPhone,
+          section: normSection || "BSCS-4A",
+          section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
+          department: normDept || "Computer Science",
+          is_registration: !!is_registration,
+          hash: hashedCode,
+          exp: Date.now() + 5 * 60 * 1000
+        });
+
+        const isProd = process.env.NODE_ENV === 'production';
+        const responsePayload = {
+          success: true,
+          smtp_delivered: emailResult.smtp_delivered,
+          message: emailResult.smtp_delivered
+            ? `A 6-digit verification code has been dispatched to ${normEmail}. Please check your inbox (and spam folder).`
+            : `Verification code generated for testing.`,
+          otp_token: otpToken,
+          expires_in_minutes: 5,
+          resend_cooldown_seconds: 60,
+          student: {
+            student_id: normStudentId,
+            full_name: normFullName || "Student",
+            email: normEmail,
+            phone: normPhone,
+            phone_number: normPhone,
+            section: normSection || "BSCS-4A",
+            section_updated_at: (matchedStudent && (matchedStudent.section_updated_at || matchedStudent.updated_at)) || section_updated_at || nowIso,
+            department: normDept || "Computer Science",
+            is_new_registration: !!is_registration
+          }
+        };
+
+        // Expose simulated_otp if real SMTP was not delivered (e.g. unconfigured cloud test environment)
+        if (!isProd || !emailResult.smtp_delivered) {
+          responsePayload.simulated_otp = otpCode;
+        }
+
+        return { status: 200, body: responsePayload, otpToken };
+      });
+
+      if (out.otpToken) {
+        res.setHeader('Set-Cookie', `nigraan_otp_token=${encodeURIComponent(out.otpToken)}; Path=/; Max-Age=300; SameSite=Lax`);
       }
-
-      res.setHeader('Set-Cookie', `nigraan_otp_token=${encodeURIComponent(otpToken)}; Path=/; Max-Age=300; SameSite=Lax`);
-      return sendJSON(res, 200, responsePayload);
+      return sendJSON(res, out.status, out.body);
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
