@@ -200,6 +200,7 @@ function readDB() {
       data.labs = data.labs.filter(l => !exLabSet.has(String(l.id || '').trim()));
     }
 
+    sanitizeAllQuestionTitles(data);
     return data;
   } catch (err) {
     console.error("Error reading database file, using fallback:", err);
@@ -293,6 +294,46 @@ function stripMongoId(obj) {
   const copy = { ...obj };
   delete copy._id;
   return copy;
+}
+
+function cleanQuestionTitle(raw, fallback = '') {
+  if (!raw || typeof raw !== 'string') return fallback;
+  let str = raw.trim();
+  for (let iter = 0; iter < 3; iter++) {
+    const before = str;
+    str = str.replace(/^(?:task\s*#?\s*\d+\s*[:\-–—\.]\s*)/i, '').trim();
+    str = str.replace(/^(?:(?:lab(?:\s*eval(?:uation)?)?|quiz(?:\s*evaluation)?|exam|assessment|midterm(?:\s*exam)?|final(?:\s*exam)?)\s*(?:no\.?|#)?\s*\d*)\s*(?:[:\-–—\.]\s*|\s+)/i, '').trim();
+    if (str === before) break;
+  }
+  return str || fallback;
+}
+
+function sanitizeAllQuestionTitles(data) {
+  if (!data || typeof data !== 'object') return;
+  if (Array.isArray(data.labs)) {
+    data.labs.forEach(lab => {
+      if (Array.isArray(lab.questions)) {
+        lab.questions.forEach(q => {
+          if (q.title) q.title = cleanQuestionTitle(q.title);
+        });
+      }
+    });
+  }
+  if (Array.isArray(data.quizzes)) {
+    data.quizzes.forEach(quiz => {
+      if (Array.isArray(quiz.questions)) {
+        quiz.questions.forEach(q => {
+          if (q.title) q.title = cleanQuestionTitle(q.title);
+          if (q.question) q.question = cleanQuestionTitle(q.question);
+        });
+      }
+    });
+  }
+  if (Array.isArray(data.question_bank)) {
+    data.question_bank.forEach(qb => {
+      if (qb.title) qb.title = cleanQuestionTitle(qb.title);
+    });
+  }
 }
 
 function hasCloudBlobStore() {
@@ -1044,6 +1085,8 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
         });
       }
 
+      sanitizeAllQuestionTitles(localData);
+
       const resolved = path.resolve(DB_FILE);
       const dir = path.dirname(resolved);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -1730,8 +1773,8 @@ function syncQuestionToBankRecord(db, opts = {}) {
   const rawType = String(q.type || 'coding').toLowerCase();
   const normalizedType = rawType === 'mcq' ? 'theory' : rawType;
   const topic = detectTopicForBank(q, opts.fallback_topic);
-  const cleanTitle = String(q.title || '').trim() ||
-    (opts.subject_name ? `${String(opts.subject_name).trim().slice(0, 32)} — ${stmt.slice(0, 44)}${stmt.length > 44 ? '...' : ''}` : stmt.slice(0, 60));
+  const cleanTitle = cleanQuestionTitle(String(q.title || '').trim()) ||
+    (stmt.length > 60 ? (stmt.slice(0, 57) + '...') : stmt);
   const parsedMarks = (q.marks !== undefined && q.marks !== null && q.marks !== '' && !isNaN(parseInt(q.marks, 10)))
     ? Math.max(0, parseInt(q.marks, 10))
     : 10;
@@ -3006,7 +3049,11 @@ async function requestListener(req, res) {
         utc_offset_minutes: resolvedTzOffset,
         grace_period_minutes: 0, // Zero grace period (Immediate Auto-Submit on timer expiry)
         instructions: data.instructions || "Strict exam lock active. Late submissions will be flagged.",
-        questions: data.questions || [],
+        questions: (data.questions || []).map(q => ({
+          ...q,
+          title: cleanQuestionTitle(q.title),
+          question: cleanQuestionTitle(q.question || q.statement || q.title || '')
+        })),
         created_at: new Date().toISOString(),
         is_active: true
       };
@@ -3911,7 +3958,12 @@ async function requestListener(req, res) {
         }
       }
 
-      targetQuiz.questions = questions || [];
+      const cleanedQuestions = (questions || []).map(q => ({
+        ...q,
+        title: cleanQuestionTitle(q.title),
+        question: cleanQuestionTitle(q.question || q.statement || q.title || '')
+      }));
+      targetQuiz.questions = cleanedQuestions;
       targetQuiz.updated_at = new Date().toISOString();
       signQuizRecord(targetQuiz);
 
@@ -7560,6 +7612,9 @@ async function requestListener(req, res) {
       };
 
       if (updatedLab.questions && updatedLab.questions.length > 0) {
+        updatedLab.questions.forEach(q => {
+          if (q.title) q.title = cleanQuestionTitle(q.title);
+        });
         updatedLab.total_marks = updatedLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       }
 
@@ -7689,7 +7744,7 @@ async function requestListener(req, res) {
 
       const updatedQuestion = {
         id: qId,
-        title: (question.title || `Task ${targetLab.questions.length + 1}`).trim(),
+        title: cleanQuestionTitle(question.title || `Task ${targetLab.questions.length + 1}`).trim(),
         type: question.type || 'coding',
         statement: (question.statement || "").trim(),
         starter_code: question.starter_code || "",
@@ -7797,8 +7852,11 @@ async function requestListener(req, res) {
         return sendJSON(res, 404, { success: false, message: "Target Lab not found." });
       }
 
-      targetLab.questions = questions;
-      targetLab.total_marks = questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      targetLab.questions = (questions || []).map(q => ({
+        ...q,
+        title: cleanQuestionTitle(q.title)
+      }));
+      targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       targetLab.updated_at = new Date().toISOString();
 
       await flushWriteDB(db, { collections: ['labs'] });

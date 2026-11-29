@@ -1701,6 +1701,26 @@
       "created_at": "2026-11-25T03:29:10.198Z",
       "updated_at": "2026-11-25T03:29:12.470Z",
       "photo_updated_at": "2026-11-25T03:29:12.470Z"
+    },
+    {
+      "id": "TCH-1795938057796",
+      "teacher_id": "TCH-1795938057796",
+      "username": "qb_pic_prof_1795938053949",
+      "full_name": "Temp Verification Professor",
+      "email": "qb_pic_prof_1795938053949@university.edu.pk",
+      "department": "Computer Science",
+      "phone": "",
+      "designation": "",
+      "profile_picture": "",
+      "avatar": "",
+      "avatar_url": "",
+      "role": "Instructor / Examiner",
+      "email_verified": true,
+      "password": "scrypt$a9ab6b7dd43d9a47b50243d1fe366094$5747e256fcff371150db349b37eb675d31cecff0a19d96e7128555ee2cac5508",
+      "created_at": "2026-11-29T07:40:57.796Z",
+      "updated_at": "2026-11-29T07:41:00.549Z",
+      "photo_updated_at": "2026-11-29T07:41:00.549Z",
+      "last_login": "2026-11-29T07:40:59.969Z"
     }
   ],
   "quizzes": [
@@ -3861,7 +3881,7 @@
       "subject_name": "Examination Paper",
       "teacher_name": "Faculty Instructor",
       "topic": "OOP & Classes",
-      "title": "Examination Paper — Which operator cannot be overloaded?",
+      "title": "Which operator cannot be overloaded?",
       "type": "theory",
       "statement": "Which operator cannot be overloaded?",
       "marks": 10,
@@ -3878,7 +3898,10 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "1",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-25T03:29:10.476Z"
+      "updated_at": "2026-11-29T07:40:57.720Z",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_id": ""
     },
     {
       "id": "QB-349369-850",
@@ -3887,7 +3910,7 @@
       "subject_name": "Examination Paper",
       "teacher_name": "Faculty Instructor",
       "topic": "Midterm Exam",
-      "title": "Examination Paper — Explain pass by reference in C++.",
+      "title": "Explain pass by reference in C++.",
       "type": "theory",
       "statement": "Explain pass by reference in C++.",
       "marks": 15,
@@ -3899,7 +3922,10 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "2",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-25T03:29:10.476Z"
+      "updated_at": "2026-11-29T07:40:57.720Z",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_id": ""
     },
     {
       "id": "QB-349369-281",
@@ -3908,7 +3934,7 @@
       "subject_name": "Examination Paper",
       "teacher_name": "Faculty Instructor",
       "topic": "Arrays & Pointers",
-      "title": "Examination Paper — Write a program to reverse an array.",
+      "title": "Write a program to reverse an array.",
       "type": "coding",
       "statement": "Write a program to reverse an array.",
       "marks": 25,
@@ -3920,7 +3946,10 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "3",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-11-25T03:29:10.476Z"
+      "updated_at": "2026-11-29T07:40:57.720Z",
+      "teacher_username": "",
+      "teacher_email": "",
+      "teacher_id": ""
     }
   ],
   "password_resets": {},
@@ -4852,23 +4881,36 @@
   },
   "excluded_quizzes": [
     "QUIZ-SCHED-714349",
-    "TEST-QB-QUIZ-1795577347526"
+    "TEST-QB-QUIZ-1795577347526",
+    "TEST-QB-QUIZ-1795938053949"
   ],
   "excluded_labs": [
-    "TEST-QB-LAB-1795577347526"
+    "TEST-QB-LAB-1795577347526",
+    "TEST-QB-LAB-1795938053949"
   ],
   "excluded_question_bank": [
     "QB-349086-690",
     "QB-349085-489",
     "QB-349470-236",
     "QB-349559-224",
-    "QB-349814-875"
+    "QB-349814-875",
+    "QB-057262-160",
+    "QB-057262-551",
+    "QB-057452-159",
+    "QB-057501-844",
+    "QB-057602-566"
   ],
   "excluded_question_bank_keys": [
     "COC-31::BSCS-3A::examautosynctheory_1795577347526: compare stack and queue time complexities.",
     "COC-31::BSCS-3A::examautosynccoding_1795577347526: implement binary search on sorted array in c++.",
     "COC-31::BSCS-3A::labautosyncinit_1795577347526: implement doubly linked list insertion at head.",
     "COC-31::BSCS-3A::labautosyncadd_1795577347526: implement circular queue using array.",
-    "COC-31::BSCS-3A::manualqbentry_1795577347526: implement merge sort recursively."
-  ]
+    "COC-31::BSCS-3A::manualqbentry_1795577347526: implement merge sort recursively.",
+    "COC-31::BSCS-3A::examautosynctheory_1795938053949: compare stack and queue time complexities.",
+    "COC-31::BSCS-3A::examautosynccoding_1795938053949: implement binary search on sorted array in c++.",
+    "COC-31::BSCS-3A::labautosyncinit_1795938053949: implement doubly linked list insertion at head.",
+    "COC-31::BSCS-3A::labautosyncadd_1795938053949: implement circular queue using array.",
+    "COC-31::BSCS-3A::manualqbentry_1795938053949: implement merge sort recursively."
+  ],
+  "exam_drafts": {}
 }

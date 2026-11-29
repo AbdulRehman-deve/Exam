@@ -3087,6 +3087,18 @@ int main() {
         .replace(/'/g, '&#39;');
     }
 
+    function cleanQuestionTitle(raw, fallback = '') {
+      if (!raw || typeof raw !== 'string') return fallback;
+      let str = raw.trim();
+      for (let iter = 0; iter < 3; iter++) {
+        const before = str;
+        str = str.replace(/^(?:task\s*#?\s*\d+\s*[:\-–—\.]\s*)/i, '').trim();
+        str = str.replace(/^(?:(?:lab(?:\s*eval(?:uation)?)?|quiz(?:\s*evaluation)?|exam|assessment|midterm(?:\s*exam)?|final(?:\s*exam)?)\s*(?:no\.?|#)?\s*\d*)\s*(?:[:\-–—\.]\s*|\s+)/i, '').trim();
+        if (str === before) break;
+      }
+      return str || fallback;
+    }
+
     // Toast helper
     function showToast(msg, icon = '✅') {
       const toast = document.getElementById('toast');
@@ -6747,9 +6759,9 @@ int main() {
             </div>
           `;
         } else if (q.type === 'coding') {
-          detailsHtml = `<div class="q-preview-code">${q.starter_code || '// C++ Code'}</div>`;
+          detailsHtml = '';
         } else if (q.type === 'theory') {
-          detailsHtml = `<div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;"><em>Hint/Starter: ${q.starter_text || 'Descriptive Answer'}</em></div>`;
+          detailsHtml = `<div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;"><em>Hint/Starter: ${escapeHtml(q.starter_text || 'Descriptive Answer')}</em></div>`;
         }
 
         return `
@@ -6763,7 +6775,7 @@ int main() {
                 <button class="btn btn-outline btn-sm" onclick="deleteQuestion(${q.id})" style="padding: 2px 7px; font-size: 0.75rem; color: var(--danger); border-color: rgba(239, 68, 68, 0.35);">🗑️ Delete</button>
               </div>
             </div>
-            <div class="q-text">Q${idx + 1}. ${q.question}</div>
+            <div class="q-text">Q${idx + 1}. ${escapeHtml(cleanQuestionTitle(q.question || q.title || ''))}</div>
             ${detailsHtml}
           </div>
         `;
@@ -11808,7 +11820,7 @@ int main() {
                   <div class="lab-question-top">
                     <div>
                       <div class="lab-question-title">
-                        <span>Task ${idx + 1}: ${escapeHtml(q.title || `Practical Problem #${idx + 1}`)}</span>
+                        <span>Task ${idx + 1}: ${escapeHtml(cleanQuestionTitle(q.title, q.statement ? (q.statement.length > 60 ? q.statement.slice(0, 57) + '...' : q.statement) : `Practical Problem #${idx + 1}`))}</span>
                         <span class="lab-type-pill ${typeClass}">${typeLabel}</span>
                         <span class="lab-marks-pill">${(q.marks !== undefined && q.marks !== null) ? q.marks : 5} Marks</span>
                       </div>
@@ -11833,19 +11845,6 @@ int main() {
                   <div style="font-size: 0.9rem; line-height: 1.55; color: var(--text-main); margin-bottom: 0.75rem;">
                     ${escapeHtml(q.statement || '').replace(/\n/g, '<br />')}
                   </div>
-
-                  <!-- Coding Starter Preview -->
-                  ${qType === 'coding' && q.starter_code ? `
-                    <div class="lab-code-preview">
-                      <div class="lab-code-preview-header">
-                        <span>💻 Dev-C++ Starter Boilerplate</span>
-                        <button type="button" class="btn btn-outline btn-sm" style="padding: 2px 7px; font-size: 0.7rem;" onclick="copyLabCode(this, ${idx})">
-                          📋 Copy
-                        </button>
-                      </div>
-                      <pre id="labCodeSnippet_${idx}" style="margin: 0; font-family: var(--font-code); font-size: 0.82rem; color: #a5b4fc;"><code>${escapeHtml(q.starter_code)}</code></pre>
-                    </div>
-                  ` : ''}
 
                   <!-- MCQ Choices Preview -->
                   ${qType === 'mcq' && q.options && q.options.length > 0 ? `
@@ -12076,10 +12075,10 @@ int main() {
       } else {
         const q = (lab.questions || []).find(item => Number(item.id) === Number(questionId));
         if (!q) return;
-        titleEl.innerText = `Edit: ${q.title || 'Practical Task'}`;
+        titleEl.innerText = `Edit: ${cleanQuestionTitle(q.title) || 'Practical Task'}`;
         submitBtn.innerText = '💾 Save Question Changes';
         idInput.value = q.id;
-        titleInput.value = q.title || '';
+        titleInput.value = cleanQuestionTitle(q.title) || '';
         typeSelect.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
         marksInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : '';
         hintsInput.value = q.hints || '';
@@ -12116,7 +12115,7 @@ int main() {
 
       let question = {
         id: qId ? Number(qId) : Date.now(),
-        title: title || `Task`,
+        title: cleanQuestionTitle(title) || `Task`,
         type: (type === 'mcq') ? 'theory' : type,
         marks,
         hints,
@@ -12314,7 +12313,7 @@ int main() {
             ${questions.map((q, idx) => `
               <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 14px; page-break-inside: avoid; background: #ffffff;">
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; margin-bottom: 8px;">
-                  <strong style="font-size: 13.5px; color: #0f172a;">Task #${idx + 1}: ${escapeHtml(q.title || `Practical Task #${idx + 1}`)}</strong>
+                  <strong style="font-size: 13.5px; color: #0f172a;">Task #${idx + 1}: ${escapeHtml(cleanQuestionTitle(q.title) || `Practical Task #${idx + 1}`)}</strong>
                   <div style="font-size: 12px; font-weight: 700; color: #4338ca;">
                     <span style="background: #e0e7ff; padding: 2px 8px; border-radius: 4px;">${escapeHtml(q.type === 'coding' ? 'Dev-C++ Coding' : (q.type === 'theory' ? 'Theory / Viva' : 'MCQ'))}</span>
                     <span style="margin-left: 6px;">[${(q.marks !== undefined && q.marks !== null) ? q.marks : 5} Marks]</span>
@@ -14152,7 +14151,7 @@ int main() {
                           </span>
                         </div>
                         <h4 style="margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--text-main);">
-                          ${escapeHtml(q.title || `Task on ${topicName}`)}
+                          ${escapeHtml(cleanQuestionTitle(q.title) || `Task on ${topicName}`)}
                         </h4>
                       </div>
 
@@ -14310,14 +14309,14 @@ int main() {
         const q = (classQbData && classQbData.find(item => item.id === qId)) || (questionBankData && questionBankData.find(item => item.id === qId));
         if (!q) return;
 
-        if (titleEl) titleEl.innerText = `✏️ Edit Question: ${q.title || 'Bank Item'}`;
+        if (titleEl) titleEl.innerText = `✏️ Edit Question: ${cleanQuestionTitle(q.title) || 'Bank Item'}`;
         if (submitBtn) submitBtn.innerText = '💾 Save Changes';
         if (idInput) idInput.value = q.id;
         if (courseInput) courseInput.value = q.course_code || targetCourseCode;
         if (classInput) classInput.value = q.class_section || targetClassName;
         if (topicInput) topicInput.value = q.topic || 'General Topics';
         if (typeSelect) typeSelect.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
-        if (titleInput) titleInput.value = q.title || '';
+        if (titleInput) titleInput.value = cleanQuestionTitle(q.title) || '';
         if (marksInput) marksInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : '10';
         if (stmtInput) stmtInput.value = q.statement || '';
         if (hintsInput) hintsInput.value = q.hints || '';
@@ -14413,7 +14412,7 @@ int main() {
       const targetLab = classLabs[chosenIdx];
       const newQuestion = {
         id: Date.now(),
-        title: q.title || 'Practical Task',
+        title: cleanQuestionTitle(q.title) || 'Practical Task',
         type: q.type || 'coding',
         statement: q.statement || '',
         marks: q.marks !== undefined ? q.marks : 10,
@@ -14678,7 +14677,7 @@ int main() {
                           </span>
                         </div>
                         <h4 style="margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--text-main);">
-                          ${escapeHtml(q.title || `Task on ${topicName}`)}
+                          ${escapeHtml(cleanQuestionTitle(q.title) || `Task on ${topicName}`)}
                         </h4>
                       </div>
 
@@ -14773,7 +14772,7 @@ int main() {
         if (clInput) clInput.value = q.class_section || 'BSCS-4A';
         if (tInput) tInput.value = q.topic || 'General Topics';
         if (tpInput) tpInput.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
-        if (tiInput) tiInput.value = q.title || '';
+        if (tiInput) tiInput.value = cleanQuestionTitle(q.title) || '';
         if (mInput) mInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : 10;
         if (sInput) sInput.value = q.statement || '';
         if (hInput) hInput.value = q.hints || '';
@@ -15274,7 +15273,7 @@ int main() {
                         ${hasStarterCode ? '<span class="qb-starter-pill"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg> Code Included</span>' : ''}
                       </div>
                       <div style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.3rem; line-height: 1.35;">
-                        ${escapeHtml(q.title || `Task on ${q.topic}`)}
+                        ${escapeHtml(cleanQuestionTitle(q.title) || `Task on ${q.topic}`)}
                       </div>
                       <div style="font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;">
                         ${escapeHtml(q.statement || '')}
@@ -15599,7 +15598,7 @@ int main() {
             const nextIdx = lab.questions.length + 1;
             lab.questions.push({
               id: Date.now() + Math.floor(Math.random() * 9000 + 1000),
-              title: q.title || `Task ${nextIdx}: ${q.topic}`,
+              title: cleanQuestionTitle(q.title) || `Task ${nextIdx}: ${q.topic}`,
               type: q.type === 'theory' ? 'theory' : (q.type === 'mcq' ? 'mcq' : 'coding'),
               marks: (q.marks !== undefined && q.marks !== null) ? q.marks : 10,
               statement: q.statement || '',
@@ -15644,7 +15643,7 @@ int main() {
               id: Date.now() + Math.floor(Math.random() * 9000 + 1000),
               type: q.type || 'coding',
               marks: (q.marks !== undefined && q.marks !== null) ? q.marks : 10,
-              question: q.statement || q.title,
+              question: cleanQuestionTitle(q.statement || q.title),
               starter_code: q.starter_code || '',
               starter_text: q.hints || '',
               options: q.options || [],

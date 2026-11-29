@@ -4143,6 +4143,18 @@ Press any key to continue . . .</div>
         .replace(/'/g, '&#039;');
     }
 
+    function cleanQuestionTitle(raw, fallback = '') {
+      if (!raw || typeof raw !== 'string') return fallback;
+      let str = raw.trim();
+      for (let iter = 0; iter < 3; iter++) {
+        const before = str;
+        str = str.replace(/^(?:task\s*#?\s*\d+\s*[:\-–—\.]\s*)/i, '').trim();
+        str = str.replace(/^(?:(?:lab(?:\s*eval(?:uation)?)?|quiz(?:\s*evaluation)?|exam|assessment|midterm(?:\s*exam)?|final(?:\s*exam)?)\s*(?:no\.?|#)?\s*\d*)\s*(?:[:\-–—\.]\s*|\s+)/i, '').trim();
+        if (str === before) break;
+      }
+      return str || fallback;
+    }
+
     let studentHistoryRecords = [];
 
     // Switch between Briefing Tabs (Exam Gate vs Academic History vs Labs Question)
@@ -5009,7 +5021,7 @@ int main() {
             id: q.id || `lab-${lab.id}-q${idx}`,
             lab_id: lab.id,
             lab_number: lab.lab_number || `Lab Task`,
-            title: q.title || `Practical Task ${idx + 1}`,
+            title: cleanQuestionTitle(q.title) || `Practical Task ${idx + 1}`,
             category: 'algorithms',
             category_label: `${lab.course_code || 'CS-201'} • ${lab.lab_number || 'Lab'}`,
             difficulty: 'faculty',
@@ -5018,7 +5030,7 @@ int main() {
             description: q.description || q.question || 'Dev-C++ practical implementation.',
             sample_input: q.sample_input || '',
             sample_output: q.sample_output || '',
-            starter_code: q.starter_code || `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Task: ${q.title || 'Practical Task'}\n    return 0;\n}`
+            starter_code: q.starter_code || `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Task: ${cleanQuestionTitle(q.title) || 'Practical Task'}\n    return 0;\n}`
           };
           qMap.set(item.id, item);
         });
@@ -5431,7 +5443,7 @@ int main() {
         const qId = q.id || `lab-${studentCurrentLab.id}-q${idx}`;
         const starterCode = q.starter_code || `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Solution for Task ${idx + 1}\n    cout << "Hello World" << endl;\n    return 0;\n}`;
         const marks = (q.marks !== undefined && q.marks !== null && q.marks !== '') ? q.marks : null;
-        const qTitle = q.title || `Practical Task 0${idx + 1}`;
+        const qTitle = cleanQuestionTitle(q.title) || `Practical Task 0${idx + 1}`;
 
         return `
           <div class="lab-question-card">
