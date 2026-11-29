@@ -184,7 +184,9 @@ function request(method, reqPath, body) {
     const html = fs.readFileSync(STUDENT_PORTAL_PATH, 'utf8');
     assert(html.includes('function getCachedStudentProfileRecord('), 'Includes shared cached profile lookup helper');
     assert(html.includes('function applyStudentProfileToUI('), 'Includes applyStudentProfileToUI helper');
-    assert(html.includes("const section = currentAuthMode === 'register' ? (rawSectionInput || 'BSCS-4A') : '';"), 'requestStudentOTP ignores hidden registration section input during login');
+    assert(html.includes('id="studentSectionInput" class="split-input-control" placeholder="e.g. BSCS-4A"'), 'studentSectionInput has placeholder e.g. BSCS-4A');
+    assert(!html.includes('id="studentSectionInput" class="split-input-control" placeholder="BSCS-4A"\n                      value="BSCS-4A"'), 'studentSectionInput has no hardcoded value');
+    assert(html.includes('id="studentDeptInput" class="split-input-control" placeholder="e.g. Computer Science"'), 'studentDeptInput has placeholder e.g. Computer Science');
     assert(html.includes('studentSession.section_updated_at ='), 'Tracks section_updated_at across login & profile saves');
     assert(html.includes('if (isFallback)'), 'initCandidateDashboard guards against fallback BSCS-4A overwrite');
     assert(html.includes('if (!isFallback)'), 'openStudentProfileModal guards against fallback BSCS-4A overwrite');

@@ -2447,7 +2447,7 @@ int main() {
         <div class="form-group">
           <label for="subjectModalDept">Academic Department *</label>
           <input type="text" id="subjectModalDept" class="form-control" placeholder="e.g. Computer Science"
-            value="Computer Science" required />
+            required />
         </div>
 
         <div class="form-group">
@@ -5848,7 +5848,7 @@ int main() {
           student_name: s.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
           email: email || studentInfo.email || '',
           avatar: s.avatar || s.profile_picture || studentInfo.avatar || studentInfo.profile_picture || '',
-          class_section: s.class_section || s.section || studentInfo.section || 'BSCS-4A',
+          class_section: s.class_section || s.section || studentInfo.section || '',
           course_code: s.course_code || 'CS-201',
           quiz_id: s.quiz_id || '',
           quiz_title: s.quiz_title || currentQuiz?.title || 'Examination',
@@ -5900,7 +5900,7 @@ int main() {
           student_name: sub.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
           email: email || studentInfo.email || '',
           avatar: studentInfo.avatar || studentInfo.profile_picture || '',
-          class_section: sub.class_section || sub.section || studentInfo.section || 'BSCS-4A',
+          class_section: sub.class_section || sub.section || studentInfo.section || '',
           course_code: sub.course_code || (matchedQuiz && matchedQuiz.course_code) || 'CS-201',
           quiz_id: sub.quiz_id || '',
           quiz_title: sub.quiz_title || sub.title || (matchedQuiz && matchedQuiz.title) || 'Examination',
@@ -6656,7 +6656,7 @@ int main() {
         id: currentQuiz?.id || 'QUIZ-CS201',
         title,
         course_code: courseCode,
-        class_section: currentExamClass ? currentExamClass.name : (currentQuiz?.class_section || 'BSCS-4A'),
+        class_section: currentExamClass ? currentExamClass.name : (currentQuiz?.class_section || ''),
         duration_minutes: duration,
         access_code: accessCode,
         exam_date: examDate,
@@ -7439,7 +7439,7 @@ int main() {
       if (existingExam) {
         currentQuiz = existingExam;
       } else {
-        const clsName = currentExamClass ? currentExamClass.name : 'BSCS-4A';
+        const clsName = currentExamClass ? currentExamClass.name : (currentQuiz?.class_section || '');
         currentQuiz = {
           id: `QUIZ-${Date.now().toString().slice(-6)}`,
           title: `${currentExamSubject.code}: ${currentExamSubject.name} Examination`,
@@ -7647,7 +7647,7 @@ int main() {
     }
 
     function createNewExamDraftForActiveSubject() {
-      const clsName = currentExamClass ? currentExamClass.name : 'BSCS-4A';
+      const clsName = currentExamClass ? currentExamClass.name : (currentQuiz?.class_section || '');
       const subjCode = currentExamSubject ? currentExamSubject.code : 'CS-201';
       const subjName = currentExamSubject ? currentExamSubject.name : 'Course';
 
@@ -9261,7 +9261,7 @@ int main() {
       const sub = (submissionsList || []).find(s => s.id === subId) || (allLabSubmissions || []).find(s => s.id === subId);
       if (!sub) return;
 
-      const subSec = sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentSubClass && currentSubClass.name) || (currentQuiz && currentQuiz.class_section) || 'BSCS-4A';
+      const subSec = sub.class_section || sub.section || (studentsList.find(s => s.student_id === sub.student_id)?.section) || (currentSubClass && currentSubClass.name) || (currentQuiz && currentQuiz.class_section) || '';
       document.getElementById('gradeModalTitle').innerText = `Evaluation: ${sub.student_name} (${sub.student_id})`;
       document.getElementById('gradeModalSub').innerText = `Section: ${subSec} | Submitted: ${new Date(sub.submitted_at || sub.created_at).toLocaleString()} | Status: ${sub.submission_status || 'Submitted'}`;
 
@@ -9978,7 +9978,7 @@ int main() {
       document.getElementById('newStudentName').value = '';
       document.getElementById('newStudentEmail').value = '';
       const secInput = document.getElementById('newStudentSection');
-      if (secInput) secInput.value = 'BSCS-4A';
+      if (secInput) secInput.value = (currentLabClass && currentLabClass.name) ? currentLabClass.name : '';
       openModal('studentModal');
     }
 
@@ -9988,7 +9988,7 @@ int main() {
       const email = document.getElementById('newStudentEmail').value.trim();
       const department = document.getElementById('newStudentDept').value.trim();
       const secInput = document.getElementById('newStudentSection');
-      const section = secInput ? secInput.value.trim() : 'BSCS-4A';
+      const section = (secInput && secInput.value.trim()) ? secInput.value.trim().toUpperCase() : ((currentLabClass && currentLabClass.name) ? currentLabClass.name : '');
 
       if (!student_id || !full_name || !email) {
         alert('Please fill out all required fields.');
@@ -11916,7 +11916,7 @@ int main() {
         numInput.value = `Lab 0${labsList.length + 1}`;
         courseInput.value = currentLabSubject ? currentLabSubject.code : (currentQuiz?.course_code ? currentQuiz.course_code.split(' ')[0] : 'CS-201');
         titleInput.value = '';
-        secInput.value = currentLabClass ? currentLabClass.name : (currentQuiz?.class_section || 'BSCS-4A');
+        secInput.value = currentLabClass ? currentLabClass.name : (currentQuiz?.class_section || '');
         durInput.value = '90';
         descInput.value = '';
       } else {
@@ -14667,7 +14667,7 @@ int main() {
                         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem;">
                           ${typeBadge}
                           <span style="font-size: 0.74rem; background: rgba(99, 102, 241, 0.15); color: #818cf8; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
-                            ${escapeHtml(q.course_code || 'CS-301')} · ${escapeHtml(q.class_section || 'BSCS-4A')}
+                            ${escapeHtml(q.course_code || 'CS-301')}${q.class_section ? ` · ${escapeHtml(q.class_section)}` : ''}
                           </span>
                           <span style="font-size: 0.74rem; color: var(--text-muted); background: var(--bg-card); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border-subtle);">
                             🎯 ${q.marks !== undefined ? q.marks : 10} Points
@@ -14769,7 +14769,7 @@ int main() {
         const scInput = document.getElementById('qbEntryStarterCode');
 
         if (cInput) cInput.value = q.course_code || 'CS-301';
-        if (clInput) clInput.value = q.class_section || 'BSCS-4A';
+        if (clInput) clInput.value = q.class_section || (currentLabClass?.name) || '';
         if (tInput) tInput.value = q.topic || 'General Topics';
         if (tpInput) tpInput.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
         if (tiInput) tiInput.value = cleanQuestionTitle(q.title) || '';
@@ -14787,7 +14787,7 @@ int main() {
         if (idInput) idInput.value = '';
 
         const activeCourse = currentLabSubject?.code || (currentQuiz?.course_code) || 'CS-301';
-        const activeClass = currentLabClass?.name || (currentQuiz?.class_section) || 'BSCS-4A';
+        const activeClass = currentLabClass?.name || (currentQuiz?.class_section) || '';
 
         const cInput = document.getElementById('qbEntryCourse');
         const clInput = document.getElementById('qbEntryClass');
@@ -14994,7 +14994,7 @@ int main() {
       const subEl = document.getElementById('qbImportModalSubtitle');
 
       if (titleEl) titleEl.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary-light); vertical-align: -3px; margin-right: 6px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Import Questions into Lab: ${escapeHtml(lab?.lab_number || 'Practical Lab')}`;
-      if (subEl) subEl.innerText = `Adding tasks to ${lab?.course_code || 'CS-301'} (${lab?.class_section || 'BSCS-4A'}) - ${lab?.title || ''}`;
+      if (subEl) subEl.innerText = `Adding tasks to ${lab?.course_code || 'CS-301'}${lab?.class_section ? ` (${lab.class_section})` : ''} - ${lab?.title || ''}`;
 
       openModal('modalImportFromBank');
 
@@ -15037,7 +15037,7 @@ int main() {
       const subEl = document.getElementById('qbImportModalSubtitle');
 
       if (titleEl) titleEl.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary-light); vertical-align: -3px; margin-right: 6px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Import Questions into Examination`;
-      if (subEl) subEl.innerText = `Adding questions to ${currentQuiz?.course_code || 'CS-201'} (${currentQuiz?.class_section || 'BSCS-4A'}) - ${currentQuiz?.title || 'Exam'}`;
+      if (subEl) subEl.innerText = `Adding questions to ${currentQuiz?.course_code || 'CS-201'}${currentQuiz?.class_section ? ` (${currentQuiz.class_section})` : ''} - ${currentQuiz?.title || 'Exam'}`;
 
       openModal('modalImportFromBank');
 

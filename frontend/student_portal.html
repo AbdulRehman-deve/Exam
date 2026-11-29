@@ -336,13 +336,11 @@
                 <div class="split-input-row-2">
                   <div class="split-input-group">
                     <label for="studentSectionInput">Class Section</label>
-                    <input type="text" id="studentSectionInput" class="split-input-control" placeholder="BSCS-4A"
-                      value="BSCS-4A">
+                    <input type="text" id="studentSectionInput" class="split-input-control" placeholder="e.g. BSCS-4A">
                   </div>
                   <div class="split-input-group">
                     <label for="studentDeptInput">Department</label>
-                    <input type="text" id="studentDeptInput" class="split-input-control" placeholder="Computer Science"
-                      value="Computer Science">
+                    <input type="text" id="studentDeptInput" class="split-input-control" placeholder="e.g. Computer Science">
                   </div>
                 </div>
               </div>
@@ -3597,8 +3595,8 @@ Press any key to continue . . .</div>
       const phone = (document.getElementById('studentPhoneInput')?.value || '').trim();
       const rawSectionInput = (document.getElementById('studentSectionInput')?.value || '').trim();
       const rawDeptInput = (document.getElementById('studentDeptInput')?.value || '').trim();
-      const section = currentAuthMode === 'register' ? (rawSectionInput || 'BSCS-4A') : '';
-      const department = currentAuthMode === 'register' ? (rawDeptInput || 'Computer Science') : '';
+      const section = rawSectionInput;
+      const department = rawDeptInput || (currentAuthMode === 'register' ? 'Computer Science' : '');
       const alertBox = document.getElementById('loginAlert');
       const btn = document.getElementById('btnRequestOtp');
 
@@ -3668,7 +3666,7 @@ Press any key to continue . . .</div>
 
           if (regRes.status === 200 && regData.success) {
             const regStudent = regData.student || {};
-            const confirmedSection = (regStudent.section || section || 'BSCS-4A').trim();
+            const confirmedSection = (regStudent.section || section || '').trim();
             const confirmedDept = (regStudent.department || department || 'Computer Science').trim();
             const confirmedSectionTs = regStudent.section_updated_at || regStudent.updated_at || new Date().toISOString();
             // Permanently cache registered student profile in localStorage
@@ -3884,7 +3882,7 @@ Press any key to continue . . .</div>
                     email: email,
                     phone: cachedProfile.phone,
                     phone_number: cachedProfile.phone,
-                    section: (cachedProfile && cachedProfile.section) || effectiveSection || 'BSCS-4A',
+                    section: (cachedProfile && cachedProfile.section) || effectiveSection || '',
                     department: (cachedProfile && cachedProfile.department) || effectiveDept || 'Computer Science'
                   })
                 });
@@ -3931,7 +3929,7 @@ Press any key to continue . . .</div>
       const rawSectionInput = (document.getElementById('studentSectionInput')?.value || '').trim();
       const rawDeptInput = (document.getElementById('studentDeptInput')?.value || '').trim();
       const section = currentAuthMode === 'register'
-        ? (rawSectionInput || 'BSCS-4A')
+        ? rawSectionInput
         : ((currentCandidateData && currentCandidateData.section) || (cachedProfile && cachedProfile.section) || '');
       const department = currentAuthMode === 'register'
         ? (rawDeptInput || 'Computer Science')
@@ -4090,7 +4088,7 @@ Press any key to continue . . .</div>
           const locSecTs = new Date((cachedProfile && (cachedProfile.section_updated_at || cachedProfile.updated_at)) || 0).getTime();
           const resolvedSection = (locSec && locSecTs > srvSecTs)
             ? locSec
-            : (srvSec || locSec || 'BSCS-4A');
+            : (srvSec || locSec || '');
 
           studentSession.section = resolvedSection;
           studentSession.class_section = resolvedSection;
@@ -5398,7 +5396,7 @@ int main() {
           lab_number: `Lab 0${synthIndex + 1}`,
           title: synthTitles[synthIndex] || 'Practical Laboratory Module',
           course_code: studentCurrentSubject?.code || 'CS-201',
-          class_section: studentCurrentClass?.name || 'BSCS-4A',
+          class_section: studentCurrentClass?.name || studentSession?.section || '',
           duration_minutes: 90,
           description: 'Hands-on C++ practical laboratory assignments and exercises.',
           questions: (DEFAULT_LAB_QUESTIONS.slice(synthIndex * 2, (synthIndex * 2) + 2)).length > 0
@@ -5421,7 +5419,7 @@ int main() {
       const title = document.getElementById('studentQuestionsLabTitle');
       const desc = document.getElementById('studentQuestionsLabDesc');
 
-      if (badge) badge.innerText = `${studentCurrentLab.lab_number || 'Lab'}: ${studentCurrentSubject ? studentCurrentSubject.code : 'CS-201'} (${studentCurrentClass ? studentCurrentClass.name : 'BSCS-4A'})`;
+      if (badge) badge.innerText = `${studentCurrentLab.lab_number || 'Lab'}: ${studentCurrentSubject ? studentCurrentSubject.code : 'CS-201'}${studentCurrentClass ? ` (${studentCurrentClass.name})` : (studentSession?.section ? ` (${studentSession.section})` : '')}`;
       if (title) title.innerText = studentCurrentLab.title || 'Laboratory Programming Tasks';
       if (desc) desc.innerText = studentCurrentLab.description || 'Solve the assigned C++ tasks in the built-in compiler, run test cases, and verify output.';
 
@@ -5944,7 +5942,7 @@ int main() {
       const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
       const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
         (studentSession && studentSession.section) ||
-        'BSCS-4A';
+        '';
 
       try {
         const res = await fetch('/api/labs/submissions/save-question', {
@@ -6143,7 +6141,7 @@ int main() {
       const studentEmail = (studentSession && studentSession.email) || `${studentRoll.toLowerCase()}@university.edu.pk`;
       const studentSection = (studentCurrentClass && studentCurrentClass.name) ||
         (studentSession && studentSession.section) ||
-        'BSCS-4A';
+        '';
 
       try {
         const res = await fetch('/api/labs/submissions/submit-lab', {
@@ -6401,8 +6399,8 @@ int main() {
             session_token: studentSession.session_token,
             student_name: studentSession.student_name,
             email: studentSession.email,
-            section: studentSession.section || 'BSCS-4A',
-            class_section: studentSession.section || 'BSCS-4A',
+            section: studentSession.section || '',
+            class_section: studentSession.section || '',
             quiz_id: null,
             quiz_title: null,
             course_code: null,
@@ -6510,7 +6508,7 @@ int main() {
     function persistStudentSessionLocally() {
       if (!studentSession) return;
       try {
-        const resolvedSection = (studentSession.section || '').trim() || 'BSCS-4A';
+        const resolvedSection = (studentSession.section || '').trim();
         studentSession.section = resolvedSection;
         studentSession.class_section = resolvedSection;
         localStorage.setItem('nigraan_student_session', JSON.stringify(studentSession));
@@ -6540,7 +6538,7 @@ int main() {
     function applyStudentProfileToUI() {
       if (!studentSession) return;
       const name = studentSession.student_name || 'Candidate';
-      const resolvedSection = (studentSession.section || '').trim() || 'BSCS-4A';
+      const resolvedSection = (studentSession.section || '').trim();
       const resolvedDept = (studentSession.department || '').trim() || 'Computer Science';
 
       const briefName = document.getElementById('briefingStudentName');
@@ -6553,14 +6551,14 @@ int main() {
       const heroId = document.getElementById('heroStudentId');
       if (heroId) heroId.innerText = studentSession.student_id || '';
       const heroSec = document.getElementById('heroStudentSection');
-      if (heroSec) heroSec.innerText = `Section: ${resolvedSection}`;
+      if (heroSec) heroSec.innerText = resolvedSection ? `Section: ${resolvedSection}` : '';
       const heroDept = document.getElementById('heroStudentDept');
       if (heroDept) heroDept.innerText = resolvedDept;
       const heroEmail = document.getElementById('heroStudentEmail');
       if (heroEmail) heroEmail.innerText = studentSession.email || '';
 
       const regSecEl = document.getElementById('studentSectionInput');
-      if (regSecEl) regSecEl.value = resolvedSection;
+      if (regSecEl && resolvedSection && currentAuthMode !== 'register' && !regSecEl.value) regSecEl.value = resolvedSection;
       const profSecEl = document.getElementById('profileSection');
       if (profSecEl && document.activeElement !== profSecEl) {
         const modal = document.getElementById('studentProfileModal');
@@ -6587,7 +6585,7 @@ int main() {
 
       const initialFullName = studentSession.student_name || '';
       const initialEmail = studentSession.email || '';
-      const initialSection = (studentSession.section || '').trim() || 'BSCS-4A';
+      const initialSection = (studentSession.section || '').trim();
       const initialDept = studentSession.department || 'Computer Science';
       const initialPhone = cachedPhone || '';
 
@@ -6968,7 +6966,7 @@ int main() {
                   student_id: studentSession.student_id,
                   full_name: studentSession.student_name || srv.full_name || 'Student',
                   email: studentSession.email || srv.email,
-                  section: studentSession.section || cachedLocalSection || 'BSCS-4A',
+                  section: studentSession.section || cachedLocalSection || '',
                   department: studentSession.department || 'Computer Science',
                   phone: studentSession.phone || cachedLocalPhone || '',
                   phone_number: studentSession.phone || cachedLocalPhone || ''
@@ -7747,7 +7745,7 @@ int main() {
           <td>
             <div style="margin-bottom: 3px;">${typeBadge}</div>
             <div style="font-weight: 600; color: var(--text-secondary); font-size: 0.82rem;">${escapeHtml(rec.teacher_name || 'Course Faculty')}</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(rec.class_section || 'BSCS-4A')}</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(rec.class_section || '')}</div>
           </td>
           <td style="font-size: 0.82rem; color: var(--text-muted); white-space: nowrap;">
             📅 ${dateStr}
@@ -8079,7 +8077,7 @@ int main() {
       const candName = rec.student_name || studentSession?.student_name || 'Candidate';
       const candRoll = rec.student_id || studentSession?.student_id || 'FA22-BCS-001';
       const candEmail = rec.student_email || studentSession?.email || (typeof currentCandidateData !== 'undefined' && currentCandidateData?.email) || 'student@university.edu.pk';
-      const candSec = rec.class_section || rec.section || studentSession?.section || 'BSCS-4A';
+      const candSec = rec.class_section || rec.section || studentSession?.section || '';
       const candDept = rec.department || studentSession?.department || 'Computer Science';
       const candSubject = rec.course_code || rec.quiz_title || 'CS-201 Computer Science';
 
@@ -11950,7 +11948,7 @@ ${doc.innerHTML}
               session_token: studentSession.session_token,
               student_name: studentSession.student_name,
               email: studentSession.email,
-              section: studentSession.section || currentQuiz.class_section || 'BSCS-4A',
+              section: studentSession.section || currentQuiz.class_section || '',
               quiz_title: currentQuiz.title,
               course_code: currentQuiz.course_code,
               access_code: currentQuiz.access_code
@@ -11983,7 +11981,7 @@ ${doc.innerHTML}
             session_token: studentSession.session_token,
             student_name: studentSession.student_name,
             email: studentSession.email,
-            section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
+            section: studentSession.section || currentQuiz?.class_section || '',
             quiz_id: currentQuiz.id,
             quiz_title: currentQuiz.title,
             course_code: currentQuiz.course_code,
@@ -12161,8 +12159,8 @@ ${doc.innerHTML}
           session_token: studentSession.session_token,
           student_name: studentSession.student_name,
           email: studentSession.email,
-          section: studentSession.section || 'BSCS-4A',
-          class_section: studentSession.section || 'BSCS-4A',
+          section: studentSession.section || '',
+          class_section: studentSession.section || '',
           quiz_id: currentQuiz?.id || null,
           quiz_title: currentQuiz?.title || null,
           course_code: currentQuiz?.course_code || null,
@@ -12763,7 +12761,7 @@ ${doc.innerHTML}
         session_token: studentSession.session_token,
         student_name: studentSession.student_name,
         student_email: studentSession.email,
-        class_section: studentSession.section || quizSnapshot?.class_section || 'BSCS-4A',
+        class_section: studentSession.section || quizSnapshot?.class_section || '',
         quiz_id: quizSnapshot?.id || 'QUIZ-CS201',
         quiz_title: quizSnapshot?.title || 'Midterm Examination',
         course_code: quizSnapshot?.course_code || 'CS-201',
@@ -12798,7 +12796,7 @@ ${doc.innerHTML}
             ...data.submission,
             student_name: studentSession.student_name,
             student_email: studentSession.email,
-            class_section: studentSession.section || quizSnapshot?.class_section || 'BSCS-4A',
+            class_section: studentSession.section || quizSnapshot?.class_section || '',
             department: studentSession.department || 'Computer Science',
             course_code: quizSnapshot?.course_code || 'CS-201',
             quiz_title: quizSnapshot?.title || 'Midterm Examination',
@@ -12895,10 +12893,6 @@ ${doc.innerHTML}
             if (lastEmail) {
               const emailEl = document.getElementById('studentEmailInput');
               if (emailEl && !emailEl.value) emailEl.value = lastEmail;
-            }
-            if (cached && cached.section) {
-              const secEl = document.getElementById('studentSectionInput');
-              if (secEl && (!secEl.value || secEl.value.trim() === 'BSCS-4A')) secEl.value = cached.section;
             }
           } catch (e) {}
         }
