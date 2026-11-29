@@ -6367,8 +6367,9 @@ int main() {
         if (!studentSession || !studentSession.student_id) return;
         const examScreen = document.getElementById('screenExam');
         const isInExam = examScreen && examScreen.classList.contains('active');
-        if (isInExam) return; // In-exam 5s interval handles it
+        if (isInExam) return; // In-exam 5s interval handles active exam telemetry
 
+        // Background portal heartbeat must report candidate as ONLINE (not actively writing an exam)
         fetch('/api/session/heartbeat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -6379,15 +6380,15 @@ int main() {
             email: studentSession.email,
             section: studentSession.section || 'BSCS-4A',
             class_section: studentSession.section || 'BSCS-4A',
-            quiz_id: currentQuiz?.id || null,
-            quiz_title: currentQuiz?.title || null,
-            course_code: currentQuiz?.course_code || null,
-            access_code: currentQuiz?.access_code || null,
-            teacher_username: currentQuiz?.teacher_username || null,
-            teacher_email: currentQuiz?.teacher_email || null,
-            teacher_name: currentQuiz?.teacher_name || null,
+            quiz_id: null,
+            quiz_title: null,
+            course_code: null,
+            access_code: null,
+            teacher_username: null,
+            teacher_email: null,
+            teacher_name: null,
             in_exam: false,
-            exam_status: currentQuiz ? 'IN_PROGRESS' : 'ONLINE'
+            exam_status: 'ONLINE'
           })
         }).catch(() => {});
       };
@@ -12124,7 +12125,9 @@ ${doc.innerHTML}
 
     // Send Heartbeat & Auto-Save to Server (Synchronizes Telemetry & Teacher Commands)
     async function sendHeartbeatAndSave(violationIncident = null) {
-      if (!studentSession) return;
+      const examScreen = document.getElementById('screenExam');
+      const isInExamScreen = examScreen && examScreen.classList.contains('active');
+      if (!studentSession || !isInExamScreen || !currentQuiz) return;
       try {
         saveExamDraftLocally();
         const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "";
@@ -12725,20 +12728,22 @@ ${doc.innerHTML}
       clearInterval(countdownInterval);
       clearInterval(autoSaveInterval);
       countdownInterval = null;
+      autoSaveInterval = null;
       screenLeaveTimestamp = null;
       isTimerFrozen = false;
       const frozenOverlayEl = document.getElementById('examFrozenOverlay');
       if (frozenOverlayEl) frozenOverlayEl.style.display = 'none';
 
+      const quizSnapshot = currentQuiz ? { ...currentQuiz } : null;
       const payload = {
         student_id: studentSession.student_id,
         session_token: studentSession.session_token,
         student_name: studentSession.student_name,
         student_email: studentSession.email,
-        class_section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
-        quiz_id: currentQuiz?.id || 'QUIZ-CS201',
-        quiz_title: currentQuiz?.title || 'Midterm Examination',
-        course_code: currentQuiz?.course_code || 'CS-201',
+        class_section: studentSession.section || quizSnapshot?.class_section || 'BSCS-4A',
+        quiz_id: quizSnapshot?.id || 'QUIZ-CS201',
+        quiz_title: quizSnapshot?.title || 'Midterm Examination',
+        course_code: quizSnapshot?.course_code || 'CS-201',
         answers: studentAnswers,
         dev_cpp_code: document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : "",
         elapsed_seconds: elapsedSeconds,
@@ -12747,6 +12752,9 @@ ${doc.innerHTML}
         violations_count: studentViolationLogs.length,
         violation_logs: studentViolationLogs
       };
+
+      // Clear active exam reference immediately so background heartbeats never treat submitted exam as IN_PROGRESS
+      currentQuiz = null;
 
       try {
         const res = await fetch('/api/exam/submit', {
@@ -12767,24 +12775,24 @@ ${doc.innerHTML}
             ...data.submission,
             student_name: studentSession.student_name,
             student_email: studentSession.email,
-            class_section: studentSession.section || currentQuiz?.class_section || 'BSCS-4A',
+            class_section: studentSession.section || quizSnapshot?.class_section || 'BSCS-4A',
             department: studentSession.department || 'Computer Science',
-            course_code: currentQuiz?.course_code || 'CS-201',
-            quiz_title: currentQuiz?.title || 'Midterm Examination',
-            teacher_name: currentQuiz?.teacher_name || 'Course Instructor',
-            questions: currentQuiz?.questions || [],
-            total_exam_marks: currentQuiz?.total_marks || (currentQuiz?.questions || []).reduce((s, q) => s + (parseInt(q.marks, 10) || 0), 0) || 50
+            course_code: quizSnapshot?.course_code || 'CS-201',
+            quiz_title: quizSnapshot?.title || 'Midterm Examination',
+            teacher_name: quizSnapshot?.teacher_name || 'Course Instructor',
+            questions: quizSnapshot?.questions || [],
+            total_exam_marks: quizSnapshot?.total_marks || (quizSnapshot?.questions || []).reduce((s, q) => s + (parseInt(q.marks, 10) || 0), 0) || 50
           };
           studentHistoryRecords.unshift(currentViewedSubmission);
         }
 
         // Clear student-scoped draft keys after successful submission
         try {
-          if (currentQuiz && currentQuiz.id) {
-            localStorage.removeItem(getScopedStudentStorageKey('nigraan_exam_draft', currentQuiz.id));
-            localStorage.removeItem(getScopedStudentStorageKey('exam_word', currentQuiz.id));
-            localStorage.removeItem(getScopedStudentStorageKey('exam_excel', currentQuiz.id));
-            localStorage.removeItem(getScopedStudentStorageKey('exam_ppt', currentQuiz.id));
+          if (quizSnapshot && quizSnapshot.id) {
+            localStorage.removeItem(getScopedStudentStorageKey('nigraan_exam_draft', quizSnapshot.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_word', quizSnapshot.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_excel', quizSnapshot.id));
+            localStorage.removeItem(getScopedStudentStorageKey('exam_ppt', quizSnapshot.id));
           }
         } catch (e) {}
 

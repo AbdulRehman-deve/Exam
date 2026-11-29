@@ -317,16 +317,34 @@ function blobKeyHash(val) {
   return `${safe}_${h}`;
 }
 
+const blobDocCache = new Map();
+
+function sanitizeActiveSessionForCloud(sess) {
+  if (!sess || typeof sess !== 'object') return sess;
+  const copy = stripMongoId(sess);
+  delete copy._blobSyncedAt;
+  copy._syncedFromCloud = true;
+  return copy;
+}
+
 async function cloudBlobPutJson(pathname, obj) {
   const sdk = getBlobClient();
   if (!sdk || typeof sdk.put !== 'function' || !pathname) return null;
   try {
-    return await sdk.put(pathname, JSON.stringify(stripMongoId(obj)), {
+    const cleanObj = stripMongoId(obj);
+    const putRes = await sdk.put(pathname, JSON.stringify(cleanObj), {
       access: 'private',
       allowOverwrite: true,
       addRandomSuffix: false,
       contentType: 'application/json'
     });
+    const ts = putRes && putRes.uploadedAt ? new Date(putRes.uploadedAt).getTime() : 0;
+    if (ts > 0) {
+      blobDocCache.set(pathname, { doc: cleanObj, uploadedAtMs: ts });
+    } else {
+      blobDocCache.delete(pathname);
+    }
+    return putRes;
   } catch (e) {
     console.warn(`⚠️ Cloud Blob write warning [${pathname}]:`, e.message);
     return null;
@@ -351,6 +369,7 @@ async function cloudBlobDel(pathOrArr) {
   if (!sdk || typeof sdk.del !== 'function' || !pathOrArr) return;
   const paths = Array.isArray(pathOrArr) ? pathOrArr.filter(Boolean) : [pathOrArr];
   if (paths.length === 0) return;
+  paths.forEach(p => blobDocCache.delete(p));
   try {
     await sdk.del(paths);
   } catch (e) {}
@@ -545,6 +564,31 @@ async function autoStoreToCloudBlob(data, options = {}) {
     }));
   }
 
+  if (shouldSync('active_sessions')) {
+    const activeMap = (data.active_sessions && typeof data.active_sessions === 'object') ? data.active_sessions : {};
+    const delSet = new Set((options.deletedActiveSessionIds || []).map(id => String(id || '').trim().toUpperCase()).filter(Boolean));
+    delSet.forEach(sid => {
+      delPaths.push(`nigraan-db/active_sessions/${blobKeyHash(sid)}.json`);
+    });
+    if (Array.isArray(options.extraDeleteBlobPaths)) {
+      options.extraDeleteBlobPaths.forEach(p => { if (p) delPaths.push(p); });
+    }
+    const targetIds = Array.isArray(options.activeSessionStudentIds) && options.activeSessionStudentIds.length > 0
+      ? options.activeSessionStudentIds.map(id => String(id || '').trim().toUpperCase()).filter(Boolean)
+      : Object.keys(activeMap).filter(sid => {
+          const s = activeMap[sid];
+          if (!s) return false;
+          const ts = new Date(s.last_heartbeat || s.started_at || 0).getTime();
+          return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) <= 300000;
+        });
+    targetIds.forEach(sid => {
+      const s = activeMap[sid];
+      if (!s || delSet.has(sid)) return;
+      const payloadSess = sanitizeActiveSessionForCloud(s);
+      putTasks.push(() => cloudBlobPutJson(`nigraan-db/active_sessions/${blobKeyHash(sid)}.json`, payloadSess));
+    });
+  }
+
   if (putTasks.length > 0) await runInBatches(putTasks, 10);
   if (delPaths.length > 0) await cloudBlobDel(delPaths);
 }
@@ -723,7 +767,7 @@ let mongoHydratedOnInstance = false;
 let lastCloudHydrateTs = 0;
 let activeCloudHydratePromise = null;
 
-async function ensureMongoHydrated(forceRefresh = false) {
+async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   const uri = process.env.MONGO_URI || '';
   const isRemoteMongo = Boolean(process.env.VERCEL && uri && !uri.includes('localhost') && !uri.includes('127.0.0.1'));
   const hasBlob = hasCloudBlobStore();
@@ -731,19 +775,22 @@ async function ensureMongoHydrated(forceRefresh = false) {
     mongoHydratedOnInstance = true;
     return;
   }
+  const bypassThrottle = Boolean(options && options.bypassThrottle);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < 3000)) return;
+  if (forceRefresh && !bypassThrottle && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < 1500)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
   mongoHydratedOnInstance = true;
   activeCloudHydratePromise = (async () => {
     try {
       const mdb = await getMongoDb();
-      let quizzes = [], labs = [], labSubjects = [], submissions = [], labSubmissions = [], students = [], teachers = [], questionBanks = [], classesList = [], sysMeta = null;
+      let quizzes = [], labs = [], labSubjects = [], submissions = [], labSubmissions = [], students = [], teachers = [], questionBanks = [], classesList = [], activeSessionsList = [], sysMeta = null;
       let loadedFromSource = false;
+      let hasAuthoritativeActiveBlobList = false;
+      const activeBlobPaths = new Set();
 
       if (mdb) {
-        [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, sysMeta] = await Promise.all([
+        [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, activeSessionsList, sysMeta] = await Promise.all([
           mdb.collection('quizzes').find({}).toArray().catch(() => []),
           mdb.collection('labs').find({}).toArray().catch(() => []),
           mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
@@ -752,19 +799,26 @@ async function ensureMongoHydrated(forceRefresh = false) {
           mdb.collection('students').find({}).toArray().catch(() => []),
           mdb.collection('teachers').find({}).toArray().catch(() => []),
           mdb.collection('questionbanks').find({}).toArray().catch(() => []),
+          mdb.collection('active_sessions').find({}).toArray().catch(() => []),
           mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
         ]);
         loadedFromSource = true;
       } else if (hasBlob) {
         const blobs = await cloudBlobList('nigraan-db/');
+        hasAuthoritativeActiveBlobList = true;
         if (blobs.length > 0) {
           const teacherExList = [];
           const fetchTasks = [];
+          const livePaths = new Set();
           blobs.forEach(b => {
             const p = b && b.pathname;
             if (!p || p.startsWith('nigraan-db/teachers/user/') || p.startsWith('nigraan-db/quiz_codes/')) return;
-            fetchTasks.push(async () => {
-              const doc = await cloudBlobGetJson(p);
+            livePaths.add(p);
+            if (p.startsWith('nigraan-db/active_sessions/')) {
+              activeBlobPaths.add(p);
+            }
+            const uploadedAtMs = b.uploadedAt ? new Date(b.uploadedAt).getTime() : 0;
+            const assignDoc = (doc) => {
               if (!doc) return;
               if (p === 'nigraan-db/system/meta.json') sysMeta = doc;
               else if (p.startsWith('nigraan-db/teachers/email/')) teachers.push(doc);
@@ -777,8 +831,25 @@ async function ensureMongoHydrated(forceRefresh = false) {
               else if (p.startsWith('nigraan-db/students/')) students.push(doc);
               else if (p.startsWith('nigraan-db/question_bank/')) questionBanks.push(doc);
               else if (p.startsWith('nigraan-db/teacher_exclusions/')) teacherExList.push(doc);
+              else if (p.startsWith('nigraan-db/active_sessions/')) activeSessionsList.push(doc);
+            };
+            const cached = blobDocCache.get(p);
+            if (cached && uploadedAtMs > 0 && cached.uploadedAtMs === uploadedAtMs && cached.doc) {
+              assignDoc(cached.doc);
+              return;
+            }
+            fetchTasks.push(async () => {
+              const doc = await cloudBlobGetJson(p);
+              if (!doc) return;
+              if (uploadedAtMs > 0) {
+                blobDocCache.set(p, { doc, uploadedAtMs });
+              }
+              assignDoc(doc);
             });
           });
+          for (const cachedPath of Array.from(blobDocCache.keys())) {
+            if (!livePaths.has(cachedPath)) blobDocCache.delete(cachedPath);
+          }
           await runInBatches(fetchTasks, 12);
           if (!sysMeta) sysMeta = {};
           if (classesList.length > 0) sysMeta.classes = classesList;
@@ -791,6 +862,9 @@ async function ensureMongoHydrated(forceRefresh = false) {
               }
             });
           }
+          loadedFromSource = true;
+        } else {
+          blobDocCache.clear();
           loadedFromSource = true;
         }
       }
@@ -887,6 +961,77 @@ async function ensureMongoHydrated(forceRefresh = false) {
         const exQbSet = new Set((localData.excluded_question_bank || []).map(id => String(id).trim()));
         localData.question_bank = mergeByKey(localData.question_bank || [], questionBanks, qb => String(qb.id || ''))
           .filter(qb => !exQbSet.has(String(qb.id || '').trim()));
+      }
+
+      if (!localData.active_sessions || typeof localData.active_sessions !== 'object') {
+        localData.active_sessions = {};
+      }
+      if (activeSessionsList.length > 0) {
+        activeSessionsList.forEach(rawSess => {
+          const cleanSess = stripMongoId(rawSess);
+          const sid = String((cleanSess && cleanSess.student_id) || '').trim().toUpperCase();
+          if (!sid) return;
+          cleanSess._syncedFromCloud = true;
+          const existing = localData.active_sessions[sid];
+          if (!existing) {
+            localData.active_sessions[sid] = cleanSess;
+          } else {
+            const exHb = new Date(existing.last_heartbeat || existing.started_at || 0).getTime();
+            const inHb = new Date(cleanSess.last_heartbeat || cleanSess.started_at || 0).getTime();
+            if (inHb >= exHb) {
+              const mergedLogs = [...(existing.violation_logs || [])];
+              (cleanSess.violation_logs || []).forEach(vl => {
+                if (vl && !mergedLogs.some(x => (x.id && vl.id && x.id === vl.id) || (x.timestamp && x.timestamp === vl.timestamp))) {
+                  mergedLogs.push(vl);
+                }
+              });
+              localData.active_sessions[sid] = {
+                ...existing,
+                ...cleanSess,
+                violation_logs: mergedLogs,
+                violations_count: Math.max(Number(existing.violations_count) || 0, Number(cleanSess.violations_count) || 0, mergedLogs.length)
+              };
+            }
+          }
+        });
+      }
+
+      // Evict stale or already-submitted local active_sessions when authoritative Blob listing shows they ended
+      if (hasAuthoritativeActiveBlobList || isRemoteMongo) {
+        const recentSubs = Array.isArray(localData.submissions) ? localData.submissions : [];
+        Object.keys(localData.active_sessions).forEach(sid => {
+          const sess = localData.active_sessions[sid];
+          if (!sess) {
+            delete localData.active_sessions[sid];
+            return;
+          }
+          const sessHbMs = new Date(sess.last_heartbeat || sess.started_at || 0).getTime();
+          const sessStartMs = new Date(sess.unlocked_at || sess.started_at || 0).getTime();
+          const sessQuizId = String(sess.quiz_id || '').trim();
+          const matchingSub = sessQuizId ? recentSubs.find(sub =>
+            sub &&
+            String(sub.student_id || '').trim().toUpperCase() === sid &&
+            (
+              String(sub.quiz_id || '').trim() === sessQuizId ||
+              (sess.access_code && sub.access_code && String(sub.access_code).trim().toUpperCase() === String(sess.access_code).trim().toUpperCase())
+            )
+          ) : null;
+          if (matchingSub) {
+            const subMs = new Date(matchingSub.submitted_at || matchingSub.created_at || 0).getTime();
+            if (subMs >= sessStartMs - 1000) {
+              delete localData.active_sessions[sid];
+              return;
+            }
+          }
+          if (hasAuthoritativeActiveBlobList) {
+            const expectedPath = `nigraan-db/active_sessions/${blobKeyHash(sid)}.json`;
+            if (!activeBlobPaths.has(expectedPath)) {
+              if (sess._syncedFromCloud || (process.env.VERCEL && Date.now() - sessHbMs > 6000)) {
+                delete localData.active_sessions[sid];
+              }
+            }
+          }
+        });
       }
 
       const resolved = path.resolve(DB_FILE);
@@ -1085,7 +1230,7 @@ async function flushWriteDB(data, options = {}) {
 }
 
 // Automatically prune stale active sessions where heartbeat stopped (e.g. candidate closed tab/browser)
-function pruneStaleActiveSessions(db) {
+function pruneStaleActiveSessions(db, outDeletedIds = null) {
   if (!db || !db.active_sessions) return false;
   let modified = false;
   const now = Date.now();
@@ -1097,6 +1242,7 @@ function pruneStaleActiveSessions(db) {
     const lastActive = s.last_heartbeat ? new Date(s.last_heartbeat).getTime() : (s.started_at ? new Date(s.started_at).getTime() : 0);
     if (now - lastActive > MAX_INACTIVE_MS) {
       delete db.active_sessions[studentId];
+      if (Array.isArray(outDeletedIds)) outDeletedIds.push(studentId);
       modified = true;
     }
   }
@@ -2451,7 +2597,8 @@ async function requestListener(req, res) {
 
   if (pathname.startsWith('/api/')) {
     const forceDashSync = Boolean(pathname === '/api/teacher/dashboard-data' && parsedUrl.searchParams.get('sync') === '1');
-    await ensureMongoHydrated(forceDashSync);
+    const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data');
+    await ensureMongoHydrated(isDashPoll || forceDashSync, { bypassThrottle: forceDashSync });
   }
 
   // Debug route restricted to local development only
@@ -2597,8 +2744,11 @@ async function requestListener(req, res) {
           }, matchedQuiz);
 
           const studentObj = enrolledStudent || (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
+          const nowIso = new Date().toISOString();
           if (!db.active_sessions) db.active_sessions = {};
-          if (!db.active_sessions[normStudentId]) {
+          const existingSess = db.active_sessions[normStudentId];
+          const isNewQuizAttempt = !existingSess || !existingSess.in_exam || String(existingSess.quiz_id || '').trim() !== String(matchedQuiz.id || '').trim();
+          if (!existingSess) {
             db.active_sessions[normStudentId] = {
               session_token: `unlock-${Date.now()}`,
               student_id: normStudentId,
@@ -2606,12 +2756,21 @@ async function requestListener(req, res) {
               email: (studentObj && studentObj.email) || student_email || `${normStudentId.toLowerCase()}@university.edu.pk`,
               section: matchedQuiz.class_section || (studentObj && studentObj.section) || student_section || "BSCS-3A",
               department: (studentObj && studentObj.department) || department || "Computer Science",
-              started_at: new Date().toISOString(),
+              started_at: nowIso,
+              violations_count: 0,
+              violation_logs: [],
               status: 'ACTIVE'
             };
           }
 
           const sess = db.active_sessions[normStudentId];
+          if (isNewQuizAttempt) {
+            sess.started_at = nowIso;
+            sess.violations_count = 0;
+            sess.violation_logs = [];
+            sess.status = 'ACTIVE';
+          }
+          sess.unlocked_at = nowIso;
           sess.quiz_id = matchedQuiz.id;
           sess.quiz_title = matchedQuiz.title;
           sess.course_code = matchedQuiz.course_code;
@@ -2622,7 +2781,8 @@ async function requestListener(req, res) {
           sess.teacher_name = matchedQuiz.teacher_name || "Course Instructor";
           sess.exam_status = 'IN_PROGRESS';
           sess.in_exam = true;
-          sess.last_heartbeat = new Date().toISOString();
+          sess.last_heartbeat = nowIso;
+          sess._blobSyncedAt = Date.now();
 
           const draftRec = (db.exam_drafts && db.exam_drafts[`${normStudentId}::${matchedQuiz.id}`]) || null;
           savedDraftAnswers = (draftRec && draftRec.answers) || (String(sess.quiz_id) === String(matchedQuiz.id) ? sess.draft_answers : null) || null;
@@ -2633,7 +2793,10 @@ async function requestListener(req, res) {
             (String(sess.quiz_id) === String(matchedQuiz.id) ? Number(sess.elapsed_seconds) || 0 : 0)
           );
 
-          await flushWriteDB(db);
+          await flushWriteDB(db, {
+            collections: ['active_sessions', 'students', 'system_state', 'quizzes'],
+            activeSessionStudentIds: [normStudentId]
+          });
         }
 
         return { savedDraftAnswers, savedDraftDevCpp, savedDraftWordHtml, savedElapsedSeconds };
@@ -5652,15 +5815,37 @@ async function requestListener(req, res) {
       const draft_word_html = body.word_html !== undefined ? body.word_html : body.draft_word_html;
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
+      const hbQuizId = String(body.quiz_id || "").trim();
+      const hbAccessCode = String(body.access_code || "").trim().toUpperCase();
 
       if (!db.active_sessions) db.active_sessions = {};
       let session = db.active_sessions[normStudentId];
+      const wasNewSession = !session;
+
+      // Prevent post-submit residual/cached heartbeats from resurrecting an IN_PROGRESS card for an already-submitted exam
+      const matchingSub = hbQuizId ? (db.submissions || []).find(sub =>
+        sub &&
+        String(sub.student_id || '').trim().toUpperCase() === normStudentId &&
+        (
+          String(sub.quiz_id || '').trim() === hbQuizId ||
+          (hbAccessCode && sub.access_code && String(sub.access_code).trim().toUpperCase() === hbAccessCode)
+        )
+      ) : null;
+      const subTimeMs = matchingSub ? new Date(matchingSub.submitted_at || matchingSub.created_at || 0).getTime() : 0;
+      const sessUnlockMs = session ? new Date(session.unlocked_at || session.started_at || 0).getTime() : 0;
+      const isPostSubmitStale = Boolean(
+        matchingSub &&
+        !body.manual_save &&
+        (body.in_exam === false || !session || !session.in_exam || sessUnlockMs <= subTimeMs)
+      );
+      const explicitNonExamPing = (body.in_exam === false && !draft_answers && draft_dev_cpp === undefined && draft_word_html === undefined && !violation_type);
 
       if (!session) {
         // Re-hydrate session from student roster so heartbeat keeps them online
         const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
         if (studentObj || session_token) {
-          const matchedHbQuiz = body.quiz_id ? (db.quizzes || []).find(q => String(q.id).trim() === String(body.quiz_id).trim()) : null;
+          const allowExamActive = !isPostSubmitStale && !explicitNonExamPing && !!(hbQuizId && (body.exam_status === 'IN_PROGRESS' || body.in_exam));
+          const matchedHbQuiz = (allowExamActive && hbQuizId) ? (db.quizzes || []).find(q => String(q.id).trim() === hbQuizId) : null;
           session = {
             session_token: session_token || `session-${Date.now()}`,
             student_id: normStudentId,
@@ -5668,19 +5853,19 @@ async function requestListener(req, res) {
             email: (studentObj && studentObj.email) || body.email || `${normStudentId.toLowerCase()}@university.edu.pk`,
             section: body.section || body.class_section || (studentObj && studentObj.section) || "BSCS-4A",
             department: (studentObj && studentObj.department) || "Computer Science",
-            quiz_id: body.quiz_id || (matchedHbQuiz ? matchedHbQuiz.id : null),
-            quiz_title: body.quiz_title || (matchedHbQuiz ? matchedHbQuiz.title : null),
-            course_code: body.course_code || (matchedHbQuiz ? matchedHbQuiz.course_code : null),
-            access_code: body.access_code || (matchedHbQuiz ? matchedHbQuiz.access_code : null),
-            teacher_username: body.teacher_username || (matchedHbQuiz ? (matchedHbQuiz.teacher_username || matchedHbQuiz.instructor_username || matchedHbQuiz.author_username || '') : null),
-            teacher_email: body.teacher_email || (matchedHbQuiz ? matchedHbQuiz.teacher_email : null),
-            teacher_name: body.teacher_name || (matchedHbQuiz ? (matchedHbQuiz.teacher_name || 'Course Instructor') : null),
+            quiz_id: allowExamActive ? (hbQuizId || (matchedHbQuiz ? matchedHbQuiz.id : null)) : null,
+            quiz_title: allowExamActive ? (body.quiz_title || (matchedHbQuiz ? matchedHbQuiz.title : null)) : null,
+            course_code: allowExamActive ? (body.course_code || (matchedHbQuiz ? matchedHbQuiz.course_code : null)) : null,
+            access_code: allowExamActive ? (body.access_code || (matchedHbQuiz ? matchedHbQuiz.access_code : null)) : null,
+            teacher_username: allowExamActive ? (body.teacher_username || (matchedHbQuiz ? (matchedHbQuiz.teacher_username || matchedHbQuiz.instructor_username || matchedHbQuiz.author_username || '') : null)) : null,
+            teacher_email: allowExamActive ? (body.teacher_email || (matchedHbQuiz ? matchedHbQuiz.teacher_email : null)) : null,
+            teacher_name: allowExamActive ? (body.teacher_name || (matchedHbQuiz ? (matchedHbQuiz.teacher_name || 'Course Instructor') : null)) : null,
             started_at: new Date().toISOString(),
             last_heartbeat: new Date().toISOString(),
             violations_count: 0,
             violation_logs: [],
-            exam_status: body.exam_status || (body.quiz_id ? 'IN_PROGRESS' : 'ONLINE'),
-            in_exam: !!(body.quiz_id && (body.exam_status === 'IN_PROGRESS' || body.in_exam)),
+            exam_status: allowExamActive ? 'IN_PROGRESS' : 'ONLINE',
+            in_exam: allowExamActive,
             status: 'ACTIVE'
           };
           db.active_sessions[normStudentId] = session;
@@ -5689,6 +5874,11 @@ async function requestListener(req, res) {
         }
       }
 
+      const prevExamStatus = session.exam_status;
+      const prevInExam = Boolean(session.in_exam);
+      const prevQuizId = String(session.quiz_id || '');
+      const prevBlobSyncedAt = Number(session._blobSyncedAt || 0);
+
       session.last_heartbeat = new Date().toISOString();
       if (body.section || body.class_section) {
         session.section = (body.section || body.class_section).trim();
@@ -5696,81 +5886,101 @@ async function requestListener(req, res) {
         const hbStd = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === normStudentId);
         if (hbStd && hbStd.section) session.section = hbStd.section;
       }
-      let matchedQuizForEnroll = null;
-      if (body.quiz_id) {
-        session.quiz_id = body.quiz_id;
-        matchedQuizForEnroll = (db.quizzes || []).find(q => String(q.id).trim() === String(body.quiz_id).trim() || (body.access_code && String(q.access_code).trim().toUpperCase() === String(body.access_code).trim().toUpperCase()));
-        if (matchedQuizForEnroll) {
-          session.quiz_title = matchedQuizForEnroll.title || session.quiz_title;
-          session.course_code = matchedQuizForEnroll.course_code || session.course_code;
-          session.access_code = matchedQuizForEnroll.access_code || session.access_code;
-          session.teacher_username = matchedQuizForEnroll.teacher_username || matchedQuizForEnroll.instructor_username || matchedQuizForEnroll.author_username || session.teacher_username || '';
-          session.teacher_email = matchedQuizForEnroll.teacher_email || session.teacher_email || '';
-          session.teacher_name = matchedQuizForEnroll.teacher_name || session.teacher_name || "Course Instructor";
-          if (matchedQuizForEnroll.class_section && !session.section) session.section = matchedQuizForEnroll.class_section;
-          if (normStudentId) {
-            enrollStudentInExamClass(db, {
-              student_id: normStudentId,
-              student_name: session.student_name,
-              email: session.email,
-              section: session.section,
-              department: session.department
-            }, matchedQuizForEnroll);
-          }
-        }
-      }
-      if (body.access_code) session.access_code = body.access_code;
-      if (body.quiz_title) session.quiz_title = body.quiz_title;
-      if (body.course_code) session.course_code = body.course_code;
-      if (body.teacher_name) session.teacher_name = body.teacher_name;
-      if (body.teacher_username) session.teacher_username = body.teacher_username;
-      if (body.teacher_email) session.teacher_email = body.teacher_email;
-      if (body.elapsed_seconds !== undefined) session.elapsed_seconds = body.elapsed_seconds;
-      if (body.exam_status) {
-        session.exam_status = body.exam_status;
-        session.in_exam = (body.exam_status === 'IN_PROGRESS');
-      } else if (session.quiz_id && (draft_answers || draft_dev_cpp || body.in_exam)) {
-        session.exam_status = 'IN_PROGRESS';
-        session.in_exam = true;
-      } else if (!session.quiz_id) {
+
+      if (isPostSubmitStale || (explicitNonExamPing && !session.in_exam)) {
+        session.quiz_id = null;
+        session.quiz_title = null;
+        session.course_code = null;
+        session.access_code = null;
+        session.teacher_username = null;
+        session.teacher_email = null;
+        session.teacher_name = null;
         session.exam_status = 'ONLINE';
         session.in_exam = false;
-      }
-
-      // Continuous auto-save of draft answers, Dev-C++ code & Word doc (isolated per student + quiz)
-      if (draft_answers) session.draft_answers = draft_answers;
-      if (draft_dev_cpp !== undefined) session.draft_dev_cpp = draft_dev_cpp;
-      if (draft_word_html !== undefined) session.draft_word_html = draft_word_html;
-
-      if (session.quiz_id && (session.in_exam || draft_answers || draft_dev_cpp !== undefined || draft_word_html !== undefined)) {
-        saveExamDraftRecord(db, {
-          student_id: normStudentId,
-          quiz_id: session.quiz_id,
-          answers: draft_answers,
-          dev_cpp_code: draft_dev_cpp,
-          word_html: draft_word_html,
-          elapsed_seconds: body.elapsed_seconds
-        });
-      }
-
-      // Anti-cheat violation logging with visual screenshot evidence
-      if (violation_type) {
-        session.violations_count = (session.violations_count || 0) + 1;
-        if (!session.violation_logs) session.violation_logs = [];
-
-        session.violation_logs.push({
-          id: `VIOL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-          type: violation_type,
-          description: violation_description || "Exam security violation detected",
-          screenshot: screenshot || null, // Base64 visual evidence snapshot
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      if (body.manual_save || body.flush) {
-        await flushWriteDB(db);
       } else {
-        writeDB(db);
+        let matchedQuizForEnroll = null;
+        if (body.quiz_id) {
+          session.quiz_id = body.quiz_id;
+          matchedQuizForEnroll = (db.quizzes || []).find(q => String(q.id).trim() === String(body.quiz_id).trim() || (body.access_code && String(q.access_code).trim().toUpperCase() === String(body.access_code).trim().toUpperCase()));
+          if (matchedQuizForEnroll) {
+            session.quiz_title = matchedQuizForEnroll.title || session.quiz_title;
+            session.course_code = matchedQuizForEnroll.course_code || session.course_code;
+            session.access_code = matchedQuizForEnroll.access_code || session.access_code;
+            session.teacher_username = matchedQuizForEnroll.teacher_username || matchedQuizForEnroll.instructor_username || matchedQuizForEnroll.author_username || session.teacher_username || '';
+            session.teacher_email = matchedQuizForEnroll.teacher_email || session.teacher_email || '';
+            session.teacher_name = matchedQuizForEnroll.teacher_name || session.teacher_name || "Course Instructor";
+            if (matchedQuizForEnroll.class_section && !session.section) session.section = matchedQuizForEnroll.class_section;
+            if (normStudentId) {
+              enrollStudentInExamClass(db, {
+                student_id: normStudentId,
+                student_name: session.student_name,
+                email: session.email,
+                section: session.section,
+                department: session.department
+              }, matchedQuizForEnroll);
+            }
+          }
+        }
+        if (body.access_code) session.access_code = body.access_code;
+        if (body.quiz_title) session.quiz_title = body.quiz_title;
+        if (body.course_code) session.course_code = body.course_code;
+        if (body.teacher_name) session.teacher_name = body.teacher_name;
+        if (body.teacher_username) session.teacher_username = body.teacher_username;
+        if (body.teacher_email) session.teacher_email = body.teacher_email;
+        if (body.elapsed_seconds !== undefined) session.elapsed_seconds = body.elapsed_seconds;
+        if (body.exam_status) {
+          session.exam_status = body.exam_status;
+          session.in_exam = (body.exam_status === 'IN_PROGRESS');
+        } else if (session.quiz_id && (draft_answers || draft_dev_cpp || body.in_exam)) {
+          session.exam_status = 'IN_PROGRESS';
+          session.in_exam = true;
+        } else if (!session.quiz_id) {
+          session.exam_status = 'ONLINE';
+          session.in_exam = false;
+        }
+
+        // Continuous auto-save of draft answers, Dev-C++ code & Word doc (isolated per student + quiz)
+        if (draft_answers) session.draft_answers = draft_answers;
+        if (draft_dev_cpp !== undefined) session.draft_dev_cpp = draft_dev_cpp;
+        if (draft_word_html !== undefined) session.draft_word_html = draft_word_html;
+
+        if (session.quiz_id && (session.in_exam || draft_answers || draft_dev_cpp !== undefined || draft_word_html !== undefined)) {
+          saveExamDraftRecord(db, {
+            student_id: normStudentId,
+            quiz_id: session.quiz_id,
+            answers: draft_answers,
+            dev_cpp_code: draft_dev_cpp,
+            word_html: draft_word_html,
+            elapsed_seconds: body.elapsed_seconds
+          });
+        }
+
+        // Anti-cheat violation logging with visual screenshot evidence
+        if (violation_type) {
+          session.violations_count = (session.violations_count || 0) + 1;
+          if (!session.violation_logs) session.violation_logs = [];
+
+          session.violation_logs.push({
+            id: `VIOL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            type: violation_type,
+            description: violation_description || "Exam security violation detected",
+            screenshot: screenshot || null, // Base64 visual evidence snapshot
+            timestamp: new Date().toISOString()
+          });
+        }
+      }
+
+      const statusChanged = prevExamStatus !== session.exam_status || prevInExam !== Boolean(session.in_exam) || prevQuizId !== String(session.quiz_id || '');
+      const shouldSyncBlobNow = wasNewSession || statusChanged || Boolean(violation_type) || Boolean(body.manual_save || body.flush) || (Date.now() - prevBlobSyncedAt >= 10000);
+
+      if (shouldSyncBlobNow) {
+        session._blobSyncedAt = Date.now();
+        await flushWriteDB(db, {
+          collections: ['active_sessions'],
+          activeSessionStudentIds: [normStudentId]
+        });
+      } else {
+        writeDB(db, { skipBackgroundMongo: true });
       }
       return sendJSON(res, 200, {
         success: true,
@@ -5950,7 +6160,11 @@ async function requestListener(req, res) {
         delete db.exam_drafts[`${normStudentId}::${String(quiz_id).trim()}`];
       }
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, {
+        collections: ['submissions', 'students', 'system_state', 'active_sessions'],
+        submissions: [submissionRecord],
+        deletedActiveSessionIds: normStudentId ? [normStudentId] : []
+      });
 
       // Auto-store completed exam submission in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveSubmission === 'function') {
@@ -5972,8 +6186,15 @@ async function requestListener(req, res) {
   // 8. Teacher: Get Active Sessions & Submissions & Labs (Teacher-Isolated & Fast)
   if (req.method === 'GET' && pathname === '/api/teacher/dashboard-data') {
     const db = readDB();
-    if (pruneStaleActiveSessions(db)) {
+    const prunedIds = [];
+    if (pruneStaleActiveSessions(db, prunedIds)) {
       writeDB(db, { skipBackgroundMongo: true });
+      if (prunedIds.length > 0 && hasCloudBlobStore()) {
+        autoStoreToCloudBlob(db, {
+          collections: ['active_sessions'],
+          deletedActiveSessionIds: prunedIds
+        }).catch(() => {});
+      }
     }
     // Enrich active sessions with quiz & teacher metadata
     if (db.active_sessions && typeof db.active_sessions === 'object') {
@@ -8577,10 +8798,18 @@ async function requestListener(req, res) {
       const { student_id } = await parseJSONBody(req);
       const db = readDB();
       const normStudentId = (student_id || "").trim().toUpperCase();
+      let found = Boolean(normStudentId && db.active_sessions && db.active_sessions[normStudentId]);
+      if (!found && normStudentId && hasCloudBlobStore()) {
+        const remoteSess = await cloudBlobGetJson(`nigraan-db/active_sessions/${blobKeyHash(normStudentId)}.json`);
+        if (remoteSess) found = true;
+      }
 
-      if (db.active_sessions[normStudentId]) {
-        delete db.active_sessions[normStudentId];
-        writeDB(db);
+      if (found) {
+        if (db.active_sessions) delete db.active_sessions[normStudentId];
+        await flushWriteDB(db, {
+          collections: ['active_sessions'],
+          deletedActiveSessionIds: [normStudentId]
+        });
         return sendJSON(res, 200, { success: true, message: `Session lock released for ${normStudentId}.` });
       } else {
         return sendJSON(res, 404, { success: false, message: "No active session found for this student ID." });
@@ -8596,9 +8825,14 @@ async function requestListener(req, res) {
       const body = await parseJSONBody(req).catch(() => ({}));
       const studentId = (body.student_id || '').trim().toUpperCase();
       const db = readDB();
-      if (studentId && db.active_sessions && db.active_sessions[studentId]) {
-        delete db.active_sessions[studentId];
-        writeDB(db);
+      if (studentId) {
+        if (db.active_sessions && db.active_sessions[studentId]) {
+          delete db.active_sessions[studentId];
+        }
+        await flushWriteDB(db, {
+          collections: ['active_sessions'],
+          deletedActiveSessionIds: [studentId]
+        });
       }
       return sendJSON(res, 200, { success: true, message: "Logged out successfully." });
     } catch (e) {
@@ -8612,19 +8846,33 @@ async function requestListener(req, res) {
       const body = await parseJSONBody(req).catch(() => ({}));
       const db = readDB();
       let count = 0;
+      const releasedIds = [];
+      const extraDeleteBlobPaths = [];
       if (Array.isArray(body.student_ids) && body.student_ids.length > 0) {
         body.student_ids.forEach(id => {
           const norm = String(id).trim().toUpperCase();
+          if (!norm) return;
+          releasedIds.push(norm);
           if (db.active_sessions && db.active_sessions[norm]) {
             delete db.active_sessions[norm];
             count++;
           }
         });
       } else {
-        count = Object.keys(db.active_sessions || {}).length;
+        Object.keys(db.active_sessions || {}).forEach(k => releasedIds.push(k));
+        count = releasedIds.length;
         db.active_sessions = {};
+        if (hasCloudBlobStore()) {
+          const blobs = await cloudBlobList('nigraan-db/active_sessions/');
+          blobs.forEach(b => { if (b && b.pathname) extraDeleteBlobPaths.push(b.pathname); });
+          if (extraDeleteBlobPaths.length > count) count = extraDeleteBlobPaths.length;
+        }
       }
-      writeDB(db);
+      await flushWriteDB(db, {
+        collections: ['active_sessions'],
+        deletedActiveSessionIds: releasedIds,
+        extraDeleteBlobPaths
+      });
       return sendJSON(res, 200, { success: true, message: `Successfully released ${count} active session lock(s).` });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -8688,9 +8936,14 @@ async function requestListener(req, res) {
       if (question_scores) {
         submission.question_scores = question_scores;
       }
-      submission.graded_at = new Date().toISOString();
+      const nowIso = new Date().toISOString();
+      submission.graded_at = nowIso;
+      submission.updated_at = nowIso;
 
-      writeDB(db);
+      await flushWriteDB(db, {
+        collections: ['submissions'],
+        submissions: [submission]
+      });
       return sendJSON(res, 200, { success: true, message: "Submission graded successfully", submission });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });

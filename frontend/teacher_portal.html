@@ -684,12 +684,12 @@
           </div>
 
           <div class="metric-card interactive kpi-indigo" onclick="filterSurveillance('all')"
-            title="Total candidate turnout: active + submitted">
+            title="Total unique candidates participating (active + submitted)">
             <div class="metric-content">
               <div class="metric-label">TOTAL CANDIDATE TURNOUT</div>
               <div class="metric-value-wrap">
                 <h3 id="statTotalTurnout">0</h3>
-                <span class="metric-trend neutral">Active + Submitted</span>
+                <span class="metric-trend neutral">Unique Candidates</span>
               </div>
               <span class="metric-click-pill">Show All Turnout ↗</span>
             </div>
@@ -745,6 +745,7 @@
                 <input type="text" id="surveillanceSearchInput" placeholder="Filter by Student ID, Name, or Email..."
                   oninput="searchSurveillance(this.value)">
               </div>
+              <div id="surveillanceActiveFilterWrap" style="display: none; align-items: center;"></div>
             </div>
           </div>
 
@@ -3313,6 +3314,9 @@ int main() {
 
     function isSessionOwnedByTeacher(sess, teacher) {
       if (!sess) return false;
+      if (sess.in_exam === false && String(sess.exam_status || '').toUpperCase() === 'ONLINE') {
+        return false;
+      }
       // Must be an active candidate who entered an examination with an access key
       const hasExamActive = !!(
         sess.in_exam ||
@@ -3360,10 +3364,30 @@ int main() {
 
     function getTeacherActiveSessions() {
       const activeMap = activeSessions || {};
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : [];
       const filtered = {};
       Object.keys(activeMap).forEach(key => {
         const sess = activeMap[key];
-        if (isSessionOwnedByTeacher(sess, currentTeacher)) {
+        if (!isSessionOwnedByTeacher(sess, currentTeacher)) return;
+
+        // Suppress stale sessions where the exact exam was already submitted more recently than unlock
+        const sessSid = String((sess && sess.student_id) || key || '').trim().toUpperCase();
+        const sessQuizId = String((sess && sess.quiz_id) || '').trim();
+        const sessCode = String((sess && sess.access_code) || '').trim().toUpperCase();
+        const sessStartMs = new Date((sess && (sess.unlocked_at || sess.started_at)) || 0).getTime();
+
+        const alreadySubmitted = teacherSubs.some(sub => {
+          if (!sub) return false;
+          const subSid = String(sub.student_id || '').trim().toUpperCase();
+          if (!sessSid || subSid !== sessSid) return false;
+          const matchesExam = (sessQuizId && String(sub.quiz_id || '').trim() === sessQuizId) ||
+            (sessCode && sub.access_code && String(sub.access_code).trim().toUpperCase() === sessCode);
+          if (!matchesExam) return false;
+          const subMs = new Date(sub.submitted_at || sub.created_at || 0).getTime();
+          return sess.in_exam === false || subMs >= (sessStartMs - 1500);
+        });
+
+        if (!alreadySubmitted) {
           filtered[key] = sess;
         }
       });
@@ -5063,8 +5087,11 @@ int main() {
 
         if (data.success) {
           const nextDigest = JSON.stringify({
-            as: Object.keys(data.active_sessions || {}).length,
-            sub: (data.submissions || []).length,
+            as: Object.keys(data.active_sessions || {}).sort().map(k => {
+              const s = data.active_sessions[k] || {};
+              return `${k}:${s.quiz_id || ''}:${s.exam_status || ''}:${s.status || ''}:${s.violations_count || 0}:${s.is_frozen ? 1 : 0}`;
+            }),
+            sub: (data.submissions || []).map(s => `${s.id}:${s.score ?? ''}:${s.violations_count || 0}`),
             q: (data.quizzes || []).map(x => `${x.id}:${x.updated_at || ''}`),
             l: (data.labs || []).map(x => `${x.id}:${x.updated_at || ''}`),
             ls: (data.lab_subjects || []).map(x => `${x.id}:${(x.classes || []).length}:${x.updated_at || ''}`),
@@ -5225,19 +5252,38 @@ int main() {
     // Render Metrics
     function renderMetrics() {
       const teacherActive = getTeacherActiveSessions();
-      const activeCount = Object.keys(teacherActive || {}).length;
+      const activeKeys = Object.keys(teacherActive || {});
+      const activeCount = activeKeys.length;
       const teacherSubs = getTeacherSubmissions();
       const subsCount = teacherSubs.length;
-      const turnout = activeCount + subsCount;
 
-      let flaggedCount = 0;
-      Object.keys(teacherActive || {}).forEach(k => {
-        if ((teacherActive[k].violations_count || 0) > 0) flaggedCount++;
+      // Count unique candidates participating across live exams and submitted papers
+      const uniqueTurnoutIds = new Set();
+      activeKeys.forEach(k => {
+        const sid = String((teacherActive[k] && teacherActive[k].student_id) || k || '').trim().toUpperCase();
+        if (sid) uniqueTurnoutIds.add(sid);
+      });
+      teacherSubs.forEach(s => {
+        const sid = String(s.student_id || s.student_email || s.id || '').trim().toUpperCase();
+        if (sid) uniqueTurnoutIds.add(sid);
+      });
+      const turnout = uniqueTurnoutIds.size;
+
+      // Count unique flagged workstations rather than double-counting identical candidates
+      const flaggedIds = new Set();
+      activeKeys.forEach(k => {
+        const s = teacherActive[k];
+        if (s && (s.violations_count || 0) > 0) {
+          flaggedIds.add(String(s.student_id || k || '').trim().toUpperCase());
+        }
       });
       teacherSubs.forEach(s => {
         const v = s.violations_count || (s.violation_logs ? s.violation_logs.length : 0);
-        if (v > 0) flaggedCount++;
+        if (v > 0) {
+          flaggedIds.add(String(s.student_id || s.student_email || s.id || '').trim().toUpperCase());
+        }
       });
+      const flaggedCount = flaggedIds.size;
 
       const statActive = document.getElementById('statActiveStudents');
       if (statActive) statActive.innerText = activeCount;
@@ -5639,6 +5685,27 @@ int main() {
       document.querySelectorAll('.surveillance-filters .filter-chip').forEach(c => c.classList.remove('active'));
       const activeChip = document.getElementById(`filterChip_${filterType}`);
       if (activeChip) activeChip.classList.add('active');
+      const filterWrap = document.getElementById('surveillanceActiveFilterWrap');
+      if (filterWrap) {
+        if (!filterType || filterType === 'all') {
+          filterWrap.style.display = 'none';
+          filterWrap.innerHTML = '';
+        } else {
+          const labels = {
+            inprogress: 'In-Progress',
+            submitted: 'Submitted',
+            violations: 'Flagged Only',
+            clean: 'Clean Only'
+          };
+          filterWrap.style.display = 'inline-flex';
+          filterWrap.innerHTML = `
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterSurveillance('all')" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.42rem 0.75rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; color: var(--primary-light); border-color: rgba(99, 102, 241, 0.35); background: rgba(99, 102, 241, 0.08);" title="Clear surveillance filter">
+              <span>Filtered: ${labels[filterType] || escapeHtml(filterType)}</span>
+              <span aria-hidden="true">✕</span>
+            </button>
+          `;
+        }
+      }
       renderWorkstations();
     }
 
@@ -5672,28 +5739,88 @@ int main() {
       select.innerHTML = html;
     }
 
-    // Render Live Workstations & Submissions
+    // Helper for SVG icons inside workstation cards
+    function wsSvgIcon(name, size = 14, stroke = 'currentColor') {
+      const attrs = `class="svg-ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
+      switch (name) {
+        case 'school':
+          return `<svg ${attrs}><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>`;
+        case 'mail':
+          return `<svg ${attrs}><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>`;
+        case 'file':
+          return `<svg ${attrs}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" x2="8" y1="13" y2="13"></line><line x1="16" x2="8" y1="17" y2="17"></line></svg>`;
+        case 'clock':
+          return `<svg ${attrs}><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
+        case 'activity':
+          return `<svg ${attrs}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>`;
+        case 'award':
+          return `<svg ${attrs}><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
+        case 'shield-check':
+          return `<svg ${attrs}><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>`;
+        case 'alert':
+          return `<svg ${attrs}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>`;
+        case 'camera':
+          return `<svg ${attrs}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>`;
+        case 'pause':
+          return `<svg ${attrs}><rect width="4" height="16" x="6" y="4"></rect><rect width="4" height="16" x="14" y="4"></rect></svg>`;
+        case 'play':
+          return `<svg ${attrs}><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>`;
+        case 'unlock':
+          return `<svg ${attrs}><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>`;
+        case 'check':
+          return `<svg ${attrs}><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
+        case 'review':
+          return `<svg ${attrs}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="m9 15 2 2 4-4"></path></svg>`;
+        default:
+          return '';
+      }
+    }
+
+    // Render Live Workstations & Submissions (Consolidated: Strictly 1 Card Per Unique Candidate)
     function renderWorkstations() {
       updateSurveillanceClassFilterOptions();
       const container = document.getElementById('workstationsContainer');
       const placeholder = document.getElementById('noWorkstationsPlaceholder');
       if (!container) return;
 
+      const candidateMap = new Map();
+      const getCandidateMapKey = (sid, email, fallbackId) => {
+        const normId = String(sid || '').trim().toUpperCase();
+        if (normId) return normId;
+        const normEmail = String(email || '').trim().toLowerCase();
+        if (normEmail) return normEmail;
+        return String(fallbackId || '').trim().toUpperCase();
+      };
+      const findStudentRosterInfo = (sid, email) => {
+        const upId = String(sid || '').trim().toUpperCase();
+        const lowMail = String(email || '').trim().toLowerCase();
+        return (studentsList || []).find(st =>
+          (upId && st.student_id && String(st.student_id).trim().toUpperCase() === upId) ||
+          (lowMail && st.email && String(st.email).trim().toLowerCase() === lowMail)
+        ) || {};
+      };
+
       // 1. Gather live in-progress sessions (scoped strictly to candidates taking this teacher's exams)
       const teacherActive = getTeacherActiveSessions();
       const activeKeys = Object.keys(teacherActive || {});
-      const candidates = [];
 
       activeKeys.forEach(k => {
         const s = teacherActive[k];
-        candidates.push({
+        const sid = s.student_id || k;
+        const email = s.email || s.student_email || '';
+        const studentInfo = findStudentRosterInfo(sid, email);
+        const key = getCandidateMapKey(sid, email, k);
+        if (!key) return;
+        candidateMap.set(key, {
           type: 'inprogress',
-          id: s.student_id || k,
-          student_id: s.student_id || k,
-          student_name: s.student_name || 'Enrolled Candidate',
-          email: s.email || s.student_email || '',
-          class_section: s.class_section || s.section || 'BSCS-3A',
+          id: sid,
+          student_id: sid,
+          student_name: s.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
+          email: email || studentInfo.email || '',
+          avatar: s.avatar || s.profile_picture || studentInfo.avatar || studentInfo.profile_picture || '',
+          class_section: s.class_section || s.section || studentInfo.section || 'BSCS-4A',
           course_code: s.course_code || 'CS-201',
+          quiz_id: s.quiz_id || '',
           quiz_title: s.quiz_title || currentQuiz?.title || 'Examination',
           access_code: s.access_code || '',
           started_at: s.started_at,
@@ -5703,35 +5830,65 @@ int main() {
           is_frozen: !!(s.is_frozen || s.status === 'FROZEN'),
           freeze_reason: s.freeze_reason || 'teacher_manual',
           exam_status: 'IN_PROGRESS',
-          rawSession: s
+          rawSession: s,
+          submissionsHistory: []
         });
       });
 
-      // 2. Gather completed submissions
-      const teacherSubs = getTeacherSubmissions();
+      // 2. Gather completed submissions sorted newest-first & merge into 1 card per candidate
+      const teacherSubs = [...(getTeacherSubmissions() || [])].sort((a, b) => {
+        const ta = new Date(a.submitted_at || a.created_at || 0).getTime();
+        const tb = new Date(b.submitted_at || b.created_at || 0).getTime();
+        return tb - ta;
+      });
+
       teacherSubs.forEach(sub => {
-        const isActiveNow = activeKeys.some(k => k.toLowerCase() === (sub.student_id || '').toLowerCase());
-        const studentInfo = (studentsList || []).find(st => st.student_id === sub.student_id) || {};
-        candidates.push({
+        const sid = sub.student_id || '';
+        const email = sub.student_email || sub.email || '';
+        const key = getCandidateMapKey(sid, email, sub.id);
+        if (!key) return;
+        const studentInfo = findStudentRosterInfo(sid, email);
+        const matchedQuiz = (allQuizzesList || []).find(q => String(q.id || '').trim() === String(sub.quiz_id || '').trim());
+        const subViolations = sub.violations_count || (sub.violation_logs ? sub.violation_logs.length : 0);
+
+        if (candidateMap.has(key)) {
+          const existing = candidateMap.get(key);
+          existing.submissionsHistory.push(sub);
+          if (!existing.avatar) {
+            existing.avatar = studentInfo.avatar || studentInfo.profile_picture || '';
+          }
+          if (existing.type === 'submitted') {
+            existing.anyViolationCount = Math.max(existing.anyViolationCount || 0, subViolations);
+          }
+          return;
+        }
+
+        candidateMap.set(key, {
           type: 'submitted',
           id: sub.id,
-          student_id: sub.student_id,
-          student_name: sub.student_name || studentInfo.full_name || 'Enrolled Candidate',
-          email: sub.student_email || sub.email || studentInfo.email || '',
-          class_section: sub.class_section || sub.section || studentInfo.section || 'BSCS-3A',
-          course_code: sub.course_code || 'CS-201',
-          quiz_title: sub.quiz_title || sub.title || 'Examination',
+          student_id: sid || key,
+          student_name: sub.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
+          email: email || studentInfo.email || '',
+          avatar: studentInfo.avatar || studentInfo.profile_picture || '',
+          class_section: sub.class_section || sub.section || studentInfo.section || 'BSCS-4A',
+          course_code: sub.course_code || (matchedQuiz && matchedQuiz.course_code) || 'CS-201',
+          quiz_id: sub.quiz_id || '',
+          quiz_title: sub.quiz_title || sub.title || (matchedQuiz && matchedQuiz.title) || 'Examination',
+          access_code: sub.access_code || (matchedQuiz && matchedQuiz.access_code) || '',
           submitted_at: sub.submitted_at || sub.created_at,
           score: sub.score,
-          total_marks: sub.total_marks || (sub.questions ? sub.questions.reduce((a, q) => a + (parseInt(q.marks, 10) || 0), 0) : 50),
+          total_marks: sub.total_marks || (sub.questions ? sub.questions.reduce((a, q) => a + (parseInt(q.marks, 10) || 0), 0) : (matchedQuiz && matchedQuiz.total_marks) || 50),
           submission_status: sub.submission_status || sub.status || 'SUBMITTED',
-          violations_count: sub.violations_count || (sub.violation_logs ? sub.violation_logs.length : 0),
+          violations_count: subViolations,
+          anyViolationCount: subViolations,
           violation_logs: sub.violation_logs || [],
           exam_status: 'SUBMITTED',
-          isActiveNow: isActiveNow,
-          rawSubmission: sub
+          rawSubmission: sub,
+          submissionsHistory: [sub]
         });
       });
+
+      const candidates = Array.from(candidateMap.values());
 
       // 3. Compute counters for filter chips
       let inprogressCount = 0;
@@ -5741,9 +5898,10 @@ int main() {
 
       candidates.forEach(c => {
         if (c.type === 'inprogress') inprogressCount++;
-        else if (c.type === 'submitted') submittedCount++;
+        if (c.type === 'submitted' || (c.submissionsHistory && c.submissionsHistory.length > 0)) submittedCount++;
 
-        if (c.violations_count > 0) violationCount++;
+        const hasViol = (c.violations_count || 0) > 0 || (c.anyViolationCount || 0) > 0;
+        if (hasViol) violationCount++;
         else cleanCount++;
       });
 
@@ -5777,10 +5935,11 @@ int main() {
           }
         }
 
+        const hasViol = (c.violations_count || 0) > 0 || (c.anyViolationCount || 0) > 0;
         if (surveillanceFilter === 'inprogress' && c.type !== 'inprogress') return false;
-        if (surveillanceFilter === 'submitted' && c.type !== 'submitted') return false;
-        if (surveillanceFilter === 'clean' && c.violations_count > 0) return false;
-        if (surveillanceFilter === 'violations' && c.violations_count === 0) return false;
+        if (surveillanceFilter === 'submitted' && c.type !== 'submitted' && (!c.submissionsHistory || c.submissionsHistory.length === 0)) return false;
+        if (surveillanceFilter === 'clean' && hasViol) return false;
+        if (surveillanceFilter === 'violations' && !hasViol) return false;
 
         if (surveillanceSearch) {
           const id = (c.student_id || '').toLowerCase();
@@ -5798,188 +5957,242 @@ int main() {
       if (filtered.length === 0) {
         container.innerHTML = `
           <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--text-muted); background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px dashed var(--border-subtle);">
-            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🔍</div>
+            <div style="display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 12px; background: rgba(99, 102, 241, 0.1); color: var(--primary-light); margin-bottom: 0.75rem;">
+              ${wsSvgIcon('activity', 22, 'currentColor')}
+            </div>
             <h4 style="color: var(--text-main); font-size: 1rem;">No matching candidate workstations found</h4>
             <p style="font-size: 0.85rem; margin-top: 0.25rem;">Try adjusting your search query or reset filters.</p>
-            <button type="button" class="btn btn-outline btn-sm" onclick="filterSurveillance('all'); document.getElementById('surveillanceSearchInput').value=''; searchSurveillance('');" style="margin-top: 0.75rem;">
-              🔄 Show All Candidates
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterSurveillance('all'); document.getElementById('surveillanceSearchInput').value=''; searchSurveillance('');" style="margin-top: 0.85rem;">
+              Show All Candidates
             </button>
           </div>
         `;
         return;
       }
 
+      const renderAvatarHtml = (c, initials, gradientStyle) => {
+        if (c.avatar && (c.avatar.startsWith('data:image/') || c.avatar.startsWith('http') || c.avatar.startsWith('/uploads/'))) {
+          return `<div class="ws-avatar" style="background: ${gradientStyle}; overflow: hidden;"><img src="${escapeHtml(c.avatar)}" alt="${escapeHtml(c.student_name || 'Student')}" onerror="this.remove();" /></div>`;
+        }
+        return `<div class="ws-avatar" style="background: ${gradientStyle};">${escapeHtml(initials)}</div>`;
+      };
+
       container.innerHTML = filtered.map(c => {
         const studentName = c.student_name || 'Enrolled Candidate';
-        const initials = studentName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'ST';
+        const initials = studentName.split(/\s+/).filter(Boolean).map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'ST';
         const vCount = c.violations_count || 0;
         const isAlert = vCount > 0;
+        const priorCount = Array.isArray(c.submissionsHistory) ? c.submissionsHistory.length : 0;
 
         if (c.type === 'inprogress') {
           const s = c.rawSession;
           const startedDate = new Date(s.started_at);
-          const startedTime = isNaN(startedDate.getTime()) ? 'Active' : startedDate.toLocaleTimeString();
+          const startedTime = isNaN(startedDate.getTime())
+            ? 'Active Now'
+            : startedDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
           const elapsedMins = isNaN(startedDate.getTime()) ? 0 : Math.max(0, Math.round((Date.now() - startedDate.getTime()) / 60000));
           const isFrozen = c.is_frozen;
           const freezeReason = c.freeze_reason;
 
           let badgeHtml = '';
           if (isFrozen) {
-            if (freezeReason === 'inactivity') {
-              badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🧊 Auto-Frozen (15m Inactivity)</span>`;
-            } else if (freezeReason === 'violation_limit') {
-              badgeHtml = `<span class="ws-badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700;">🚫 Auto-Frozen (5+ Violations)</span>`;
-            } else {
-              badgeHtml = `<span class="ws-badge" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4); font-weight: 700;">⏸️ Paused by Teacher</span>`;
-            }
+            const frozenLabel = freezeReason === 'inactivity'
+              ? 'Frozen (Inactivity)'
+              : (freezeReason === 'violation_limit' ? 'Frozen (5+ Breaches)' : 'Paused by Teacher');
+            badgeHtml = `<span class="ws-badge frozen">${wsSvgIcon('pause', 12, 'currentColor')} <span>${frozenLabel}</span></span>`;
           } else if (isAlert) {
-            badgeHtml = `<span class="ws-badge violation">🚨 ${vCount} Security Breach${vCount > 1 ? 'es' : ''}</span>`;
+            badgeHtml = `<span class="ws-badge violation">${wsSvgIcon('alert', 12, 'currentColor')} <span>${vCount} Security Breach${vCount > 1 ? 'es' : ''}</span></span>`;
           } else {
-            badgeHtml = `<span class="ws-badge online" style="font-weight: 700;">🟢 Active & Clean</span>`;
+            badgeHtml = `<span class="ws-badge online"><span class="live-pulse-dot" style="width:7px;height:7px;"></span> <span>Active &amp; Clean</span></span>`;
           }
 
+          const cardTone = isFrozen ? 'frozen' : (isAlert ? 'alert' : 'inprogress');
+          const latestPriorSub = priorCount > 0 ? c.submissionsHistory[0] : null;
+
           return `
-            <div class="workstation-card ${isFrozen ? 'frozen' : (isAlert ? 'alert' : 'inprogress')}" style="border-left: 4px solid var(--primary);">
+            <div class="workstation-card ${cardTone}">
               <div class="ws-header">
-                <div class="ws-id-wrapper" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <div class="ws-id-wrapper">
                   <span class="ws-id">${escapeHtml(c.student_id)}</span>
-                  <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; font-weight: 700;">
-                    🏫 ${escapeHtml(c.class_section)}
+                  <span class="ws-section-chip">
+                    ${wsSvgIcon('school', 12, 'var(--primary-light)')}
+                    <span>${escapeHtml(c.class_section)}</span>
                   </span>
                 </div>
                 ${badgeHtml}
               </div>
 
               <div class="ws-student-profile">
-                <div class="ws-avatar" style="background: linear-gradient(135deg, var(--primary), var(--accent-purple));">${initials}</div>
+                ${renderAvatarHtml(c, initials, 'linear-gradient(135deg, #4f46e5, #7c3aed)')}
                 <div class="ws-student-info">
                   <div class="ws-name" title="${escapeHtml(studentName)}">${escapeHtml(studentName)}</div>
-                  <div class="ws-email" title="${escapeHtml(c.email)}">✉️ ${escapeHtml(c.email)}</div>
+                  <div class="ws-email" title="${escapeHtml(c.email)}">
+                    ${wsSvgIcon('mail', 12, 'currentColor')}
+                    <span class="ws-email-text">${escapeHtml(c.email)}</span>
+                  </div>
                 </div>
               </div>
 
               <div class="ws-telemetry-box">
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">📝 Assessment:</span>
-                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)}) ${c.access_code ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(99, 102, 241, 0.12); color: var(--primary); font-family: var(--font-code); margin-left: 6px;">🔑 PIN: ${escapeHtml(c.access_code)}</span>` : ''}</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('file', 13, 'currentColor')} Assessment</span>
+                  <span class="ws-telemetry-val">
+                    ${escapeHtml(c.quiz_title)} <span style="color: var(--text-muted); font-weight: 500;">(${escapeHtml(c.course_code)})</span>
+                    ${c.access_code ? `<span class="ws-pin-tag">PIN: ${escapeHtml(c.access_code)}</span>` : ''}
+                  </span>
                 </div>
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">⏱️ Session Started:</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('clock', 13, 'currentColor')} Session Started</span>
                   <span class="ws-telemetry-val">${startedTime} (${elapsedMins}m ago)</span>
                 </div>
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">📡 Live Status:</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('activity', 13, 'currentColor')} Live Status</span>
                   <span class="ws-telemetry-val" style="color: #10b981; font-weight: 700;">
                     <span class="live-pulse-dot" style="display: inline-block; vertical-align: middle; margin-right: 4px;"></span>
-                    ✍️ Taking Paper (In-Progress)
+                    Taking Paper (In-Progress)
                   </span>
                 </div>
+                ${priorCount > 0 ? `
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">${wsSvgIcon('review', 13, 'currentColor')} Prior Submissions</span>
+                  <span class="ws-telemetry-val">
+                    <span class="ws-history-pill">${priorCount} Completed Paper${priorCount > 1 ? 's' : ''}</span>
+                  </span>
+                </div>
+                ` : ''}
                 ${isFrozen ? `
                 <div class="ws-telemetry-row" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 600;">
-                  <span class="ws-telemetry-label" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'};">🧊 Timer State:</span>
+                  <span class="ws-telemetry-label" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'};">${wsSvgIcon('pause', 13, 'currentColor')} Timer State</span>
                   <span class="ws-telemetry-val" style="color: ${freezeReason === 'teacher_manual' ? 'var(--warning)' : 'var(--danger)'}; font-weight: 700;">
-                    ${freezeReason === 'inactivity' ? 'Frozen: Inactivity (Time Deducted)' : (freezeReason === 'violation_limit' ? 'Frozen: 5 Violations' : 'Paused by Teacher (Time Preserved)')}
+                    ${freezeReason === 'inactivity' ? 'Frozen: Inactivity' : (freezeReason === 'violation_limit' ? 'Frozen: 5+ Violations' : 'Paused by Teacher (Time Preserved)')}
                   </span>
                 </div>
                 ` : ''}
                 ${isAlert ? `
                 <div class="ws-telemetry-row" style="color: var(--danger); font-weight: 600;">
-                  <span class="ws-telemetry-label" style="color: var(--danger);">⚠️ Proctor Alert:</span>
-                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">Flagged Activity (${vCount} violations)</span>
+                  <span class="ws-telemetry-label" style="color: var(--danger);">${wsSvgIcon('alert', 13, 'currentColor')} Proctor Alerts</span>
+                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">${vCount} Violation${vCount > 1 ? 's' : ''} Recorded</span>
                 </div>
                 ` : ''}
               </div>
 
-              <div class="ws-actions" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+              <div class="ws-actions">
                 ${(c.violation_logs && c.violation_logs.length > 0) ? `
                   <button class="btn btn-outline btn-sm" style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" onclick="openEvidenceGallery('${escapeHtml(c.student_id)}', 'active')">
-                    📷 Evidence (${c.violation_logs.length})
+                    ${wsSvgIcon('camera', 14, 'currentColor')}
+                    <span>Evidence (${c.violation_logs.length})</span>
+                  </button>
+                ` : ''}
+
+                ${latestPriorSub ? `
+                  <button class="btn btn-outline btn-sm" onclick="openReviewModal('${escapeHtml(latestPriorSub.id)}')" title="Review previous submission">
+                    ${wsSvgIcon('review', 14, 'currentColor')}
+                    <span>Prior Paper</span>
                   </button>
                 ` : ''}
 
                 ${isFrozen ? `
                   <button class="btn btn-sm btn-primary" onclick="toggleStudentFreeze('${escapeHtml(c.student_id)}', 'unfreeze')" title="Unfreeze candidate exam timer" style="background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 700;">
-                    ▶️ Resume Timer
+                    ${wsSvgIcon('play', 14, 'currentColor')}
+                    <span>Resume Timer</span>
                   </button>
                 ` : `
                   <button class="btn btn-sm btn-outline" onclick="toggleStudentFreeze('${escapeHtml(c.student_id)}', 'freeze')" title="Pause candidate timer (no time lost)" style="color: var(--warning); border-color: rgba(245, 158, 11, 0.5);">
-                    ⏸️ Freeze Timer
+                    ${wsSvgIcon('pause', 14, 'currentColor')}
+                    <span>Freeze Timer</span>
                   </button>
                 `}
 
                 <button class="btn btn-danger btn-sm" onclick="terminateSession('${escapeHtml(c.student_id)}')">
-                  🔓 Release Lock
+                  ${wsSvgIcon('unlock', 14, 'currentColor')}
+                  <span>Release Lock</span>
                 </button>
               </div>
             </div>
           `;
         } else {
-          // Submitted candidate
-          const sub = c.rawSubmission;
           const submittedDate = new Date(c.submitted_at);
-          const submittedTimeStr = isNaN(submittedDate.getTime()) ? 'Recently Submitted' : submittedDate.toLocaleString();
+          const submittedTimeStr = isNaN(submittedDate.getTime())
+            ? 'Recently Submitted'
+            : submittedDate.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
           let scoreDisplay = `<span style="color: var(--text-muted); font-style: italic;">Pending Evaluation</span>`;
           if (c.score !== undefined && c.score !== null) {
             scoreDisplay = `<span style="color: var(--success); font-weight: 700; font-family: var(--font-code);">${c.score} / ${c.total_marks} Marks</span>`;
           }
 
           return `
-            <div class="workstation-card submitted" style="border-left: 4px solid #10b981; border-color: rgba(16, 185, 129, 0.35); background: linear-gradient(180deg, rgba(16, 185, 129, 0.04), var(--bg-surface));">
+            <div class="workstation-card submitted ${isAlert ? 'alert' : ''}">
               <div class="ws-header">
-                <div class="ws-id-wrapper" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <div class="ws-id-wrapper">
                   <span class="ws-id">${escapeHtml(c.student_id)}</span>
-                  <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; font-weight: 700;">
-                    🏫 ${escapeHtml(c.class_section)}
+                  <span class="ws-section-chip">
+                    ${wsSvgIcon('school', 12, 'var(--primary-light)')}
+                    <span>${escapeHtml(c.class_section)}</span>
                   </span>
                 </div>
-                <span class="ws-badge" style="background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); font-weight: 700;">
-                  ✅ Paper Submitted
+                <span class="ws-badge submitted">
+                  ${wsSvgIcon('check', 12, 'currentColor')}
+                  <span>Paper Submitted</span>
                 </span>
               </div>
 
               <div class="ws-student-profile">
-                <div class="ws-avatar" style="background: linear-gradient(135deg, #10b981, #059669);">${initials}</div>
+                ${renderAvatarHtml(c, initials, 'linear-gradient(135deg, #10b981, #0d9488)')}
                 <div class="ws-student-info">
                   <div class="ws-name" title="${escapeHtml(studentName)}">${escapeHtml(studentName)}</div>
-                  <div class="ws-email" title="${escapeHtml(c.email)}">✉️ ${escapeHtml(c.email)}</div>
+                  <div class="ws-email" title="${escapeHtml(c.email)}">
+                    ${wsSvgIcon('mail', 12, 'currentColor')}
+                    <span class="ws-email-text">${escapeHtml(c.email)}</span>
+                  </div>
                 </div>
               </div>
 
               <div class="ws-telemetry-box">
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">📝 Assessment:</span>
-                  <span class="ws-telemetry-val" style="font-weight: 600; color: var(--text-main);">${escapeHtml(c.quiz_title)} (${escapeHtml(c.course_code)}) ${c.access_code ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(99, 102, 241, 0.12); color: var(--primary); font-family: var(--font-code); margin-left: 6px;">🔑 PIN: ${escapeHtml(c.access_code)}</span>` : ''}</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('file', 13, 'currentColor')} Assessment</span>
+                  <span class="ws-telemetry-val">
+                    ${escapeHtml(c.quiz_title)} <span style="color: var(--text-muted); font-weight: 500;">(${escapeHtml(c.course_code)})</span>
+                    ${c.access_code ? `<span class="ws-pin-tag">PIN: ${escapeHtml(c.access_code)}</span>` : ''}
+                  </span>
                 </div>
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">⏱️ Submitted At:</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('clock', 13, 'currentColor')} Submitted At</span>
                   <span class="ws-telemetry-val">${submittedTimeStr}</span>
                 </div>
                 <div class="ws-telemetry-row">
-                  <span class="ws-telemetry-label">📊 Evaluation Score:</span>
+                  <span class="ws-telemetry-label">${wsSvgIcon('award', 13, 'currentColor')} Evaluation Score</span>
                   <span class="ws-telemetry-val">${scoreDisplay}</span>
                 </div>
+                ${priorCount > 1 ? `
+                <div class="ws-telemetry-row">
+                  <span class="ws-telemetry-label">${wsSvgIcon('review', 13, 'currentColor')} Total Submissions</span>
+                  <span class="ws-telemetry-val"><span class="ws-history-pill">${priorCount} Papers Submitted</span></span>
+                </div>
+                ` : ''}
                 ${isAlert ? `
                 <div class="ws-telemetry-row" style="color: var(--danger); font-weight: 600;">
-                  <span class="ws-telemetry-label" style="color: var(--danger);">⚠️ Proctor Alerts:</span>
-                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">${vCount} Violations Recorded</span>
+                  <span class="ws-telemetry-label" style="color: var(--danger);">${wsSvgIcon('alert', 13, 'currentColor')} Proctor Alerts</span>
+                  <span class="ws-telemetry-val" style="color: var(--danger); font-weight: 700;">${vCount} Violation${vCount > 1 ? 's' : ''} Recorded</span>
                 </div>
                 ` : `
                 <div class="ws-telemetry-row" style="color: #10b981;">
-                  <span class="ws-telemetry-label">🛡️ Exam Integrity:</span>
+                  <span class="ws-telemetry-label" style="color: #10b981;">${wsSvgIcon('shield-check', 13, 'currentColor')} Exam Integrity</span>
                   <span class="ws-telemetry-val" style="font-weight: 600; color: #10b981;">100% Clean Proctoring</span>
                 </div>
                 `}
               </div>
 
-              <div class="ws-actions" style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+              <div class="ws-actions">
                 ${(c.violation_logs && c.violation_logs.length > 0) ? `
                   <button class="btn btn-outline btn-sm" style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" onclick="openEvidenceGallery('${escapeHtml(c.id || c.student_id)}', 'submission')">
-                    📷 Evidence (${c.violation_logs.length})
+                    ${wsSvgIcon('camera', 14, 'currentColor')}
+                    <span>Evidence (${c.violation_logs.length})</span>
                   </button>
                 ` : ''}
 
                 <button class="btn btn-sm btn-primary" onclick="openReviewModal('${escapeHtml(c.id)}')" style="background: linear-gradient(135deg, var(--primary), var(--accent-purple)); border: none; font-weight: 600;">
-                  📄 Review & Grade
+                  ${wsSvgIcon('review', 14, 'currentColor')}
+                  <span>Review &amp; Grade</span>
                 </button>
               </div>
             </div>
