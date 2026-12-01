@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
   <link rel="icon" type="image/png" sizes="128x128" href="/favicon-128.png">
   <link rel="shortcut icon" href="/favicon.ico">
-  <link rel="apple-touch-icon" href="/logo-square.png">
+  <link rel="apple-touch-icon" href="/favicon-128.png">
 
   <!-- Modern Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -715,7 +715,7 @@
               Subject-wise records of all quizzes, practical lab evaluations, proctoring security audits, and official grades.
             </p>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="loadStudentExamHistory()" style="font-size: 0.8rem;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadStudentExamHistory(true)" style="font-size: 0.8rem;">
             🔄 Refresh Records
           </button>
         </div>
@@ -4154,6 +4154,20 @@ Press any key to continue . . .</div>
     }
 
     let studentHistoryRecords = [];
+    let lastHistoryFetchTs = 0;
+    let lastHistoryEtag = '';
+    let lastLabsFetchTs = 0;
+    let historyFetchInFlight = null;
+    let labsFetchInFlight = null;
+    const CLIENT_DATA_CACHE_TTL_MS = 120000;
+
+    function nigraanDebounce(fn, waitMs = 350) {
+      let timer = null;
+      return function (...args) {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => fn.apply(this, args), waitMs);
+      };
+    }
 
     // Switch between Briefing Tabs (Exam Gate vs Academic History vs Labs Question)
     function switchBriefingTab(tab) {
@@ -4175,11 +4189,11 @@ Press any key to continue . . .</div>
       if (tab === 'history') {
         if (btnHistory) btnHistory.classList.add('active');
         if (contentHistory) contentHistory.style.display = 'block';
-        loadStudentExamHistory();
+        loadStudentExamHistory(false);
       } else if (tab === 'labs') {
         if (btnLabs) btnLabs.classList.add('active');
         if (contentLabs) contentLabs.style.display = 'block';
-        loadLabsQuestions();
+        loadLabsQuestions(false);
       } else {
         if (btnGate) btnGate.classList.add('active');
         if (contentGate) contentGate.style.display = 'block';
@@ -4919,83 +4933,94 @@ int main() {
       }
     ];
 
-    // Load Subjects, Classes, and Labs from Shared Server with Enrollment Filtering
-    async function initStudentHierarchicalLabs() {
-      const studentId = getActiveStudentId();
-      try {
-        const [subjRes, labsRes, enrollRes] = await Promise.all([
-          fetch('/api/lab-subjects').catch(() => null),
-          fetch('/api/labs').catch(() => null),
-          fetch(`/api/students/enrolled-classes?student_id=${encodeURIComponent(studentId)}`).catch(() => null)
-        ]);
-
-        if (subjRes && subjRes.ok) {
-          const sData = await subjRes.json();
-          studentLabSubjectsList = (sData.success && Array.isArray(sData.subjects))
-            ? sData.subjects
-            : [];
-        } else {
-          studentLabSubjectsList = [];
-        }
-
-        // Ensure join_code is present on each class
-        studentLabSubjectsList.forEach(s => {
-          (s.classes || []).forEach(c => {
-            if (!c.join_code) {
-              const cleanSubj = (s.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-              const cleanCls = (c.name || '1A').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-              c.join_code = `${cleanSubj}-${cleanCls}`;
-            }
-          });
-        });
-
-        if (labsRes && labsRes.ok) {
-          const lData = await labsRes.json();
-          studentLabsList = (lData.success && Array.isArray(lData.labs)) ? lData.labs : [];
-        } else {
-          studentLabsList = [];
-        }
-
-        // Process enrolled subjects
-        let serverEnrolledSubjects = null;
-        if (enrollRes && enrollRes.ok) {
-          const eData = await enrollRes.json();
-          if (eData.success && Array.isArray(eData.subjects) && eData.subjects.length > 0) {
-            serverEnrolledSubjects = eData.subjects;
-            studentEnrollmentRecords = eData.enrollments || [];
-          }
-        }
-
-        // Local storage cache/fallback
-        const localKey = 'nigraan_enrolled_codes_' + studentId;
-        let localJoinedCodes = [];
-        try {
-          localJoinedCodes = JSON.parse(localStorage.getItem(localKey) || '[]');
-        } catch (e) { }
-
-        if (serverEnrolledSubjects && serverEnrolledSubjects.length > 0) {
-          studentEnrolledSubjects = serverEnrolledSubjects;
-        } else if (localJoinedCodes.length > 0) {
-          studentEnrolledSubjects = [];
-          studentLabSubjectsList.forEach(s => {
-            const enrolledCls = (s.classes || []).filter(c => {
-              const code = (c.join_code || '').toUpperCase();
-              const altCode = `${(s.code || '').replace(/[^a-zA-Z0-9]/g, '')}-${(c.name || '').replace(/[^a-zA-Z0-9]/g, '')}`.toUpperCase();
-              return localJoinedCodes.includes(code) || localJoinedCodes.includes(altCode) || localJoinedCodes.includes((c.name || '').toUpperCase());
-            });
-            if (enrolledCls.length > 0) {
-              studentEnrolledSubjects.push({ ...s, classes: enrolledCls });
-            }
-          });
-        } else {
-          studentEnrolledSubjects = [];
-        }
-      } catch (err) {
-        console.warn('Network error loading hierarchical labs:', err);
-        studentLabSubjectsList = [];
-        studentLabsList = [];
-        studentEnrolledSubjects = [];
+    // Load Subjects, Classes, and Labs from Shared Server with Enrollment Filtering & TTL Cache
+    async function initStudentHierarchicalLabs(force = false) {
+      if (!force && lastLabsFetchTs && (Date.now() - lastLabsFetchTs < CLIENT_DATA_CACHE_TTL_MS) && studentLabSubjectsList.length > 0) {
+        return;
       }
+      if (labsFetchInFlight) return await labsFetchInFlight;
+
+      const studentId = getActiveStudentId();
+      labsFetchInFlight = (async () => {
+        try {
+          const [subjRes, labsRes, enrollRes] = await Promise.all([
+            fetch('/api/lab-subjects').catch(() => null),
+            fetch('/api/labs').catch(() => null),
+            fetch(`/api/students/enrolled-classes?student_id=${encodeURIComponent(studentId)}`).catch(() => null)
+          ]);
+
+          if (subjRes && subjRes.ok) {
+            const sData = await subjRes.json();
+            studentLabSubjectsList = (sData.success && Array.isArray(sData.subjects))
+              ? sData.subjects
+              : [];
+          } else {
+            studentLabSubjectsList = [];
+          }
+
+          // Ensure join_code is present on each class
+          studentLabSubjectsList.forEach(s => {
+            (s.classes || []).forEach(c => {
+              if (!c.join_code) {
+                const cleanSubj = (s.code || 'CS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                const cleanCls = (c.name || '1A').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                c.join_code = `${cleanSubj}-${cleanCls}`;
+              }
+            });
+          });
+
+          if (labsRes && labsRes.ok) {
+            const lData = await labsRes.json();
+            studentLabsList = (lData.success && Array.isArray(lData.labs)) ? lData.labs : [];
+          } else {
+            studentLabsList = [];
+          }
+
+          // Process enrolled subjects
+          let serverEnrolledSubjects = null;
+          if (enrollRes && enrollRes.ok) {
+            const eData = await enrollRes.json();
+            if (eData.success && Array.isArray(eData.subjects) && eData.subjects.length > 0) {
+              serverEnrolledSubjects = eData.subjects;
+              studentEnrollmentRecords = eData.enrollments || [];
+            }
+          }
+
+          // Local storage cache/fallback
+          const localKey = 'nigraan_enrolled_codes_' + studentId;
+          let localJoinedCodes = [];
+          try {
+            localJoinedCodes = JSON.parse(localStorage.getItem(localKey) || '[]');
+          } catch (e) { }
+
+          if (serverEnrolledSubjects && serverEnrolledSubjects.length > 0) {
+            studentEnrolledSubjects = serverEnrolledSubjects;
+          } else if (localJoinedCodes.length > 0) {
+            studentEnrolledSubjects = [];
+            studentLabSubjectsList.forEach(s => {
+              const enrolledCls = (s.classes || []).filter(c => {
+                const code = (c.join_code || '').toUpperCase();
+                const altCode = `${(s.code || '').replace(/[^a-zA-Z0-9]/g, '')}-${(c.name || '').replace(/[^a-zA-Z0-9]/g, '')}`.toUpperCase();
+                return localJoinedCodes.includes(code) || localJoinedCodes.includes(altCode) || localJoinedCodes.includes((c.name || '').toUpperCase());
+              });
+              if (enrolledCls.length > 0) {
+                studentEnrolledSubjects.push({ ...s, classes: enrolledCls });
+              }
+            });
+          } else {
+            studentEnrolledSubjects = [];
+          }
+          lastLabsFetchTs = Date.now();
+        } catch (err) {
+          console.warn('Network error loading hierarchical labs:', err);
+          studentLabSubjectsList = [];
+          studentLabsList = [];
+          studentEnrolledSubjects = [];
+        } finally {
+          labsFetchInFlight = null;
+        }
+      })();
+      await labsFetchInFlight;
 
       // Ensure all lab questions are indexed in allLabQuestions for Dev-C++ IDE
       indexAllLabQuestions();
@@ -5247,11 +5272,13 @@ int main() {
       }
     }
 
+    const debouncedRenderStudentSubjects = nigraanDebounce(() => renderStudentSubjects(), 350);
+
     function handleStudentSubjectSearch(val) {
       studentSubjectSearch = (val || '').trim();
       const input = document.getElementById('studentSubjectSearchInput');
       if (input && input.value !== val) input.value = val;
-      renderStudentSubjects();
+      debouncedRenderStudentSubjects();
     }
 
     // Step 2: Render Classes for Selected Subject
@@ -5477,8 +5504,8 @@ int main() {
     }
 
     // Keep backwards compatibility for any caller
-    function loadLabsQuestions() {
-      initStudentHierarchicalLabs();
+    function loadLabsQuestions(force = false) {
+      initStudentHierarchicalLabs(force);
     }
 
     function copyLabCodeToClipboard(labId) {
@@ -6183,7 +6210,7 @@ int main() {
             saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, null);
             syncStudentHistoryToServer(studentHistoryRecords);
           }
-          await loadStudentExamHistory();
+          await loadStudentExamHistory(true);
         } else {
           alert(data.message || 'Error submitting lab');
         }
@@ -6401,10 +6428,11 @@ int main() {
     function startStudentPortalHeartbeat() {
       if (studentPortalHeartbeatInterval) clearInterval(studentPortalHeartbeatInterval);
       const ping = () => {
+        if (document.hidden) return;
         if (!studentSession || !studentSession.student_id) return;
         const examScreen = document.getElementById('screenExam');
         const isInExam = examScreen && examScreen.classList.contains('active');
-        if (isInExam) return; // In-exam 5s interval handles active exam telemetry
+        if (isInExam) return; // In-exam interval handles active exam telemetry
 
         // Background portal heartbeat must report candidate as ONLINE (not actively writing an exam)
         fetch('/api/session/heartbeat', {
@@ -6430,7 +6458,7 @@ int main() {
         }).catch(() => {});
       };
       ping();
-      studentPortalHeartbeatInterval = setInterval(ping, 15000);
+      studentPortalHeartbeatInterval = setInterval(ping, 45000);
     }
 
     // Sign out of current student workstation session
@@ -6478,7 +6506,7 @@ int main() {
       const navThumb = document.getElementById('navAvatarThumbnail');
       if (navThumb) {
         if (avatarUrl) {
-          navThumb.innerHTML = `<img src="${avatarUrl}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
+          navThumb.innerHTML = `<img loading="lazy" decoding="async" src="${avatarUrl}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
         } else {
           navThumb.innerHTML = cleanInitials;
         }
@@ -6489,7 +6517,7 @@ int main() {
       if (heroAvatar) {
         if (avatarUrl) {
           heroAvatar.innerHTML = `
-            <img src="${avatarUrl}" alt="Profile Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">
+            <img loading="lazy" decoding="async" src="${avatarUrl}" alt="Profile Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">
             <div style="position: absolute; bottom: 0; right: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--bg-surface);">📷</div>
           `;
         } else {
@@ -6504,7 +6532,7 @@ int main() {
       const modalAvatar = document.getElementById('modalProfileAvatarPreview');
       if (modalAvatar) {
         if (avatarUrl) {
-          modalAvatar.innerHTML = `<img src="${avatarUrl}" alt="Avatar Preview" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
+          modalAvatar.innerHTML = `<img loading="lazy" decoding="async" src="${avatarUrl}" alt="Avatar Preview" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
         } else {
           modalAvatar.innerHTML = `<span id="modalProfileAvatarText" style="font-size: 1.75rem; font-weight: 800; color: #ffffff;">${cleanInitials}</span>`;
         }
@@ -6514,7 +6542,7 @@ int main() {
       const examThumb = document.getElementById('examAvatarThumbnail');
       if (examThumb) {
         if (avatarUrl) {
-          examThumb.innerHTML = `<img src="${avatarUrl}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
+          examThumb.innerHTML = `<img loading="lazy" decoding="async" src="${avatarUrl}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
         } else {
           examThumb.innerHTML = cleanInitials;
         }
@@ -6688,7 +6716,7 @@ int main() {
       if (modal) modal.classList.remove('active');
     }
 
-    function handleStudentPhotoUpload(event) {
+    async function handleStudentPhotoUpload(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       if (!file.type.startsWith('image/')) {
@@ -6700,64 +6728,90 @@ int main() {
         return;
       }
 
-      const reader = new FileReader();
-      reader.onload = async function (e) {
-        const base64Data = e.target.result;
-        if (!studentSession) return;
+      const compressImageFileToWebP = (fileObj, maxDim = 256, maxBytes = 90000) => new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const rawUrl = ev.target.result;
+          const img = new Image();
+          img.onload = function () {
+            let w = img.width, h = img.height;
+            if (w > h && w > maxDim) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else if (h >= w && h > maxDim) { w = Math.round((w * maxDim) / h); h = maxDim; }
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, w);
+            canvas.height = Math.max(1, h);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        const initials = (studentSession.student_name || 'Candidate').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
-        // Optimistic preview
-        updateAvatarDisplays(base64Data, initials);
+            const qualities = [0.78, 0.62, 0.45];
+            let bestUrl = '';
+            for (const q of qualities) {
+              const webp = canvas.toDataURL('image/webp', q);
+              bestUrl = (webp && webp.startsWith('data:image/webp')) ? webp : canvas.toDataURL('image/jpeg', q);
+              if (bestUrl.length * 0.75 <= maxBytes) break;
+            }
+            resolve(bestUrl || rawUrl);
+          };
+          img.onerror = () => resolve(rawUrl);
+          img.src = rawUrl;
+        };
+        reader.readAsDataURL(fileObj);
+      });
 
+      const base64Data = await compressImageFileToWebP(file, 256, 90000);
+      if (!studentSession) return;
+
+      const initials = (studentSession.student_name || 'Candidate').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
+      // Optimistic preview
+      updateAvatarDisplays(base64Data, initials);
+
+      try {
+        const res = await fetch('/api/upload/profile-picture', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_type: 'student',
+            user_id: studentSession.student_id,
+            roll_number: studentSession.student_id,
+            image: base64Data
+          })
+        });
+        let data = {};
         try {
-          const res = await fetch('/api/upload/profile-picture', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              user_type: 'student',
-              user_id: studentSession.student_id,
-              roll_number: studentSession.student_id,
-              image: base64Data
-            })
-          });
-          let data = {};
+          data = await res.json();
+        } catch (e) {
+          data = { success: false, message: 'Server responded with status ' + res.status };
+        }
+        if (data.success && data.url) {
+          studentSession.avatar = data.url;
+          studentSession.profile_picture = data.url;
           try {
-            data = await res.json();
-          } catch (e) {
-            data = { success: false, message: 'Server responded with status ' + res.status };
-          }
-          if (data.success && data.url) {
-            studentSession.avatar = data.url;
-            studentSession.profile_picture = data.url;
-            try {
-              localStorage.setItem(`student_avatar_${studentSession.student_id}`, data.url);
-            } catch (e) { }
-            updateAvatarDisplays(data.url, initials);
-          } else {
-            studentSession.avatar = base64Data;
-            studentSession.profile_picture = base64Data;
-            try {
-              localStorage.setItem(`student_avatar_${studentSession.student_id}`, base64Data);
-            } catch (e) { }
-          }
-        } catch (uploadErr) {
-          console.error('Avatar upload error:', uploadErr);
+            localStorage.setItem(`student_avatar_${studentSession.student_id}`, data.url);
+          } catch (e) { }
+          updateAvatarDisplays(data.url, initials);
+        } else {
           studentSession.avatar = base64Data;
           studentSession.profile_picture = base64Data;
           try {
             localStorage.setItem(`student_avatar_${studentSession.student_id}`, base64Data);
           } catch (e) { }
         }
+      } catch (uploadErr) {
+        console.error('Avatar upload error:', uploadErr);
+        studentSession.avatar = base64Data;
+        studentSession.profile_picture = base64Data;
+        try {
+          localStorage.setItem(`student_avatar_${studentSession.student_id}`, base64Data);
+        } catch (e) { }
+      }
 
-        const alertBox = document.getElementById('profileAlertBox');
-        if (alertBox) {
-          alertBox.className = 'alert-box success';
-          alertBox.style.display = 'block';
-          alertBox.innerText = '✅ Profile photo uploaded and organized in backend storage!';
-          setTimeout(() => { if (alertBox) alertBox.style.display = 'none'; }, 3000);
-        }
-      };
-      reader.readAsDataURL(file);
+      const alertBox = document.getElementById('profileAlertBox');
+      if (alertBox) {
+        alertBox.className = 'alert-box success';
+        alertBox.style.display = 'block';
+        alertBox.innerText = '✅ Profile photo compressed (WebP) and saved!';
+        setTimeout(() => { if (alertBox) alertBox.style.display = 'none'; }, 3000);
+      }
     }
 
     async function removeStudentPhoto() {
@@ -7478,9 +7532,14 @@ int main() {
       } catch (e) {}
     }
 
-    // Fetch and display Student Past Quiz / Assessment History & Subject Breakdowns
-    async function loadStudentExamHistory() {
+    // Fetch and display Student Past Quiz / Assessment History & Subject Breakdowns (with TTL Cache + Deduplication)
+    async function loadStudentExamHistory(force = false) {
       if (!studentSession) return;
+      if (!force && lastHistoryFetchTs && (Date.now() - lastHistoryFetchTs < CLIENT_DATA_CACHE_TTL_MS) && studentHistoryRecords.length > 0) {
+        return;
+      }
+      if (historyFetchInFlight) return await historyFetchInFlight;
+
       const studentId = studentSession.student_id;
       const email = studentSession.email;
       const badgeCount = document.getElementById('historyBadgeCount');
@@ -7500,111 +7559,127 @@ int main() {
         filterAndRenderHistoryRecords();
       }
 
-      try {
-        const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}&t=${Date.now()}`, {
-          cache: 'no-store'
-        });
-        let data = {};
+      historyFetchInFlight = (async () => {
         try {
-          data = await res.json();
-        } catch (e) {
-          data = { success: false, message: 'Server responded with status ' + res.status };
-        }
+          const syncQuery = force ? '&sync=1&t=' + Date.now() : (lastHistoryEtag ? `&etag=${encodeURIComponent(lastHistoryEtag)}` : '');
+          const res = await fetch(`/api/student/history?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}${syncQuery}`);
+          if (res.status === 304) {
+            lastHistoryFetchTs = Date.now();
+            return;
+          }
+          let data = {};
+          try {
+            data = await res.json();
+          } catch (e) {
+            data = { success: false, message: 'Server responded with status ' + res.status };
+          }
+          if (data && data.unchanged) {
+            lastHistoryFetchTs = Date.now();
+            if (data.etag) lastHistoryEtag = data.etag;
+            return;
+          }
+          const respEtag = res.headers.get('etag');
+          if (respEtag) lastHistoryEtag = respEtag;
 
-        if (data.success && Array.isArray(data.history)) {
-          const serverRecords = data.history;
-          let mergedRecords = [...serverRecords];
+          if (data.success && Array.isArray(data.history)) {
+            const serverRecords = data.history;
+            let mergedRecords = [...serverRecords];
 
-          // Resilient merge: If client has submissions that the current server container did not have, preserve them!
-          const existingLocal = (studentHistoryRecords && studentHistoryRecords.length > 0)
-            ? studentHistoryRecords
-            : (cached.history || []);
+            // Resilient merge: If client has submissions that the current server container did not have, preserve them!
+            const existingLocal = (studentHistoryRecords && studentHistoryRecords.length > 0)
+              ? studentHistoryRecords
+              : (cached.history || []);
 
-          let needsSyncBack = false;
-          existingLocal.forEach(locRec => {
-            if (!locRec) return;
-            const cleanIdStr = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
-            const locQId = String(locRec.quiz_id || '').trim();
-            const locSid = cleanIdStr(locRec.student_id);
+            let needsSyncBack = false;
+            existingLocal.forEach(locRec => {
+              if (!locRec) return;
+              const cleanIdStr = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
+              const locQId = String(locRec.quiz_id || '').trim();
+              const locSid = cleanIdStr(locRec.student_id);
 
-            const existsOnServer = mergedRecords.some(sr => {
-              if (sr.id && locRec.id && String(sr.id) === String(locRec.id)) return true;
-              const sameQuiz = locQId && String(sr.quiz_id || '').trim() === locQId;
-              const sameStudent = locSid && cleanIdStr(sr.student_id) === locSid;
-              const sameTime = sr.submitted_at && locRec.submitted_at && String(sr.submitted_at) === String(locRec.submitted_at);
-              const sameCode = sr.access_code && locRec.access_code && String(sr.access_code).trim().toUpperCase() === String(locRec.access_code).trim().toUpperCase();
-              return sameQuiz && sameStudent && (sameTime || sameCode);
+              const existsOnServer = mergedRecords.some(sr => {
+                if (sr.id && locRec.id && String(sr.id) === String(locRec.id)) return true;
+                const sameQuiz = locQId && String(sr.quiz_id || '').trim() === locQId;
+                const sameStudent = locSid && cleanIdStr(sr.student_id) === locSid;
+                const sameTime = sr.submitted_at && locRec.submitted_at && String(sr.submitted_at) === String(locRec.submitted_at);
+                const sameCode = sr.access_code && locRec.access_code && String(sr.access_code).trim().toUpperCase() === String(locRec.access_code).trim().toUpperCase();
+                return sameQuiz && sameStudent && (sameTime || sameCode);
+              });
+
+              if (!existsOnServer) {
+                mergedRecords.unshift(locRec);
+                needsSyncBack = true;
+              }
             });
 
-            if (!existsOnServer) {
-              mergedRecords.unshift(locRec);
-              needsSyncBack = true;
+            studentHistoryRecords = mergedRecords;
+            lastHistoryFetchTs = Date.now();
+
+            let summaries = Array.isArray(data.subject_summaries) ? data.subject_summaries : [];
+            if (summaries.length === 0 && studentHistoryRecords.length > 0) {
+              summaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
             }
-          });
+            studentSubjectSummaries = summaries;
 
-          studentHistoryRecords = mergedRecords;
+            if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
 
-          let summaries = Array.isArray(data.subject_summaries) ? data.subject_summaries : [];
-          if (summaries.length === 0 && studentHistoryRecords.length > 0) {
-            summaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+            // Save resiliently to localStorage
+            saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, data.stats);
+
+            // If local cache had records missing on server container, sync them back
+            if (needsSyncBack) {
+              syncStudentHistoryToServer(studentHistoryRecords);
+            }
+
+            // Ensure active filter remains valid if subjects list changed
+            if (activeHistorySubjectFilter !== 'all') {
+              const normTarget = normalizeCourseCodeClient(activeHistorySubjectFilter);
+              const stillExists = studentSubjectSummaries.some(s => normalizeCourseCodeClient(s.code) === normTarget);
+              if (!stillExists) activeHistorySubjectFilter = 'all';
+            }
+
+            // Render Statistics
+            renderHistoryStats(data.stats, studentHistoryRecords);
+
+            // Render Subject-Wise Cards
+            renderHistorySubjectCards(studentSubjectSummaries);
+
+            // Render Tab 1 Gate Cards if container exists
+            renderGateSubjectCards(studentSubjectSummaries);
+
+            // Render Subject Filter Chips
+            renderHistorySubjectFilterChips(studentSubjectSummaries);
+
+            // Render Filtered / Grouped Assessment Records
+            filterAndRenderHistoryRecords();
+
+            // If an active quiz was already rendered, re-sync button with submission status
+            if (currentQuiz) {
+              renderUnlockedQuiz(currentQuiz);
+            }
+          } else {
+            // If server returned empty or error, retain cached records so UI never drops or disappears
+            if (studentHistoryRecords && studentHistoryRecords.length > 0) {
+              if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
+              if (!studentSubjectSummaries || studentSubjectSummaries.length === 0) {
+                studentSubjectSummaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
+              }
+              renderHistorySubjectCards(studentSubjectSummaries);
+              filterAndRenderHistoryRecords();
+              syncStudentHistoryToServer(studentHistoryRecords);
+            }
           }
-          studentSubjectSummaries = summaries;
-
-          if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
-
-          // Save resiliently to localStorage
-          saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, data.stats);
-
-          // If local cache had records missing on server container, sync them back
-          if (needsSyncBack) {
-            syncStudentHistoryToServer(studentHistoryRecords);
-          }
-
-          // Ensure active filter remains valid if subjects list changed
-          if (activeHistorySubjectFilter !== 'all') {
-            const normTarget = normalizeCourseCodeClient(activeHistorySubjectFilter);
-            const stillExists = studentSubjectSummaries.some(s => normalizeCourseCodeClient(s.code) === normTarget);
-            if (!stillExists) activeHistorySubjectFilter = 'all';
-          }
-
-          // Render Statistics
-          renderHistoryStats(data.stats, studentHistoryRecords);
-
-          // Render Subject-Wise Cards
-          renderHistorySubjectCards(studentSubjectSummaries);
-
-          // Render Tab 1 Gate Cards if container exists
-          renderGateSubjectCards(studentSubjectSummaries);
-
-          // Render Subject Filter Chips
-          renderHistorySubjectFilterChips(studentSubjectSummaries);
-
-          // Render Filtered / Grouped Assessment Records
-          filterAndRenderHistoryRecords();
-
-          // If an active quiz was already rendered, re-sync button with submission status
-          if (currentQuiz) {
-            renderUnlockedQuiz(currentQuiz);
-          }
-        } else {
-          // If server returned empty or error, retain cached records so UI never drops or disappears
+        } catch (err) {
+          console.error('Error loading student exam history:', err);
           if (studentHistoryRecords && studentHistoryRecords.length > 0) {
             if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
-            if (!studentSubjectSummaries || studentSubjectSummaries.length === 0) {
-              studentSubjectSummaries = synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
-            }
-            renderHistorySubjectCards(studentSubjectSummaries);
             filterAndRenderHistoryRecords();
-            syncStudentHistoryToServer(studentHistoryRecords);
           }
+        } finally {
+          historyFetchInFlight = null;
         }
-      } catch (err) {
-        console.error('Error loading student exam history:', err);
-        if (studentHistoryRecords && studentHistoryRecords.length > 0) {
-          if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
-          filterAndRenderHistoryRecords();
-        }
-      }
+      })();
+      return await historyFetchInFlight;
     }
 
     // Render 5 Top Metric Stat Cards
@@ -7889,10 +7964,11 @@ int main() {
       filterAndRenderHistoryRecords();
     }
 
-    // Search query filter
+    // Search query filter (debounced 350ms to prevent excessive DOM re-renders while typing)
+    const debouncedHistorySearch = nigraanDebounce(() => filterAndRenderHistoryRecords(), 350);
     function onHistorySearchInput(query) {
       historySearchQuery = (query || '').trim().toLowerCase();
-      filterAndRenderHistoryRecords();
+      debouncedHistorySearch();
     }
 
     // Build shared table header markup
@@ -8278,10 +8354,21 @@ int main() {
 
     let currentViewedSubmission = null;
 
-    // Open Past Submission Dossier Modal
-    function openSubmissionModal(subId) {
-      const rec = studentHistoryRecords.find(r => r.id === subId);
+    // Open Past Submission Dossier Modal (Lazy-fetches full answers/questions if omitted in list payload)
+    async function openSubmissionModal(subId) {
+      let rec = studentHistoryRecords.find(r => r.id === subId);
       if (!rec) return;
+      if (!rec._full_loaded && (!rec.answers || !rec.questions)) {
+        try {
+          const dRes = await fetch(`/api/submission/detail?id=${encodeURIComponent(subId)}`);
+          if (dRes.ok) {
+            const dJson = await dRes.json();
+            if (dJson && dJson.success && dJson.submission) {
+              Object.assign(rec, dJson.submission, { _full_loaded: true });
+            }
+          }
+        } catch (e) {}
+      }
       currentViewedSubmission = rec;
 
       // Populate Modal Title & Header Meta
@@ -8557,7 +8644,8 @@ int main() {
         if (vListEl) {
           vListEl.innerHTML = violations.map((v, vIdx) => {
             const timeStr = v.timestamp ? (new Date(v.timestamp).toString() !== 'Invalid Date' ? new Date(v.timestamp).toLocaleTimeString() : v.timestamp) : 'During Exam';
-            const hasScreenshot = !!v.screenshot;
+            const shotSrc = v.screenshot || v.screenshot_url || '';
+            const hasScreenshot = !!shotSrc;
             return `
               <div style="background: var(--bg-surface); border: 1px solid rgba(239, 68, 68, 0.35); border-left: 4px solid var(--danger); border-radius: 8px; padding: 1rem; margin-bottom: 0.85rem;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
@@ -8575,7 +8663,7 @@ int main() {
                       <span>📸 Visual Forensic Evidence Capture</span>
                       <span>${escapeHtml(timeStr)}</span>
                     </div>
-                    <img src="${v.screenshot}" alt="Forensic Screenshot Evidence #${vIdx + 1}" style="max-width: 100%; max-height: 280px; object-fit: contain; display: block; margin: 0 auto;">
+                    <img loading="lazy" decoding="async" src="${shotSrc}" alt="Forensic Screenshot Evidence #${vIdx + 1}" style="max-width: 100%; max-height: 280px; object-fit: contain; display: block; margin: 0 auto;">
                   </div>
                 ` : `
                   <div style="font-size: 0.76rem; color: var(--text-muted); font-style: italic; margin-top: 4px;">
@@ -8644,6 +8732,18 @@ int main() {
       if (!rec) {
         alert('⚠️ No submitted assessment dossier found to download. Please confirm that your exam was submitted.');
         return;
+      }
+
+      if (!rec._full_loaded && (!rec.answers || !rec.questions) && rec.id) {
+        try {
+          const dRes = await fetch(`/api/submission/detail?id=${encodeURIComponent(rec.id)}`);
+          if (dRes.ok) {
+            const dJson = await dRes.json();
+            if (dJson && dJson.success && dJson.submission) {
+              Object.assign(rec, dJson.submission, { _full_loaded: true });
+            }
+          }
+        } catch (e) {}
       }
 
       currentViewedSubmission = rec;
@@ -8835,13 +8935,13 @@ int main() {
               <div style="font-size: 11.5px; color: #374151; margin-top: 4px; line-height: 1.45;">
                 ${escapeHtml(descStr)}
               </div>
-              ${v.screenshot ? `
+              ${(v.screenshot || v.screenshot_url) ? `
                 <div style="margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; background: #0f172a; text-align: center;">
                   <div style="background: #1e293b; color: #94a3b8; font-size: 10px; padding: 4px 8px; display: flex; justify-content: space-between; align-items: center;">
                     <span>📸 Visual Forensic Evidence Capture</span>
                     <span style="font-family: monospace;">${escapeHtml(timeStr)}</span>
                   </div>
-                  <img src="${v.screenshot}" alt="Forensic Screenshot #${vIdx + 1}" style="width: 100%; max-width: 680px; max-height: 280px; height: auto; object-fit: contain; display: block; margin: 0 auto; background: #000;">
+                  <img loading="lazy" decoding="async" src="${v.screenshot || v.screenshot_url}" alt="Forensic Screenshot #${vIdx + 1}" style="width: 100%; max-width: 680px; max-height: 280px; height: auto; object-fit: contain; display: block; margin: 0 auto; background: #000;">
                 </div>
               ` : `
                 <div style="font-size: 10.5px; color: #64748b; font-style: italic; margin-top: 4px;">
@@ -9238,7 +9338,7 @@ int main() {
       const examThumb = document.getElementById('examAvatarThumbnail');
       if (examThumb) {
         if (savedAvatar) {
-          examThumb.innerHTML = `<img src="${savedAvatar}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
+          examThumb.innerHTML = `<img loading="lazy" decoding="async" src="${savedAvatar}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`;
         } else {
           examThumb.innerText = initials;
         }
@@ -9343,9 +9443,9 @@ int main() {
         }
       }, 1000);
 
-      // Auto-save & telemetry sync interval (every 5 seconds)
+      // Auto-save & telemetry sync interval (every 20 seconds to minimize redundant API chatter)
       if (autoSaveInterval) clearInterval(autoSaveInterval);
-      autoSaveInterval = setInterval(sendHeartbeatAndSave, 5000);
+      autoSaveInterval = setInterval(sendHeartbeatAndSave, 20000);
 
       // Attach unload/pagehide draft preservation so sudden close/refresh never loses work
       attachExamUnloadDraftSaver();
@@ -12279,7 +12379,8 @@ int main() {
         ctx.font = '11px monospace';
         ctx.fillText('Nigraan Workstation Integrity Daemon • Telemetry Recorded & Stored', 38, 305);
 
-        return canvas.toDataURL('image/jpeg', 0.8);
+        const webpSnap = canvas.toDataURL('image/webp', 0.62);
+        return (webpSnap && webpSnap.startsWith('data:image/webp')) ? webpSnap : canvas.toDataURL('image/jpeg', 0.62);
       } catch (e) {
         return null;
       }
@@ -12793,7 +12894,7 @@ int main() {
         showScreen('screenBriefing');
 
         // 3. Reload student exam history so updated records are displayed
-        await loadStudentExamHistory();
+        await loadStudentExamHistory(true);
 
         // 4. Switch to the History tab so the candidate sees their submitted paper
         switchBriefingTab('history');

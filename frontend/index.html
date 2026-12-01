@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
   <link rel="icon" type="image/png" sizes="128x128" href="/favicon-128.png">
   <link rel="shortcut icon" href="/favicon.ico">
-  <link rel="apple-touch-icon" href="/logo-square.png">
+  <link rel="apple-touch-icon" href="/favicon-128.png">
 
   <!-- Modern Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,7 +35,7 @@
   <header class="spa-header" id="spaMainHeader">
     <a href="/" class="brand" style="text-decoration: none;">
       <div class="brand-icon">
-        <img src="/favicon.png" alt="Nigraan Logo" class="brand-logo-img">
+        <img src="/favicon.png" alt="Nigraan Logo" class="brand-logo-img" decoding="async">
       </div>
       <div class="brand-text">
         <h1>Nigraan</h1>
@@ -677,7 +677,7 @@ int main() {
     // Initial Database Synchronization
     async function syncDatabase() {
       try {
-        const res = await fetch('/api/teacher/dashboard-data');
+        const res = await fetch('/api/teacher/dashboard-data?lite=1');
         const data = await res.json();
         if (data.success) {
           NigraanSPA.activeSessions = data.active_sessions || {};
@@ -1082,11 +1082,8 @@ int main() {
       if (tileText) tileText.textContent = 'Ready • Dual Portals';
     }
 
-    // Initialize Gateway Health & Database cache (Zero auto-redirect / Zero reload loop)
+    // Initialize Gateway Health only (skip heavy dashboard dump on landing page)
     checkGatewayHealth();
-    syncDatabase().then(() => {
-      console.log('Nigraan Gateway loaded and synchronized.');
-    });
   </script>
 </body>
 

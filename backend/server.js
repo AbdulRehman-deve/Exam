@@ -8,6 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 // Built-in zero-dependency .env environment variable loader
 function loadEnv() {
@@ -359,6 +360,7 @@ function blobKeyHash(val) {
 }
 
 const blobDocCache = new Map();
+const blobContentHashCache = new Map();
 
 function sanitizeActiveSessionForCloud(sess) {
   if (!sess || typeof sess !== 'object') return sess;
@@ -373,12 +375,18 @@ async function cloudBlobPutJson(pathname, obj) {
   if (!sdk || typeof sdk.put !== 'function' || !pathname) return null;
   try {
     const cleanObj = stripMongoId(obj);
-    const putRes = await sdk.put(pathname, JSON.stringify(cleanObj), {
+    const serialized = JSON.stringify(cleanObj);
+    const contentHash = crypto.createHash('sha1').update(serialized).digest('hex');
+    if (blobContentHashCache.get(pathname) === contentHash) {
+      return { skippedUnchanged: true, pathname };
+    }
+    const putRes = await sdk.put(pathname, serialized, {
       access: 'private',
       allowOverwrite: true,
       addRandomSuffix: false,
       contentType: 'application/json'
     });
+    blobContentHashCache.set(pathname, contentHash);
     const ts = putRes && putRes.uploadedAt ? new Date(putRes.uploadedAt).getTime() : 0;
     if (ts > 0) {
       blobDocCache.set(pathname, { doc: cleanObj, uploadedAtMs: ts });
@@ -410,7 +418,10 @@ async function cloudBlobDel(pathOrArr) {
   if (!sdk || typeof sdk.del !== 'function' || !pathOrArr) return;
   const paths = Array.isArray(pathOrArr) ? pathOrArr.filter(Boolean) : [pathOrArr];
   if (paths.length === 0) return;
-  paths.forEach(p => blobDocCache.delete(p));
+  paths.forEach(p => {
+    blobDocCache.delete(p);
+    blobContentHashCache.delete(p);
+  });
   try {
     await sdk.del(paths);
   } catch (e) {}
@@ -437,7 +448,7 @@ async function runInBatches(tasks, batchSize = 10) {
   }
 }
 
-function isRecentRecord(item, windowMs = 300000) {
+function isRecentRecord(item, windowMs = 60000) {
   if (!item || typeof item !== 'object') return false;
   const ts = new Date(
     item.updated_at ||
@@ -458,7 +469,7 @@ async function autoStoreToCloudBlob(data, options = {}) {
   const colSet = Array.isArray(options.collections) && options.collections.length > 0
     ? new Set(options.collections)
     : null;
-  const shouldSync = (name) => !colSet || colSet.has(name);
+  const shouldSync = (name) => colSet ? colSet.has(name) : (name === 'system_state');
   const putTasks = [];
   const delPaths = [];
 
@@ -828,7 +839,8 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   }
   const bypassThrottle = Boolean(options && options.bypassThrottle);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  if (forceRefresh && !bypassThrottle && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < 1500)) return;
+  const minCooldownMs = bypassThrottle ? 10000 : 120000;
+  if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < minCooldownMs)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
   mongoHydratedOnInstance = true;
@@ -892,6 +904,11 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
             fetchTasks.push(async () => {
               const doc = await cloudBlobGetJson(p);
               if (!doc) return;
+              try {
+                const cleanDoc = stripMongoId(doc);
+                const contentHash = crypto.createHash('sha1').update(JSON.stringify(cleanDoc)).digest('hex');
+                blobContentHashCache.set(p, contentHash);
+              } catch (e) {}
               if (uploadedAtMs > 0) {
                 blobDocCache.set(p, { doc, uploadedAtMs });
               }
@@ -2421,21 +2438,165 @@ function parseJSONBody(req) {
   });
 }
 
-// Helper to send JSON response
-function sendJSON(res, statusCode, data) {
-  res.writeHead(statusCode, {
+const DEFAULT_CDN_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
+
+// Helper to resolve Cache-Control header when endpoint allows CDN caching
+function resolveReadCacheControl(parsedUrl, fallback = DEFAULT_CDN_CACHE_CONTROL) {
+  if (parsedUrl && (parsedUrl.searchParams.get('no_cache') === '1' || parsedUrl.searchParams.get('sync') === '1')) {
+    return 'no-cache, no-store, must-revalidate';
+  }
+  return fallback;
+}
+
+// Uniform pagination helper supporting limit, skip, and page
+function paginateList(items, parsedUrl, defaultLimit = 0) {
+  const list = Array.isArray(items) ? items : [];
+  const total = list.length;
+  const rawLimit = parsedUrl ? parsedUrl.searchParams.get('limit') : null;
+  const rawSkip = parsedUrl ? parsedUrl.searchParams.get('skip') : null;
+  const rawPage = parsedUrl ? parsedUrl.searchParams.get('page') : null;
+
+  if (rawLimit === 'all' || (!rawLimit && defaultLimit <= 0 && !rawSkip && !rawPage)) {
+    return { items: list, total, limit: total, skip: 0, page: 1, total_pages: 1 };
+  }
+
+  const limitNum = rawLimit === '0' || rawLimit === 'all'
+    ? total
+    : Math.max(parseInt(rawLimit, 10) || (defaultLimit > 0 ? defaultLimit : 50), 1);
+  const pageNum = Math.max(parseInt(rawPage, 10) || 1, 1);
+  const skipNum = rawSkip !== null && rawSkip !== ''
+    ? Math.max(parseInt(rawSkip, 10) || 0, 0)
+    : (pageNum - 1) * limitNum;
+
+  const sliced = limitNum > 0 ? list.slice(skipNum, skipNum + limitNum) : list.slice(skipNum);
+  const totalPages = limitNum > 0 ? Math.max(1, Math.ceil(total / limitNum)) : 1;
+  return {
+    items: sliced,
+    total,
+    limit: limitNum,
+    skip: skipNum,
+    page: Math.floor(skipNum / Math.max(limitNum, 1)) + 1,
+    total_pages: totalPages
+  };
+}
+
+// Convert Base64 image data URLs into lightweight cacheable URLs for JSON list responses
+function toMediaAvatarUrl(rawVal, userType, userId) {
+  if (!rawVal || typeof rawVal !== 'string') return '';
+  if (!rawVal.startsWith('data:image/')) return rawVal;
+  if (!userId) return '';
+  const ver = crypto.createHash('sha1').update(rawVal.slice(0, 256) + ':' + rawVal.length).digest('hex').slice(0, 10);
+  return `/api/media/avatar?user_type=${encodeURIComponent(userType)}&user_id=${encodeURIComponent(userId)}&v=${ver}`;
+}
+
+function sanitizeViolationLogsForList(logs, mode, targetId) {
+  if (!Array.isArray(logs) || logs.length === 0) return [];
+  return logs.map((v, idx) => {
+    if (!v || typeof v !== 'object') return v;
+    const { screenshot, ...rest } = v;
+    const hasImg = Boolean(screenshot && typeof screenshot === 'string');
+    if (!hasImg) return { ...rest, has_screenshot: false };
+    if (!screenshot.startsWith('data:image/')) {
+      return { ...rest, screenshot_url: screenshot, has_screenshot: true };
+    }
+    const vid = encodeURIComponent(v.id || `idx_${idx}`);
+    const tid = encodeURIComponent(targetId || '');
+    return {
+      ...rest,
+      has_screenshot: true,
+      screenshot_url: `/api/evidence/screenshot?mode=${encodeURIComponent(mode)}&target_id=${tid}&vid=${vid}&idx=${idx}`
+    };
+  });
+}
+
+function sendDecodedDataUrl(res, dataUrl, cacheControl = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400') {
+  if (!dataUrl || typeof dataUrl !== 'string') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, message: 'Media not found' }));
+  }
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9\+\-\.]+);base64,(.+)$/);
+  if (!match) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, message: 'Invalid media payload' }));
+  }
+  const mime = match[1];
+  const buf = Buffer.from(match[2], 'base64');
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Length': buf.length,
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Origin': '*'
+  });
+  return res.end(buf);
+}
+
+// Helper to send JSON response (supports ETag 304, unchanged delta short-circuit, and gzip compression)
+function sendJSON(res, statusCode, data, options = {}) {
+  const req = res._req;
+  const cacheControl = options.cacheControl || 'no-cache, no-store, must-revalidate';
+  const bodyStr = JSON.stringify(data);
+  const etag = (statusCode === 200 && !options.skipEtag)
+    ? `"${crypto.createHash('sha1').update(bodyStr).digest('hex').slice(0, 16)}"`
+    : null;
+
+  if (etag && req) {
+    const ifNoneMatch = req.headers && req.headers['if-none-match'];
+    if (ifNoneMatch && ifNoneMatch === etag) {
+      res.writeHead(304, {
+        'ETag': etag,
+        'Cache-Control': cacheControl,
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      });
+      return res.end();
+    }
+    if (options.clientEtag && options.clientEtag === etag) {
+      const tinyStr = JSON.stringify({ success: true, unchanged: true, etag });
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'ETag': etag,
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'X-Content-Type-Options': 'nosniff',
+        'Access-Control-Allow-Origin': '*'
+      });
+      return res.end(tinyStr);
+    }
+  }
+
+  const headers = {
     'Content-Type': 'application/json',
-    'Cache-Control': 'no-cache, no-store, must-revalidate',
-    'Pragma': 'no-cache',
-    'Expires': '0',
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'SAMEORIGIN',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PUT, DELETE',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-  });
-  res.end(JSON.stringify(data));
+  };
+  if (etag) {
+    headers['ETag'] = etag;
+  }
+  if (cacheControl.includes('no-store')) {
+    headers['Pragma'] = 'no-cache';
+    headers['Expires'] = '0';
+  }
+
+  const acceptEnc = String((req && req.headers && req.headers['accept-encoding']) || '');
+  if (acceptEnc.includes('gzip') && Buffer.byteLength(bodyStr) > 1024) {
+    try {
+      const gz = zlib.gzipSync(bodyStr, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+      headers['Content-Length'] = gz.length;
+      res.writeHead(statusCode, headers);
+      return res.end(gz);
+    } catch (e) {}
+  }
+
+  res.writeHead(statusCode, headers);
+  res.end(bodyStr);
 }
 
 // ============================================================================
@@ -2518,6 +2679,7 @@ function checkAuthRateLimit(req, pathname) {
 }
 
 async function requestListener(req, res) {
+  res._req = req;
   // Handle CORS Preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -2620,10 +2782,89 @@ async function requestListener(req, res) {
   // --------------------------------------------------------------------------
 
   if (pathname.startsWith('/api/')) {
-    const isStudentHistory = Boolean(pathname === '/api/student/history' || pathname === '/api/student/sync-history');
-    const forceDashSync = Boolean(pathname === '/api/teacher/dashboard-data' && parsedUrl.searchParams.get('sync') === '1') || isStudentHistory;
-    const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data') || isStudentHistory;
-    await ensureMongoHydrated(isDashPoll || forceDashSync, { bypassThrottle: forceDashSync });
+    const isManualSync = parsedUrl.searchParams.get('sync') === '1';
+    const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data');
+    await ensureMongoHydrated(isDashPoll || isManualSync, { bypassThrottle: isManualSync });
+  }
+
+  // Binary Media Endpoint: Serve Avatar Images directly instead of embedding Base64 in JSON
+  if (req.method === 'GET' && pathname === '/api/media/avatar') {
+    const userType = (parsedUrl.searchParams.get('user_type') || 'student').toLowerCase();
+    const userId = (parsedUrl.searchParams.get('user_id') || '').trim();
+    if (!userId) return sendJSON(res, 400, { success: false, message: 'user_id is required' });
+    const db = readDB();
+    let imgVal = '';
+    if (userType === 'student') {
+      const upId = userId.toUpperCase();
+      const s = (db.students || []).find(x => x.student_id && x.student_id.toUpperCase() === upId);
+      imgVal = (s && (s.avatar || s.profile_picture)) || '';
+      if (!imgVal && db.active_sessions && db.active_sessions[upId]) {
+        imgVal = db.active_sessions[upId].avatar || db.active_sessions[upId].profile_picture || '';
+      }
+    } else {
+      const lowId = userId.toLowerCase();
+      const t = findBestTeacherRecord(db.teachers, { email: lowId, username: lowId });
+      imgVal = (t && (t.profile_picture || t.avatar || t.avatar_url)) || '';
+    }
+    if (imgVal && imgVal.startsWith('data:image/')) {
+      return sendDecodedDataUrl(res, imgVal, 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+    }
+    if (imgVal && imgVal.startsWith('/uploads/')) {
+      res.writeHead(302, { Location: imgVal, 'Cache-Control': 'public, max-age=300' });
+      return res.end();
+    }
+    return sendJSON(res, 404, { success: false, message: 'Avatar not found' });
+  }
+
+  // Binary Media Endpoint: Serve Proctoring Violation Screenshots on demand
+  if (req.method === 'GET' && pathname === '/api/evidence/screenshot') {
+    const mode = (parsedUrl.searchParams.get('mode') || 'submission').toLowerCase();
+    const targetId = (parsedUrl.searchParams.get('target_id') || '').trim();
+    const vid = (parsedUrl.searchParams.get('vid') || '').trim();
+    const idxParam = parseInt(parsedUrl.searchParams.get('idx') || '-1', 10);
+    const db = readDB();
+    let logs = [];
+    if (mode === 'active') {
+      const sess = (db.active_sessions || {})[targetId.toUpperCase()];
+      logs = (sess && Array.isArray(sess.violation_logs)) ? sess.violation_logs : [];
+    } else {
+      const sub = (db.submissions || []).find(s => String(s.id) === targetId || String(s.student_id || '').toUpperCase() === targetId.toUpperCase());
+      logs = (sub && Array.isArray(sub.violation_logs)) ? sub.violation_logs : [];
+    }
+    let matched = vid ? logs.find(v => v && String(v.id || '') === vid) : null;
+    if (!matched && idxParam >= 0 && idxParam < logs.length) {
+      matched = logs[idxParam];
+    }
+    const shot = matched && matched.screenshot;
+    if (shot && typeof shot === 'string' && shot.startsWith('data:image/')) {
+      return sendDecodedDataUrl(res, shot, 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
+    }
+    return sendJSON(res, 404, { success: false, message: 'Screenshot not found' });
+  }
+
+  // Lightweight On-Demand Single Submission Detail (Answers + Code + Violation URLs)
+  if (req.method === 'GET' && pathname === '/api/submission/detail') {
+    const subId = (parsedUrl.searchParams.get('id') || '').trim();
+    if (!subId) return sendJSON(res, 400, { success: false, message: 'Submission id is required' });
+    const db = readDB();
+    let sub = (db.submissions || []).find(s => String(s.id) === subId);
+    let type = 'quiz';
+    if (!sub) {
+      sub = (db.lab_submissions || []).find(s => String(s.id) === subId);
+      type = 'lab';
+    }
+    if (!sub) return sendJSON(res, 404, { success: false, message: 'Submission not found' });
+    const quiz = type === 'quiz'
+      ? ((db.quizzes || []).find(q => String(q.id) === String(sub.quiz_id)) || {})
+      : ((db.labs || []).find(l => String(l.id) === String(sub.lab_id)) || {});
+    return sendJSON(res, 200, {
+      success: true,
+      submission: {
+        ...sub,
+        questions: quiz.questions || sub.questions || [],
+        violation_logs: sanitizeViolationLogsForList(sub.violation_logs || [], 'submission', sub.id)
+      }
+    });
   }
 
   // Debug route restricted to local development only
@@ -2690,7 +2931,7 @@ async function requestListener(req, res) {
     });
   }
 
-  // 2. Get Quizzes (with optional access_code filter & Mongo fallback)
+  // 2. Get Quizzes (with optional access_code filter, projection & pagination)
   if (req.method === 'GET' && pathname === '/api/quizzes') {
     const db = readDB();
     const accessCodeParam = parsedUrl.searchParams.get('access_code');
@@ -2703,7 +2944,21 @@ async function requestListener(req, res) {
         .map(q => signQuizRecord({ ...q }));
       return sendJSON(res, 200, { success: true, quizzes: matched });
     }
-    return sendJSON(res, 200, { success: true, quizzes: db.quizzes });
+    const isSummary = parsedUrl.searchParams.get('summary') === '1';
+    const rawList = (db.quizzes || []).map(q => {
+      if (!isSummary) return q;
+      const { questions, ...rest } = q;
+      return { ...rest, total_questions: Array.isArray(questions) ? questions.length : 0 };
+    });
+    const paged = paginateList(rawList, parsedUrl, 0);
+    return sendJSON(res, 200, {
+      success: true,
+      total: paged.total,
+      page: paged.page,
+      limit: paged.limit,
+      total_pages: paged.total_pages,
+      quizzes: paged.items
+    }, { cacheControl: resolveReadCacheControl(parsedUrl) });
   }
 
   // 2b. Verify Exam Access Code & Retrieve Specific Teacher's Assessment
@@ -5147,7 +5402,6 @@ async function requestListener(req, res) {
   // 5b. Student Past Exam History & Subject-Wise Records (Quizzes + Lab Evaluations)
   if (req.method === 'GET' && pathname === '/api/student/history') {
     try {
-      await ensureMongoHydrated(true, { bypassThrottle: true });
       const studentIdParam = parsedUrl.searchParams.get('student_id') || "";
       const emailParam = parsedUrl.searchParams.get('email') || "";
 
@@ -5267,8 +5521,9 @@ async function requestListener(req, res) {
           courseCode
         );
 
+        const { answers: _rawAns, dev_cpp_code: _rawCode, ...subMeta } = sub;
         return {
-          ...sub,
+          ...subMeta,
           assessment_type: 'quiz',
           assessment_label: '📝 Quiz / Theory Exam',
           access_code: sub.access_code || quiz.access_code || "",
@@ -5285,10 +5540,10 @@ async function requestListener(req, res) {
           teacher_name: quiz.teacher_name || sub.teacher_name || "Course Instructor",
           total_exam_marks: totalExamMarks,
           total_questions: (quiz.questions || []).length,
-          questions: quiz.questions || [],
           submitted_at: sub.submitted_at || sub.created_at || new Date().toISOString(),
           submission_status: sub.submission_status || sub.status || "ON_TIME",
           violations_count: sub.violations_count || (sub.violation_logs ? sub.violation_logs.length : 0),
+          violation_logs: sanitizeViolationLogsForList(sub.violation_logs || [], 'submission', sub.id),
           teacher_feedback: sub.teacher_feedback || ""
         };
       });
@@ -5331,13 +5586,11 @@ async function requestListener(req, res) {
           teacher_name: lab.teacher_name || "Lab Instructor",
           total_exam_marks: totalMarks,
           total_questions: lab.questions ? lab.questions.length : Object.keys(lsub.questions_progress || {}).length,
-          questions: lab.questions || [],
           submitted_at: lsub.submitted_at_iso || lsub.created_at || lsub.submitted_at || new Date().toISOString(),
           submission_status: lsub.status === 'SUBMITTED' ? 'ON_TIME' : (lsub.status || 'SUBMITTED'),
           violations_count: 0,
           score: score,
-          teacher_feedback: lsub.feedback || lsub.teacher_feedback || "",
-          questions_progress: lsub.questions_progress || {}
+          teacher_feedback: lsub.feedback || lsub.teacher_feedback || ""
         };
       });
 
@@ -5566,15 +5819,20 @@ async function requestListener(req, res) {
         enrolled_subjects_count: subjectSummaries.length
       };
 
+      const clientEtag = parsedUrl.searchParams.get('etag') || '';
+      const pagedHistory = paginateList(allHistory, parsedUrl, 0);
       return sendJSON(res, 200, {
         success: true,
         student_id: effectiveId || effectiveEmail,
         total_records: allHistory.length,
+        page: pagedHistory.page,
+        limit: pagedHistory.limit,
+        total_pages: pagedHistory.total_pages,
         enrolled_subjects_count: subjectSummaries.length,
         stats: stats,
         subject_summaries: subjectSummaries,
-        history: allHistory
-      });
+        history: pagedHistory.items
+      }, { clientEtag });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -5592,7 +5850,6 @@ async function requestListener(req, res) {
         return sendJSON(res, 400, { success: false, message: 'student_id or email is required' });
       }
 
-      await ensureMongoHydrated(true, { bypassThrottle: true });
       const db = readDB();
       if (!Array.isArray(db.submissions)) db.submissions = [];
       if (!Array.isArray(db.lab_submissions)) db.lab_submissions = [];
@@ -6305,7 +6562,7 @@ async function requestListener(req, res) {
       }
 
       const statusChanged = prevExamStatus !== session.exam_status || prevInExam !== Boolean(session.in_exam) || prevQuizId !== String(session.quiz_id || '');
-      const shouldSyncBlobNow = wasNewSession || statusChanged || Boolean(violation_type) || Boolean(body.manual_save || body.flush) || (Date.now() - prevBlobSyncedAt >= 10000);
+      const shouldSyncBlobNow = wasNewSession || statusChanged || Boolean(violation_type) || Boolean(body.manual_save || body.flush) || (Date.now() - prevBlobSyncedAt >= 120000);
 
       if (shouldSyncBlobNow) {
         session._blobSyncedAt = Date.now();
@@ -6577,6 +6834,66 @@ async function requestListener(req, res) {
       teacher_id: qTeacherId || (matchedTeacherProfile && matchedTeacherProfile.id)
     });
 
+    const isLiteMode = parsedUrl.searchParams.get('lite') === '1';
+    const dashClientEtag = parsedUrl.searchParams.get('etag') || '';
+    const projectDashSub = (sub) => {
+      if (!sub || typeof sub !== 'object') return sub;
+      const sanitizedLogs = sanitizeViolationLogsForList(sub.violation_logs || [], 'submission', sub.id);
+      if (!isLiteMode) {
+        return { ...sub, violation_logs: sanitizedLogs };
+      }
+      const { answers, dev_cpp_code, ...rest } = sub;
+      return {
+        ...rest,
+        has_answers: Boolean(answers && Object.keys(answers).length > 0),
+        has_code: Boolean(dev_cpp_code),
+        violation_logs: sanitizedLogs
+      };
+    };
+    const projectDashSessions = (sessionsObj) => {
+      const result = {};
+      Object.entries(sessionsObj || {}).forEach(([k, s]) => {
+        if (!s || typeof s !== 'object') return;
+        const { draft_answers, draft_dev_cpp, draft_word_html, _blobSyncedAt, ...rest } = s;
+        const sid = s.student_id || k;
+        const avatarUrl = toMediaAvatarUrl(s.avatar || s.profile_picture || '', 'student', sid);
+        result[k] = {
+          ...rest,
+          avatar: avatarUrl,
+          profile_picture: avatarUrl,
+          violation_logs: sanitizeViolationLogsForList(s.violation_logs || [], 'active', sid)
+        };
+      });
+      return result;
+    };
+    const projectDashStudents = (arr) => (arr || []).map(s => {
+      if (!s || typeof s !== 'object') return s;
+      const avatarUrl = toMediaAvatarUrl(s.avatar || s.profile_picture || '', 'student', s.student_id || s.id);
+      if (isLiteMode) {
+        return {
+          student_id: s.student_id || s.id || '',
+          full_name: s.full_name || s.name || 'Student',
+          name: s.full_name || s.name || 'Student',
+          email: s.email || '',
+          section: s.section || s.class_section || '',
+          department: s.department || '',
+          avatar: avatarUrl
+        };
+      }
+      const { password, ...rest } = s;
+      return { ...rest, avatar: avatarUrl, profile_picture: avatarUrl };
+    });
+    const projectDashTeacher = (tp) => {
+      if (!tp) return null;
+      const picUrl = toMediaAvatarUrl(tp.profile_picture || tp.avatar || '', 'teacher', tp.username || tp.email || tp.id);
+      return { ...tp, profile_picture: picUrl, avatar: picUrl };
+    };
+    const projectDashQB = (arr) => !isLiteMode ? (arr || []) : (arr || []).map(qb => {
+      if (!qb || typeof qb !== 'object') return qb;
+      const { starter_code, ...rest } = qb;
+      return rest;
+    });
+
     if (actor.hasScope) {
       const exClassSet = getEffectiveExcludedSet(db, actor, 'classes');
       const exSubjSet = getEffectiveExcludedSet(db, actor, 'subjects');
@@ -6654,15 +6971,15 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         teacher_scoped: true,
-        active_sessions: outSessions,
-        submissions: outSubmissions,
+        active_sessions: projectDashSessions(outSessions),
+        submissions: outSubmissions.map(projectDashSub),
         quizzes: outQuizzes,
-        students: outStudents,
+        students: projectDashStudents(outStudents),
         labs: outLabs,
         lab_subjects: outSubjects,
         lab_submissions: outLabSubmissions,
         classes: outClasses,
-        question_bank: outQB,
+        question_bank: projectDashQB(outQB),
         excluded_classes: Array.from(exClassSet),
         excluded_subjects: Array.from(exSubjSet),
         excluded_quizzes: Array.from(exQuizSet),
@@ -6671,27 +6988,27 @@ async function requestListener(req, res) {
         deleted_students: db.deleted_students || [],
         class_exclusions: db.class_exclusions || [],
         class_roster_counts: scopedSummary,
-        teacher_profile: matchedTeacherProfile
-      });
+        teacher_profile: projectDashTeacher(matchedTeacherProfile)
+      }, { clientEtag: dashClientEtag });
     }
 
     return sendJSON(res, 200, {
       success: true,
-      active_sessions: db.active_sessions || {},
-      submissions: db.submissions || [],
+      active_sessions: projectDashSessions(db.active_sessions || {}),
+      submissions: (db.submissions || []).map(projectDashSub),
       quizzes: db.quizzes || [],
-      students: db.students || [],
+      students: projectDashStudents(db.students || []),
       labs: db.labs || [],
       lab_subjects: db.lab_subjects || [],
       lab_submissions: db.lab_submissions || [],
       classes: db.classes || [],
-      question_bank: db.question_bank || [],
+      question_bank: projectDashQB(db.question_bank || []),
       excluded_question_bank: db.excluded_question_bank || [],
       deleted_students: db.deleted_students || [],
       class_exclusions: db.class_exclusions || [],
       class_roster_counts: computeClassRosterSummary(db).classes,
-      teacher_profile: matchedTeacherProfile
-    });
+      teacher_profile: projectDashTeacher(matchedTeacherProfile)
+    }, { clientEtag: dashClientEtag });
   }
 
   // 8-sync. Teacher: Reconcile Client-Persisted State & Tombstones across Serverless Instances (Teacher-Scoped!)
@@ -7034,12 +7351,17 @@ async function requestListener(req, res) {
         .filter(c => isClassOwnedByTeacher(c, actor, outSubjects, ownedQuizzes, ownedLabs))
         .filter(c => !exClassSet.has(String(c.id || '').trim().toUpperCase()) && !exClassSet.has(String(c.name || '').trim().toUpperCase()));
     }
+    const pagedSubj = paginateList(outSubjects, parsedUrl, 0);
     return sendJSON(res, 200, {
       success: true,
-      subjects: outSubjects,
-      lab_subjects: outSubjects,
+      total: pagedSubj.total,
+      page: pagedSubj.page,
+      limit: pagedSubj.limit,
+      total_pages: pagedSubj.total_pages,
+      subjects: pagedSubj.items,
+      lab_subjects: pagedSubj.items,
       classes: outClasses
-    });
+    }, { cacheControl: resolveReadCacheControl(parsedUrl) });
   }
 
   // 8a-1b. Student Join Class with Instructor Code (like MS Teams Join Team / Add Lab)
@@ -7690,13 +8012,24 @@ async function requestListener(req, res) {
       teacher_name: parsedUrl.searchParams.get('teacher_name')
     });
     const exLabSet = getEffectiveExcludedSet(db, actor, 'labs');
-    const labsOut = actor.hasScope
+    const isSummary = parsedUrl.searchParams.get('summary') === '1';
+    const rawLabs = (actor.hasScope
       ? (db.labs || []).filter(l => isRecordOwnedByTeacher(l, actor) && !exLabSet.has(String(l.id || '').trim()))
-      : (db.labs || []);
+      : (db.labs || [])
+    ).map(l => {
+      if (!isSummary) return l;
+      const { questions, ...rest } = l;
+      return { ...rest, total_questions: Array.isArray(questions) ? questions.length : 0 };
+    });
+    const pagedLabs = paginateList(rawLabs, parsedUrl, 0);
     return sendJSON(res, 200, {
       success: true,
-      labs: labsOut
-    });
+      total: pagedLabs.total,
+      page: pagedLabs.page,
+      limit: pagedLabs.limit,
+      total_pages: pagedLabs.total_pages,
+      labs: pagedLabs.items
+    }, { cacheControl: resolveReadCacheControl(parsedUrl) });
   }
 
   // 8b-2. Create or Update Lab Details
@@ -8024,9 +8357,9 @@ async function requestListener(req, res) {
         (db.quizzes || []).filter(q => isRecordOwnedByTeacher(q, actor)).forEach(q => {
           syncCnt += syncAssessmentQuestionsToBank(db, q, 'quiz_auto', { respectExclusions: true });
         });
-        if (syncCnt > 0) await flushWriteDB(db, { collections: ['questionbanks'] });
+        if (syncCnt > 0) writeDB(db, { skipBackgroundMongo: true });
       } else if (ensureAllAssetsSyncedToQuestionBank(db) > 0) {
-        await flushWriteDB(db, { collections: ['questionbanks'] });
+        writeDB(db, { skipBackgroundMongo: true });
       }
 
       const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
@@ -8080,19 +8413,22 @@ async function requestListener(req, res) {
       const topics = [...new Set(topicSource.map(q => q.topic).filter(Boolean))].sort();
 
       const limitParam = parsedUrl.searchParams.get('limit');
+      const skipParam = parsedUrl.searchParams.get('skip');
       const pageParam = parsedUrl.searchParams.get('page');
       const summaryParam = parsedUrl.searchParams.get('summary');
-      const isAll = limitParam === 'all' || limitParam === '0' || !limitParam;
+      const countOnly = parsedUrl.searchParams.get('count_only') === '1';
+      const isAll = limitParam === 'all' || limitParam === '0' || (!limitParam && !skipParam && !pageParam);
       const limitNum = isAll ? list.length : Math.max(parseInt(limitParam, 10) || 10, 1);
       const pageNum = Math.max(parseInt(pageParam, 10) || 1, 1);
+      const skipNum = skipParam !== null && skipParam !== '' ? Math.max(parseInt(skipParam, 10) || 0, 0) : (pageNum - 1) * limitNum;
       const totalCount = list.length;
       const totalPages = isAll ? 1 : Math.ceil(totalCount / limitNum) || 1;
 
-      let paginated = isAll ? list : list.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+      let paginated = countOnly ? [] : (isAll ? list : list.slice(skipNum, skipNum + limitNum));
 
-      if (summaryParam === '1' || summaryParam === 'true') {
+      if (!countOnly && (summaryParam === '1' || summaryParam === 'true')) {
         paginated = paginated.map(q => {
-          const { starter_code, ...rest } = q;
+          const { starter_code, test_cases, ...rest } = q;
           return rest;
         });
       }
@@ -8100,12 +8436,13 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         total: totalCount,
-        page: pageNum,
+        page: Math.floor(skipNum / Math.max(limitNum, 1)) + 1,
+        skip: skipNum,
         limit: limitNum,
         total_pages: totalPages,
         topics,
         questions: paginated
-      });
+      }, { cacheControl: resolveReadCacheControl(parsedUrl) });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
     }
@@ -8121,7 +8458,7 @@ async function requestListener(req, res) {
         teacher_name: parsedUrl.searchParams.get('teacher_name')
       });
       if (!actor.hasScope && ensureAllAssetsSyncedToQuestionBank(db) > 0) {
-        await flushWriteDB(db, { collections: ['questionbanks'] });
+        writeDB(db, { skipBackgroundMongo: true });
       }
 
       const rawCourse = (parsedUrl.searchParams.get('course_code') || '').trim();
@@ -8157,7 +8494,7 @@ async function requestListener(req, res) {
         topics: topicNames,
         topic_details: topicDetails,
         total_topics: topicNames.length
-      });
+      }, { cacheControl: resolveReadCacheControl(parsedUrl) });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
     }
@@ -9015,10 +9352,22 @@ async function requestListener(req, res) {
         subs = subs.filter(s => s.class_section && s.class_section.toLowerCase() === classSection.toLowerCase());
       }
 
+      const isSummary = parsedUrl.searchParams.get('summary') === '1';
+      if (isSummary) {
+        subs = subs.map(s => {
+          const { questions_progress, ...rest } = s;
+          return { ...rest, total_tasks: questions_progress ? Object.keys(questions_progress).length : 0 };
+        });
+      }
+      const pagedSubs = paginateList(subs, parsedUrl, 0);
+
       return sendJSON(res, 200, {
         success: true,
-        count: subs.length,
-        submissions: subs
+        count: pagedSubs.total,
+        page: pagedSubs.page,
+        limit: pagedSubs.limit,
+        total_pages: pagedSubs.total_pages,
+        submissions: pagedSubs.items
       });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -9411,12 +9760,19 @@ async function requestListener(req, res) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('File Not Found');
     } else {
-      res.writeHead(200, {
+      const isStaticAsset = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.css', '.js', '.woff2'].includes(ext);
+      const cacheHeader = isStaticAsset
+        ? 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
+        : 'no-cache, no-store, must-revalidate';
+      const headers = {
         'Content-Type': contentType,
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0'
-      });
+        'Cache-Control': cacheHeader
+      };
+      if (!isStaticAsset) {
+        headers['Pragma'] = 'no-cache';
+        headers['Expires'] = '0';
+      }
+      res.writeHead(200, headers);
       res.end(content);
     }
   });
