@@ -6828,6 +6828,7 @@ int main() {
                 <span class="q-marks-badge">${(q.marks !== undefined && q.marks !== null) ? q.marks : 5} Marks</span>
                 <button class="btn btn-outline btn-sm" onclick="moveQuizQuestion(${idx}, 'up')" ${idx === 0 ? 'disabled style="opacity: 0.35; cursor: not-allowed; padding: 2px 7px; font-size: 0.75rem;"' : 'style="padding: 2px 7px; font-size: 0.75rem;"'} title="Move Up">⬆ Move Up</button>
                 <button class="btn btn-outline btn-sm" onclick="moveQuizQuestion(${idx}, 'down')" ${idx === questions.length - 1 ? 'disabled style="opacity: 0.35; cursor: not-allowed; padding: 2px 7px; font-size: 0.75rem;"' : 'style="padding: 2px 7px; font-size: 0.75rem;"'} title="Move Down">⬇ Move Down</button>
+                <button class="btn btn-outline btn-sm" onclick="openEditQuestionModal('${escapeHtml(String(q.id))}')" style="padding: 2px 7px; font-size: 0.75rem; color: var(--primary-light); border-color: rgba(99, 102, 241, 0.4);" title="Edit Question">✏️ Edit</button>
                 <button class="btn btn-outline btn-sm" onclick="deleteQuestion(${q.id})" style="padding: 2px 7px; font-size: 0.75rem; color: var(--danger); border-color: rgba(239, 68, 68, 0.35);">🗑️ Delete</button>
               </div>
             </div>
@@ -6862,6 +6863,47 @@ int main() {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      const codingEl = document.getElementById('codingStarter');
+      if (codingEl) codingEl.value = '';
+      const theoryEl = document.getElementById('theoryStarter');
+      if (theoryEl) theoryEl.value = '';
+
+      handleQuestionTypeChange();
+      openModal('questionModal');
+    }
+
+    function openEditQuestionModal(qId) {
+      const questions = currentQuiz?.questions || [];
+      const q = questions.find(item => String(item.id) === String(qId));
+      if (!q) {
+        showToast('Question not found for editing.', '⚠️');
+        return;
+      }
+
+      editingQuestionId = q.id;
+      const titleEl = document.getElementById('questionModalTitle');
+      if (titleEl) titleEl.innerText = 'Edit Question';
+
+      const typeEl = document.getElementById('qType');
+      if (typeEl) typeEl.value = q.type || 'coding';
+      const marksEl = document.getElementById('qMarks');
+      if (marksEl) marksEl.value = (q.marks !== undefined && q.marks !== null) ? String(q.marks) : '5';
+      const stmtEl = document.getElementById('qStatement');
+      if (stmtEl) stmtEl.value = q.question || q.title || '';
+
+      const codingEl = document.getElementById('codingStarter');
+      if (codingEl) codingEl.value = q.starter_code || '';
+      const theoryEl = document.getElementById('theoryStarter');
+      if (theoryEl) theoryEl.value = q.starter_text || '';
+
+      ['mcqOpt0', 'mcqOpt1', 'mcqOpt2', 'mcqOpt3'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.value = (Array.isArray(q.options) && q.options[i]) ? q.options[i] : '';
+      });
+      if (q.correct_index !== undefined && q.correct_index !== null) {
+        const radio = document.querySelector(`input[name="mcqCorrect"][value="${q.correct_index}"]`);
+        if (radio) radio.checked = true;
+      }
 
       handleQuestionTypeChange();
       openModal('questionModal');
@@ -6904,7 +6946,17 @@ int main() {
         newQ.starter_text = document.getElementById('theoryStarter').value.trim();
       }
 
-      questions.push(newQ);
+      const isEditing = editingQuestionId !== null && editingQuestionId !== undefined;
+      if (isEditing) {
+        const editIdx = questions.findIndex(item => String(item.id) === String(editingQuestionId));
+        if (editIdx >= 0) {
+          questions[editIdx] = { ...questions[editIdx], ...newQ, id: questions[editIdx].id };
+        } else {
+          questions.push(newQ);
+        }
+      } else {
+        questions.push(newQ);
+      }
       lastTeacherMutationTs = Date.now();
 
       try {
@@ -6930,9 +6982,10 @@ int main() {
           if (data.quiz) {
             currentQuiz = { ...currentQuiz, ...data.quiz, questions };
           }
+          editingQuestionId = null;
           persistCustomQuiz(currentQuiz);
           closeModal('questionModal');
-          showToast('Question added & automatically synced to Question Bank!');
+          showToast(isEditing ? 'Question updated & synced!' : 'Question added & automatically synced to Question Bank!');
           renderMetrics();
           renderQuestions();
           if (typeof renderClassExamsRoster === 'function') renderClassExamsRoster();
