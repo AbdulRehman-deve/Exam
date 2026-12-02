@@ -5233,7 +5233,7 @@ int main() {
             activeLabId = labsList[0].id;
           }
 
-          if (!Array.isArray(data.question_bank)) {
+          if (!data.live_only && !Array.isArray(data.question_bank)) {
             fetch(`/api/question-bank?limit=all&teacher_email=${tEmail}&teacher_username=${tUser}`, { cache: 'no-store' })
               .then(r => r.json())
               .then(qbRes => {
@@ -5289,7 +5289,7 @@ int main() {
               refreshQuestionBankCount();
             }
           }
-          if (typeof reconcileServerStateIfNeeded === 'function') {
+          if (!data.live_only && typeof reconcileServerStateIfNeeded === 'function') {
             reconcileServerStateIfNeeded(data);
           }
         }
@@ -7160,6 +7160,76 @@ int main() {
       debouncedRenderExamClasses();
     }
 
+    function getAssessmentMaxMarks(ass, fallback = 50) {
+      if (!ass) return fallback;
+      if (Array.isArray(ass.questions) && ass.questions.length > 0) {
+        const sum = ass.questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0);
+        if (sum > 0) return sum;
+      }
+      const explicit = parseFloat(ass.total_marks || ass.marks);
+      return (!isNaN(explicit) && explicit > 0) ? explicit : fallback;
+    }
+
+    function getViolationCount(record) {
+      if (!record) return 0;
+      if (record.violations_count !== undefined && record.violations_count !== null) {
+        return parseInt(record.violations_count, 10) || 0;
+      }
+      return (record.violation_logs || record.violations || []).length;
+    }
+
+    function getClassStudentCount(cls) {
+      if (!cls || !cls.name) return 0;
+      const cUpper = cls.name.trim().toUpperCase();
+      if (Array.isArray(classRosterCountsList) && classRosterCountsList.length > 0) {
+        const summary = classRosterCountsList.find(item => String(item.class_name || item.section || '').trim().toUpperCase() === cUpper);
+        if (summary && typeof summary.count === 'number') return summary.count;
+      }
+      const seen = new Set();
+      (studentsList || []).forEach(st => {
+        const sec = String(st.section || st.class_section || st.class || '').trim().toUpperCase();
+        if (sec === cUpper || (cls.id && st.class_id === cls.id)) {
+          const sid = String(st.student_id || st.id || '').trim().toUpperCase();
+          if (sid) seen.add(sid);
+        }
+      });
+      return seen.size;
+    }
+
+    function doesAssessmentMatchClassAndSubject(item, clsName, subjCode = '', subjName = '', subjId = '') {
+      if (!item) return false;
+      const cUpper = String(clsName || '').trim().toUpperCase();
+      const sUpper = String(subjCode || '').trim().toUpperCase();
+      const sNameUpper = String(subjName || '').trim().toUpperCase();
+
+      if (cUpper) {
+        const itemSec = String(item.class_section || item.section || '').trim().toUpperCase();
+        const itemTitle = String(item.title || '').trim().toUpperCase();
+        if (itemSec) {
+          if (itemSec !== cUpper) return false;
+        } else if (item.class_id && clsName) {
+          // Allow class_id match only if no explicit class_section
+          if (!itemTitle.includes(cUpper)) return false;
+        } else {
+          if (!itemTitle.includes(cUpper)) return false;
+        }
+      }
+
+      if (sUpper) {
+        const itemCode = String(item.course_code || item.subject || item.subject_code || '').trim().toUpperCase();
+        const itemTitle = String(item.title || '').trim().toUpperCase();
+        const idMatch = subjId && item.subject_id && String(item.subject_id) === String(subjId);
+        if (idMatch) return true;
+        if (itemCode) {
+          return itemCode === sUpper || itemCode.split(/[\s,;/]+/).includes(sUpper);
+        }
+        if (itemTitle.includes(sUpper)) return true;
+        if (sNameUpper && sNameUpper.length > 3 && itemTitle.includes(sNameUpper)) return true;
+        return false;
+      }
+      return true;
+    }
+
     function renderExamClasses() {
       const container = document.getElementById('examClassesGrid');
       if (!container) return;
@@ -7199,21 +7269,10 @@ int main() {
         const cKey = cls.id || cls.name;
         // Count exams configured for this class by current instructor
         const teacherExams = getTeacherQuizzes();
-        const classExams = teacherExams.filter(q => {
-          const qSec = (q.class_section || q.section || '').trim().toUpperCase();
-          const cName = cls.name.trim().toUpperCase();
-          if (qSec && qSec === cName) return true;
-          if (q.title && q.title.toUpperCase().includes(cName)) return true;
-          if (q.course_code && q.course_code.toUpperCase().includes(cName)) return true;
-          return false;
-        });
+        const classExams = teacherExams.filter(q => doesAssessmentMatchClassAndSubject(q, cls.name));
 
-        // Count students enrolled
-        const classStudents = (studentsList || []).filter(st =>
-          (st.class_section && st.class_section.toUpperCase() === cls.name.toUpperCase()) ||
-          (st.class && st.class.toUpperCase() === cls.name.toUpperCase()) ||
-          st.class_id === cls.id
-        );
+        // Count students enrolled (using authoritative roster summary first)
+        const classStudentsCount = getClassStudentCount(cls);
 
         // Count submissions received for this class for current instructor
         const teacherSubs = getTeacherSubmissions();
@@ -7262,7 +7321,7 @@ int main() {
                   <div class="metric-lbl">Submissions</div>
                 </div>
                 <div class="class-metric-box">
-                  <div class="metric-val text-cyan">${classStudents.length}</div>
+                  <div class="metric-val text-cyan">${classStudentsCount}</div>
                   <div class="metric-lbl">Students</div>
                 </div>
               </div>
@@ -7387,29 +7446,15 @@ int main() {
         
         // Find exams for this class + subject created by the current instructor
         const teacherExams = getTeacherQuizzes();
-        const examsForThisClassSubj = teacherExams.filter(q => {
-          const codeMatch = q.course_code && (
-            q.course_code.toUpperCase().includes(subject.code.toUpperCase()) ||
-            subject.code.toUpperCase().includes(q.course_code.toUpperCase())
-          );
-          if (!codeMatch) return false;
-          if (!currentExamClass) return true;
-          const qSec = (q.class_section || q.section || '').toUpperCase();
-          const cName = currentExamClass.name.toUpperCase();
-          return !qSec || qSec === cName || (q.title && q.title.toUpperCase().includes(cName));
-        });
+        const examsForThisClassSubj = teacherExams.filter(q =>
+          doesAssessmentMatchClassAndSubject(q, currentExamClass?.name || '', subject.code, subject.name, subject.id)
+        );
 
         // Find labs for this class + subject created by the current instructor
         const teacherLabs = getTeacherLabs();
-        const labsForThisClassSubj = teacherLabs.filter(l => {
-          const lCode = (l.course_code || '').toUpperCase();
-          const sCode = subject.code.toUpperCase();
-          const codeMatch = lCode.includes(sCode) || sCode.includes(lCode) || (l.subject_id && String(l.subject_id) === String(subject.id));
-          if (!codeMatch) return false;
-          if (!currentExamClass) return true;
-          const lSec = (l.class_section || l.section || '').toUpperCase();
-          return !lSec || lSec === currentExamClass.name.toUpperCase();
-        });
+        const labsForThisClassSubj = teacherLabs.filter(l =>
+          doesAssessmentMatchClassAndSubject(l, currentExamClass?.name || '', subject.code, subject.name, subject.id)
+        );
 
         // Find submissions for this class + subject for current instructor
         const teacherSubs = getTeacherSubmissions();
@@ -7547,36 +7592,15 @@ int main() {
 
       // Find all exams matching active class and subject created by this instructor
       const teacherExams = getTeacherQuizzes();
-      const matchingExams = teacherExams.filter(q => {
-        let matchClass = true;
-        if (clsName) {
-          const qSec = (q.class_section || q.section || '').toUpperCase();
-          matchClass = qSec === clsName || (q.title && q.title.toUpperCase().includes(clsName)) || (q.course_code && q.course_code.toUpperCase().includes(clsName));
-        }
-        let matchSubj = true;
-        if (subjCode) {
-          const code = (q.course_code || '').toUpperCase();
-          const title = (q.title || '').toUpperCase();
-          matchSubj = code.includes(subjCode) || title.includes(subjCode);
-        }
-        return matchClass && matchSubj;
-      });
+      const matchingExams = teacherExams.filter(q =>
+        doesAssessmentMatchClassAndSubject(q, clsName, subjCode, currentExamSubject?.name || '', currentExamSubject?.id || '')
+      );
 
       // Find all labs matching active class and subject created by this instructor
       const teacherLabs = getTeacherLabs();
-      const matchingLabs = teacherLabs.filter(l => {
-        let matchClass = true;
-        if (clsName) {
-          const lSec = (l.class_section || l.section || '').toUpperCase();
-          matchClass = !lSec || lSec === clsName;
-        }
-        let matchSubj = true;
-        if (subjCode) {
-          const code = (l.course_code || '').toUpperCase();
-          matchSubj = code.includes(subjCode) || subjCode.includes(code) || (l.subject_id && currentExamSubject && (String(l.subject_id) === String(currentExamSubject.id) || String(l.subject_id) === String(currentExamSubject.subject_id)));
-        }
-        return matchClass && matchSubj;
-      });
+      const matchingLabs = teacherLabs.filter(l =>
+        doesAssessmentMatchClassAndSubject(l, clsName, subjCode, currentExamSubject?.name || '', currentExamSubject?.id || '')
+      );
 
       if (countBadge) {
         countBadge.innerText = `${matchingExams.length} ${matchingExams.length === 1 ? 'Quiz' : 'Quizzes'} • ${matchingLabs.length} ${matchingLabs.length === 1 ? 'Lab Evaluation' : 'Lab Evaluations'} Configured`;
@@ -8110,9 +8134,9 @@ int main() {
         const cUpper = (cls.name || '').toUpperCase();
         const clsSubs = allCombinedSubs.filter(s => getSubmissionSection(s).toUpperCase() === cUpper);
         const clsMetrics = computeSubmissionMetrics(clsSubs, 50, maxMarksMap);
-        const subjCount = (cls.subjects && cls.subjects.length > 0) ? cls.subjects.length : 1;
-        const quizzesCount = teacherQuizzes.filter(q => (q.class_section || q.section || '').toUpperCase() === cUpper || (q.title && q.title.toUpperCase().includes(cUpper))).length;
-        const labsCount = teacherLabs.filter(l => (l.class_section || l.section || '').toUpperCase() === cUpper || !l.class_section).length;
+        const subjCount = Array.isArray(cls.subjects) ? cls.subjects.length : 0;
+        const quizzesCount = teacherQuizzes.filter(q => doesAssessmentMatchClassAndSubject(q, cls.name)).length;
+        const labsCount = teacherLabs.filter(l => doesAssessmentMatchClassAndSubject(l, cls.name)).length;
         return {
           cls,
           cUpper,
@@ -8369,16 +8393,9 @@ int main() {
 
       // 1. Quizzes / Theory Exams
       teacherQuizzes.forEach(q => {
-        const qSec = (q.class_section || q.section || '').toUpperCase();
-        const qCode = (q.course_code || '').toUpperCase();
-        const qTitle = (q.title || '').toUpperCase();
-
-        const matchClass = !qSec || qSec === cUpper || qTitle.includes(cUpper);
-        const matchSubj = !sUpper || qCode.includes(sUpper) || qTitle.includes(sUpper) || (sNameUpper && sNameUpper.length > 3 && qTitle.includes(sNameUpper));
-
-        if (matchClass && matchSubj) {
-          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !qSec || qSec === cUpper));
-          const totalMarks = (q.questions || []).reduce((acc, cur) => acc + (parseInt(cur.marks, 10) || 5), 0) || q.total_marks || 50;
+        if (doesAssessmentMatchClassAndSubject(q, cUpper, sUpper, sNameUpper, currentSubSubject?.id || '')) {
+          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !(q.class_section || q.section)));
+          const totalMarks = getAssessmentMaxMarks(q, 50);
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
             id: q.id,
@@ -8406,16 +8423,9 @@ int main() {
       // 2. Practical Labs
       const labs = labsList || [];
       labs.forEach(l => {
-        const lSec = (l.class_section || l.section || '').toUpperCase();
-        const lSubj = (l.subject || l.subject_code || '').toUpperCase();
-        const lTitle = (l.title || '').toUpperCase();
-
-        const matchClass = !lSec || lSec === cUpper || lTitle.includes(cUpper);
-        const matchSubj = !sUpper || lSubj.includes(sUpper) || lTitle.includes(sUpper) || (sNameUpper && sNameUpper.length > 3 && lTitle.includes(sNameUpper));
-
-        if (matchClass && matchSubj) {
-          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !lSec || lSec === cUpper));
-          const totalMarks = parseInt(l.marks || l.total_marks, 10) || 20;
+        if (doesAssessmentMatchClassAndSubject(l, cUpper, sUpper, sNameUpper, currentSubSubject?.id || '')) {
+          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !(l.class_section || l.section)));
+          const totalMarks = getAssessmentMaxMarks(l, 20);
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
             id: l.id,
@@ -8908,7 +8918,7 @@ int main() {
 
       let totalMaxMarks = 0;
       let totalObtainedMarks = (sub.score !== undefined && sub.score !== null) ? sub.score : 0;
-      const vCount = (sub.violation_logs || sub.violations || []).length;
+      const vCount = getViolationCount(sub);
       const section = getSubmissionSection(sub);
 
       const rows = [
@@ -8990,7 +9000,7 @@ int main() {
 
       const className = currentSubClass?.name || 'Class';
       const subjectName = currentSubSubject ? `${currentSubSubject.name} (${currentSubSubject.code})` : 'Subject';
-      const maxMarks = targetAssessment.total_marks || targetAssessment.marks || 50;
+      const maxMarks = getAssessmentMaxMarks(targetAssessment, targetAssessment.type === 'lab' ? 20 : 50);
 
       const rows = [
         ['NIGRAAN CLASS ASSESSMENT GRADEBOOK'],
@@ -9020,7 +9030,7 @@ int main() {
         const name = s.student_name || 'Candidate';
         const sec = getSubmissionSection(s);
         const time = new Date(s.submitted_at || s.created_at).toLocaleString();
-        const vCount = (s.violation_logs || s.violations || []).length;
+        const vCount = getViolationCount(s);
         const isGraded = s.score !== undefined && s.score !== null;
         const score = isGraded ? s.score : 'Pending';
 
@@ -9084,26 +9094,26 @@ int main() {
       const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
       const allSubs = [...teacherSubs, ...teacherLabSubs];
 
-      let enrolledStudents = (studentsList || []).filter(s => {
-        const sec = (s.section || s.class_section || '').toUpperCase();
-        return !sec || sec === clsName.toUpperCase();
+      const studentMap = new Map();
+      (studentsList || []).forEach(s => {
+        const sec = (s.section || s.class_section || s.class || '').trim().toUpperCase();
+        if (sec === clsName.toUpperCase() && s.student_id) {
+          studentMap.set(String(s.student_id).trim().toUpperCase(), s);
+        }
       });
-
-      if (enrolledStudents.length === 0) {
-        const studentMap = {};
-        allSubs.forEach(s => {
-          if (getSubmissionSection(s).toUpperCase() === clsName.toUpperCase()) {
-            if (!studentMap[s.student_id]) {
-              studentMap[s.student_id] = {
-                student_id: s.student_id,
-                name: s.student_name || 'Candidate',
-                section: clsName
-              };
-            }
+      allSubs.forEach(s => {
+        if (getSubmissionSection(s).toUpperCase() === clsName.toUpperCase() && s.student_id) {
+          const sidKey = String(s.student_id).trim().toUpperCase();
+          if (!studentMap.has(sidKey)) {
+            studentMap.set(sidKey, {
+              student_id: s.student_id,
+              name: s.student_name || 'Candidate',
+              section: clsName
+            });
           }
-        });
-        enrolledStudents = Object.values(studentMap);
-      }
+        }
+      });
+      let enrolledStudents = Array.from(studentMap.values());
 
       if (enrolledStudents.length === 0) {
         showToast('No student records or submissions found for this class.', '⚠️');
@@ -9124,7 +9134,7 @@ int main() {
       let cumulativeMaxMarks = 0;
 
       assessments.forEach(ass => {
-        const max = ass.total_marks || 50;
+        const max = getAssessmentMaxMarks(ass, ass.type === 'lab' ? 20 : 50);
         cumulativeMaxMarks += max;
         tableHeaders.push(`${ass.title} (Max: ${max})`);
       });
@@ -9148,7 +9158,8 @@ int main() {
         let studentTotalObtained = 0;
 
         assessments.forEach((ass, aIdx) => {
-          const sub = allSubs.find(s => s.student_id === st.student_id && (s.quiz_id === ass.id || s.lab_id === ass.id));
+          const stIdUpper = String(st.student_id || '').trim().toUpperCase();
+          const sub = allSubs.find(s => String(s.student_id || '').trim().toUpperCase() === stIdUpper && (s.quiz_id === ass.id || s.lab_id === ass.id));
           if (sub && sub.score !== undefined && sub.score !== null) {
             const scoreVal = parseFloat(sub.score) || 0;
             studentTotalObtained += scoreVal;
@@ -10354,18 +10365,18 @@ int main() {
       const copy = JSON.parse(JSON.stringify(entryObj));
       copy.updated_at = copy.updated_at || new Date().toISOString();
 
-      let excluded = readLocalJsonArray('nigraan_excluded_question_bank');
+      let excluded = readLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank'));
       excluded = excluded.filter(id => String(id).trim() !== String(copy.id).trim());
-      writeLocalJsonArray('nigraan_excluded_question_bank', excluded);
+      writeLocalJsonArray(scopedLocalKey('nigraan_excluded_question_bank'), excluded);
 
-      let custom = readLocalJsonArray('nigraan_custom_question_bank');
+      let custom = readLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'));
       const idx = custom.findIndex(q => String(q.id).trim() === String(copy.id).trim());
       if (idx >= 0) {
         custom[idx] = { ...custom[idx], ...copy };
       } else {
         custom.unshift(copy);
       }
-      writeLocalJsonArray('nigraan_custom_question_bank', custom);
+      writeLocalJsonArray(scopedLocalKey('nigraan_custom_question_bank'), custom);
 
       if (!Array.isArray(questionBankData)) questionBankData = [];
       const memIdx = questionBankData.findIndex(q => String(q.id).trim() === String(copy.id).trim());
@@ -10449,7 +10460,7 @@ int main() {
     }
 
     async function reconcileServerStateIfNeeded(serverData) {
-      if (!currentTeacher || !serverData || isReconcilingServerState) return;
+      if (!currentTeacher || !serverData || serverData.live_only || isReconcilingServerState) return;
       if (Date.now() - lastReconcileAttemptTs < 3000) return;
 
       const customClasses = readLocalJsonArray(scopedLocalKey('nigraan_custom_classes'));
@@ -10678,16 +10689,24 @@ int main() {
         if (!isSubjectOwnedByTeacher(cs, currentTeacher) || exSubjSet.has(csCode) || exSubjSet.has(csId)) return;
         const idx = labSubjectsList.findIndex(s => (s.code || '').trim().toUpperCase() === csCode || (s.id && s.id.toUpperCase() === csId));
         if (idx >= 0) {
-          const existingClasses = labSubjectsList[idx].classes || [];
-          const csClasses = cs.classes || [];
-          const mergedClasses = [...existingClasses];
-          csClasses.forEach(c => {
-            const cName = (c.name || '').trim().toUpperCase();
-            if (!mergedClasses.some(mc => (mc.name || '').trim().toUpperCase() === cName)) {
-              mergedClasses.push(c);
-            }
-          });
-          labSubjectsList[idx] = { ...labSubjectsList[idx], ...cs, classes: mergedClasses };
+          const srvSubj = labSubjectsList[idx];
+          const srvTs = new Date(srvSubj.updated_at || srvSubj.created_at || 0).getTime();
+          const csTs = new Date(cs.updated_at || cs.created_at || 0).getTime();
+          if (srvTs > csTs) {
+            // Server subject is newer; keep server's class associations instead of resurrecting deleted classes
+            labSubjectsList[idx] = { ...cs, ...srvSubj, classes: srvSubj.classes || [] };
+          } else {
+            const existingClasses = srvSubj.classes || [];
+            const csClasses = cs.classes || [];
+            const mergedClasses = [...existingClasses];
+            csClasses.forEach(c => {
+              const cName = (c.name || '').trim().toUpperCase();
+              if (cName && !exClassSet.has(cName) && !mergedClasses.some(mc => (mc.name || '').trim().toUpperCase() === cName)) {
+                mergedClasses.push(c);
+              }
+            });
+            labSubjectsList[idx] = { ...srvSubj, ...cs, classes: mergedClasses };
+          }
         } else {
           labSubjectsList.push(cs);
         }
@@ -10806,11 +10825,7 @@ int main() {
           (l.class_section && l.class_section.toUpperCase() === cls.name.toUpperCase()) ||
           l.class_id === cls.id
         );
-        const classStudents = (studentsList || []).filter(st =>
-          (st.class_section && st.class_section.toUpperCase() === cls.name.toUpperCase()) ||
-          (st.class && st.class.toUpperCase() === cls.name.toUpperCase()) ||
-          st.class_id === cls.id
-        );
+        const classStudentsCount = getClassStudentCount(cls);
         const classQbQuestions = (questionBankData || []).filter(q =>
           !q.class_section || q.class_section.toUpperCase() === cls.name.toUpperCase()
         );
@@ -10850,7 +10865,7 @@ int main() {
                   <div class="metric-lbl">${classLabs.length === 1 ? 'Lab' : 'Labs'}</div>
                 </div>
                 <div class="class-metric-box">
-                  <div class="metric-val text-cyan">${classStudents.length}</div>
+                  <div class="metric-val text-cyan">${classStudentsCount}</div>
                   <div class="metric-lbl">Students</div>
                 </div>
               </div>
