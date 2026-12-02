@@ -839,7 +839,7 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   }
   const bypassThrottle = Boolean(options && options.bypassThrottle);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  const minCooldownMs = bypassThrottle ? 10000 : 120000;
+  const minCooldownMs = isRemoteMongo ? 4000 : (bypassThrottle ? 10000 : 120000);
   if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < minCooldownMs)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
