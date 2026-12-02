@@ -13282,10 +13282,15 @@ int main() {
       if (!bar) return;
 
       const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const ownedSet = new Set(allClasses.map(c => String(c.name || '').trim().toUpperCase()).filter(Boolean));
+      if (currentLabClass && currentLabClass.name) {
+        ownedSet.add(currentLabClass.name.trim().toUpperCase());
+      }
+
       const countMap = new Map();
       (classRosterCountsList || []).forEach(item => {
         const k = String(item.class_name || '').trim().toUpperCase();
-        if (k) countMap.set(k, item);
+        if (k && ownedSet.has(k)) countMap.set(k, item);
       });
       allClasses.forEach(c => {
         const k = String(c.name || '').trim().toUpperCase();
@@ -13339,9 +13344,14 @@ int main() {
       const chipsBar = document.getElementById('enrollModalClassSummaryChips');
 
       const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const ownedSet = new Set(allClasses.map(c => String(c.name || '').trim().toUpperCase()).filter(Boolean));
+      if (currentLabClass && currentLabClass.name) {
+        ownedSet.add(currentLabClass.name.trim().toUpperCase());
+      }
       const countsByUpper = new Map();
       (classRosterCountsList || []).forEach(c => {
-        if (c && c.class_name) countsByUpper.set(c.class_name.trim().toUpperCase(), c.count || 0);
+        const up = c && c.class_name ? c.class_name.trim().toUpperCase() : '';
+        if (up && ownedSet.has(up)) countsByUpper.set(up, c.count || 0);
       });
       allClasses.forEach(c => {
         const up = String(c.name || '').trim().toUpperCase();
