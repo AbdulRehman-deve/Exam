@@ -1,6 +1,13 @@
 {
   "version": 2,
-  "cleanUrls": true,
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "frontend",
+  "functions": {
+    "api/index.js": {
+      "excludeFiles": "{frontend/**,backend/uploads/**,mongodb_data/**,tests/**,scripts/**}"
+    }
+  },
   "headers": [
     {
       "source": "/(.*\\.(?:png|jpg|jpeg|webp|svg|ico|css|js|woff2))",
@@ -47,40 +54,40 @@
       "destination": "/api?__api_path=$1"
     },
     {
-      "source": "/student",
-      "destination": "/frontend/student_portal.html"
-    },
-    {
-      "source": "/student-portal",
-      "destination": "/frontend/student_portal.html"
-    },
-    {
-      "source": "/student_portal",
-      "destination": "/frontend/student_portal.html"
-    },
-    {
-      "source": "/teacher",
-      "destination": "/frontend/teacher_portal.html"
-    },
-    {
-      "source": "/teacher-portal",
-      "destination": "/frontend/teacher_portal.html"
-    },
-    {
-      "source": "/teacher_portal",
-      "destination": "/frontend/teacher_portal.html"
-    },
-    {
-      "source": "/",
-      "destination": "/frontend/index.html"
-    },
-    {
       "source": "/uploads/(.*)",
       "destination": "/api?__upload_path=$1"
     },
     {
-      "source": "/((?!api|uploads).*)",
-      "destination": "/frontend/$1"
+      "source": "/student",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/student-portal",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/student_portal",
+      "destination": "/student_portal.html"
+    },
+    {
+      "source": "/teacher",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/teacher-portal",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/teacher_portal",
+      "destination": "/teacher_portal.html"
+    },
+    {
+      "source": "/frontend/(.*)",
+      "destination": "/$1"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
     }
   ]
 }

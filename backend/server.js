@@ -8642,7 +8642,7 @@ async function requestListener(req, res) {
         success: true,
         classes: summary.classes,
         total_enrolled: summary.total_enrolled
-      });
+      }, { cacheControl: resolveReadCacheControl(parsedUrl) });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -9136,7 +9136,7 @@ async function requestListener(req, res) {
         count: notifs.length,
         unread_count: unreadCount,
         notifications: notifs.slice(0, 50)
-      });
+      }, { cacheControl: resolveReadCacheControl(parsedUrl) });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }

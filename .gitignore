@@ -9,3 +9,6 @@ backups/
 mongodb_data/
 
 .vercel
+
+.vercel
+.env*

@@ -4592,29 +4592,42 @@ int main() {
       } catch (e) {}
     }
 
-    async function loadStudentNotifications() {
+    let lastNotifsFetchTs = 0;
+    let notifsFetchInFlight = null;
+
+    async function loadStudentNotifications(force = false) {
       const studentId = getActiveStudentId();
+      if (!force && lastNotifsFetchTs && (Date.now() - lastNotifsFetchTs < 60000) && studentNotificationsList.length > 0) {
+        return;
+      }
+      if (notifsFetchInFlight) return await notifsFetchInFlight;
       const readIds = getStudentReadNotifIds(studentId);
 
-      try {
-        const res = await fetch(`/api/student/notifications?student_id=${encodeURIComponent(studentId)}`);
-        if (res.ok) {
-          let data = {};
-          try {
-            data = await res.json();
-          } catch (e) {
-            data = { success: false, message: 'Server responded with status ' + res.status };
+      notifsFetchInFlight = (async () => {
+        try {
+          const res = await fetch(`/api/student/notifications?student_id=${encodeURIComponent(studentId)}`);
+          if (res.ok) {
+            let data = {};
+            try {
+              data = await res.json();
+            } catch (e) {
+              data = { success: false, message: 'Server responded with status ' + res.status };
+            }
+            if (data.success && Array.isArray(data.notifications)) {
+              // Strip any stale lab notifications completely
+              studentNotificationsList = data.notifications.filter(n =>
+                n.id !== 'NOTIF-LABS-2' && !(n.title || '').includes('Practical Lab Workspace Ready')
+              );
+              lastNotifsFetchTs = Date.now();
+            }
           }
-          if (data.success && Array.isArray(data.notifications)) {
-            // Strip any stale lab notifications completely
-            studentNotificationsList = data.notifications.filter(n =>
-              n.id !== 'NOTIF-LABS-2' && !(n.title || '').includes('Practical Lab Workspace Ready')
-            );
-          }
+        } catch (err) {
+          console.warn('Could not fetch student notifications:', err);
+        } finally {
+          notifsFetchInFlight = null;
         }
-      } catch (err) {
-        console.warn('Could not fetch student notifications:', err);
-      }
+      })();
+      await notifsFetchInFlight;
 
       // Default system announcement if empty
       if (studentNotificationsList.length === 0) {
@@ -6458,7 +6471,7 @@ int main() {
         }).catch(() => {});
       };
       ping();
-      studentPortalHeartbeatInterval = setInterval(ping, 45000);
+      studentPortalHeartbeatInterval = setInterval(ping, 60000);
     }
 
     // Sign out of current student workstation session
@@ -9443,9 +9456,9 @@ int main() {
         }
       }, 1000);
 
-      // Auto-save & telemetry sync interval (every 20 seconds to minimize redundant API chatter)
+      // Auto-save & telemetry sync interval (every 30 seconds; localStorage still saves on every keystroke)
       if (autoSaveInterval) clearInterval(autoSaveInterval);
-      autoSaveInterval = setInterval(sendHeartbeatAndSave, 20000);
+      autoSaveInterval = setInterval(sendHeartbeatAndSave, 30000);
 
       // Attach unload/pagehide draft preservation so sudden close/refresh never loses work
       attachExamUnloadDraftSaver();

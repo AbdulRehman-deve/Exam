@@ -15764,10 +15764,14 @@ int main() {
       }
     }
 
-    // Polling Interval: Auto-refresh active workstations every 30 seconds (with ETag delta checks -> ~55 bytes when unchanged)
-    setInterval(fetchTeacherData, 30000);
+    // Adaptive Polling: 30s on Live Surveillance, 60s on other tabs (with ETag delta checks -> 63 bytes when unchanged)
+    setInterval(() => {
+      const isSurv = document.getElementById('tabSurveillance')?.classList.contains('active');
+      if (!isSurv && (Date.now() - lastTeacherPollCompletedTs < 55000)) return;
+      fetchTeacherData(false);
+    }, 30000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 25000)) {
+      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 30000)) {
         fetchTeacherData(false);
       }
     });
