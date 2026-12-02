@@ -5191,7 +5191,11 @@ int main() {
             academicClassesList = data.classes || [];
           }
           if (hasDataChanged && Array.isArray(data.class_roster_counts)) {
-            classRosterCountsList = data.class_roster_counts;
+            if (typeof mergeClassRosterCounts === 'function') {
+              mergeClassRosterCounts(data.class_roster_counts, false);
+            } else {
+              classRosterCountsList = data.class_roster_counts;
+            }
             if (typeof renderClassWiseCountsBar === 'function') {
               renderClassWiseCountsBar();
             }
@@ -7231,13 +7235,64 @@ int main() {
       return (record.violation_logs || record.violations || []).length;
     }
 
+    function readCachedClassRosterCounts() {
+      try {
+        const raw = localStorage.getItem(scopedLocalKey('nigraan_class_roster_counts'));
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveCachedClassRosterCounts(list) {
+      try {
+        if (Array.isArray(list)) {
+          localStorage.setItem(scopedLocalKey('nigraan_class_roster_counts'), JSON.stringify(list));
+        }
+      } catch (e) {}
+    }
+
+    function mergeClassRosterCounts(serverCounts, preferServer = false) {
+      const base = new Map();
+      readCachedClassRosterCounts().forEach(item => {
+        const k = String(item?.class_name || item?.section || '').trim().toUpperCase();
+        if (k) base.set(k, { ...item });
+      });
+      (classRosterCountsList || []).forEach(item => {
+        const k = String(item?.class_name || item?.section || '').trim().toUpperCase();
+        if (k) {
+          const prev = base.get(k);
+          const cnt = Number(item.count || 0);
+          if (!prev || cnt >= Number(prev.count || 0)) base.set(k, { ...item });
+        }
+      });
+      (serverCounts || []).forEach(item => {
+        const k = String(item?.class_name || item?.section || '').trim().toUpperCase();
+        if (!k) return;
+        const prev = base.get(k);
+        const srvCnt = Number(item.count || 0);
+        const prevCnt = prev ? Number(prev.count || 0) : 0;
+        // Guard against stale serverless instances temporarily returning 0 when local roster has students
+        if (preferServer || !prev || srvCnt >= prevCnt || srvCnt > 0) {
+          base.set(k, { ...item });
+        }
+      });
+      classRosterCountsList = Array.from(base.values());
+      saveCachedClassRosterCounts(classRosterCountsList);
+      return classRosterCountsList;
+    }
+
     function getClassStudentCount(cls) {
       if (!cls || !cls.name) return 0;
       const cUpper = cls.name.trim().toUpperCase();
-      if (Array.isArray(classRosterCountsList) && classRosterCountsList.length > 0) {
-        const summary = classRosterCountsList.find(item => String(item.class_name || item.section || '').trim().toUpperCase() === cUpper);
-        if (summary && typeof summary.count === 'number') return summary.count;
-      }
+      let summaryCount = 0;
+      const sourceList = (Array.isArray(classRosterCountsList) && classRosterCountsList.length > 0)
+        ? classRosterCountsList
+        : readCachedClassRosterCounts();
+      const summary = sourceList.find(item => String(item.class_name || item.section || '').trim().toUpperCase() === cUpper);
+      if (summary && typeof summary.count === 'number') summaryCount = summary.count;
+
       const seen = new Set();
       (studentsList || []).forEach(st => {
         const sec = String(st.section || st.class_section || st.class || '').trim().toUpperCase();
@@ -7246,7 +7301,7 @@ int main() {
           if (sid) seen.add(sid);
         }
       });
-      return seen.size;
+      return Math.max(summaryCount, seen.size);
     }
 
     function doesAssessmentMatchClassAndSubject(item, clsName, subjCode = '', subjName = '', subjId = '') {
@@ -12657,7 +12712,11 @@ int main() {
 
         if (dataStudents.success) {
           if (Array.isArray(dataStudents.class_summary) && typeof classRosterCountsList !== 'undefined') {
-            classRosterCountsList = dataStudents.class_summary;
+            if (typeof mergeClassRosterCounts === 'function') {
+              mergeClassRosterCounts(dataStudents.class_summary, true);
+            } else {
+              classRosterCountsList = dataStudents.class_summary;
+            }
           }
           currentClassStudents = normalizeClassRosterStudents(dataStudents.students || []);
           syncClassStudentsCountBadges(currentClassStudents);
@@ -13362,7 +13421,11 @@ int main() {
             }
           } catch (e) {}
           if (Array.isArray(data.class_summary) && typeof classRosterCountsList !== 'undefined') {
-            classRosterCountsList = data.class_summary;
+            if (typeof mergeClassRosterCounts === 'function') {
+              mergeClassRosterCounts(data.class_summary, true);
+            } else {
+              classRosterCountsList = data.class_summary;
+            }
           }
           closeModal('enrollStudentModal');
           showToast(`Student [${studentId}] enrolled in ${section} (${session})!`);
