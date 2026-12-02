@@ -5121,9 +5121,11 @@ int main() {
     let isFetchingTeacherData = false;
     let lastTeacherDashDigest = '';
     let lastTeacherDashEtag = '';
+    let lastTeacherCatalogEtag = '';
+    let hasLoadedTeacherCatalog = false;
     let lastTeacherPollCompletedTs = 0;
 
-    // Fetch All Data from Shared Server & nigraan_database.json (Delta/ETag aware)
+    // Fetch All Data from Shared Server & nigraan_database.json (Delta/ETag + live_only split)
     async function fetchTeacherData(force = false) {
       if (!currentTeacher) return;
       if (!force && document.hidden) return;
@@ -5135,8 +5137,11 @@ int main() {
         const tUser = encodeURIComponent(currentTeacher.username || '');
         const tId = encodeURIComponent(currentTeacher.id || currentTeacher.teacher_id || '');
         const etagQuery = (!force && lastTeacherDashEtag) ? `&etag=${encodeURIComponent(lastTeacherDashEtag)}` : '';
+        const liveOnlyQuery = (!force && hasLoadedTeacherCatalog && lastTeacherCatalogEtag)
+          ? `&live_only=1&catalog_etag=${encodeURIComponent(lastTeacherCatalogEtag)}`
+          : '';
         const syncQuery = force ? `&sync=1&t=${pollStartTime}` : '';
-        const res = await fetch(`/api/teacher/dashboard-data?lite=1&teacher_email=${tEmail}&teacher_username=${tUser}&teacher_id=${tId}${syncQuery}${etagQuery}`);
+        const res = await fetch(`/api/teacher/dashboard-data?lite=1&teacher_email=${tEmail}&teacher_username=${tUser}&teacher_id=${tId}${syncQuery}${etagQuery}${liveOnlyQuery}`);
         if (res.status === 304) {
           lastTeacherPollCompletedTs = Date.now();
           return;
@@ -5155,20 +5160,22 @@ int main() {
 
         const respEtag = res.headers.get('etag');
         if (respEtag) lastTeacherDashEtag = respEtag;
+        if (data && data.catalog_etag) lastTeacherCatalogEtag = data.catalog_etag;
 
         if (data.success) {
+          if (!data.live_only) hasLoadedTeacherCatalog = true;
           const nextDigest = JSON.stringify({
             as: Object.keys(data.active_sessions || {}).sort().map(k => {
               const s = data.active_sessions[k] || {};
               return `${k}:${s.quiz_id || ''}:${s.exam_status || ''}:${s.status || ''}:${s.violations_count || 0}:${s.is_frozen ? 1 : 0}`;
             }),
             sub: (data.submissions || []).map(s => `${s.id}:${s.score ?? ''}:${s.violations_count || 0}`),
-            q: (data.quizzes || []).map(x => `${x.id}:${x.updated_at || ''}`),
-            l: (data.labs || []).map(x => `${x.id}:${x.updated_at || ''}`),
-            ls: (data.lab_subjects || []).map(x => `${x.id}:${(x.classes || []).length}:${x.updated_at || ''}`),
-            c: (data.classes || []).map(x => `${x.id}:${x.name}:${x.updated_at || ''}`),
+            q: (data.live_only ? allQuizzesList : (data.quizzes || [])).map(x => `${x.id}:${x.updated_at || ''}`),
+            l: (data.live_only ? labsList : (data.labs || [])).map(x => `${x.id}:${x.updated_at || ''}`),
+            ls: (data.live_only ? labSubjectsList : (data.lab_subjects || [])).map(x => `${x.id}:${(x.classes || []).length}:${x.updated_at || ''}`),
+            c: (data.live_only ? academicClassesList : (data.classes || [])).map(x => `${x.id}:${x.name}:${x.updated_at || ''}`),
             lsub: (data.lab_submissions || []).length,
-            qb: (data.question_bank || []).length,
+            qb: (data.live_only ? questionBankData : (data.question_bank || [])).length,
             crc: data.class_roster_counts || []
           });
           const hasDataChanged = force || nextDigest !== lastTeacherDashDigest;
@@ -5176,11 +5183,13 @@ int main() {
 
           activeSessions = data.active_sessions || {};
           submissionsList = data.submissions || [];
-          studentsList = data.students || [];
-          allQuizzesList = data.quizzes || [];
-          labsList = data.labs || [];
-          labSubjectsList = data.lab_subjects || [];
-          academicClassesList = data.classes || [];
+          if (!data.live_only) {
+            studentsList = data.students || [];
+            allQuizzesList = data.quizzes || [];
+            labsList = data.labs || [];
+            labSubjectsList = data.lab_subjects || [];
+            academicClassesList = data.classes || [];
+          }
           if (hasDataChanged && Array.isArray(data.class_roster_counts)) {
             classRosterCountsList = data.class_roster_counts;
             if (typeof renderClassWiseCountsBar === 'function') {

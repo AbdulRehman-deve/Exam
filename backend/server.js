@@ -6967,19 +6967,28 @@ async function requestListener(req, res) {
       });
 
       const scopedSummary = computeClassRosterSummary(db).classes.filter(c => ownedClassNames.has(String(c.name || '').trim().toUpperCase()));
-
-      return sendJSON(res, 200, {
-        success: true,
-        teacher_scoped: true,
-        active_sessions: projectDashSessions(outSessions),
-        submissions: outSubmissions.map(projectDashSub),
+      const scopedCatalog = {
         quizzes: outQuizzes,
         students: projectDashStudents(outStudents),
         labs: outLabs,
         lab_subjects: outSubjects,
-        lab_submissions: outLabSubmissions,
         classes: outClasses,
-        question_bank: projectDashQB(outQB),
+        question_bank: projectDashQB(outQB)
+      };
+      const catalogEtag = `"${crypto.createHash('sha1').update(JSON.stringify(scopedCatalog)).digest('hex').slice(0, 12)}"`;
+      const reqLiveOnly = parsedUrl.searchParams.get('live_only') === '1';
+      const reqCatalogEtag = parsedUrl.searchParams.get('catalog_etag') || '';
+      const omitCatalog = Boolean(reqLiveOnly && reqCatalogEtag && reqCatalogEtag === catalogEtag);
+
+      return sendJSON(res, 200, {
+        success: true,
+        teacher_scoped: true,
+        live_only: omitCatalog,
+        catalog_etag: catalogEtag,
+        active_sessions: projectDashSessions(outSessions),
+        submissions: outSubmissions.map(projectDashSub),
+        ...(omitCatalog ? {} : scopedCatalog),
+        lab_submissions: outLabSubmissions,
         excluded_classes: Array.from(exClassSet),
         excluded_subjects: Array.from(exSubjSet),
         excluded_quizzes: Array.from(exQuizSet),
@@ -6992,17 +7001,27 @@ async function requestListener(req, res) {
       }, { clientEtag: dashClientEtag });
     }
 
-    return sendJSON(res, 200, {
-      success: true,
-      active_sessions: projectDashSessions(db.active_sessions || {}),
-      submissions: (db.submissions || []).map(projectDashSub),
+    const fullCatalog = {
       quizzes: db.quizzes || [],
       students: projectDashStudents(db.students || []),
       labs: db.labs || [],
       lab_subjects: db.lab_subjects || [],
-      lab_submissions: db.lab_submissions || [],
       classes: db.classes || [],
-      question_bank: projectDashQB(db.question_bank || []),
+      question_bank: projectDashQB(db.question_bank || [])
+    };
+    const fullCatalogEtag = `"${crypto.createHash('sha1').update(JSON.stringify(fullCatalog)).digest('hex').slice(0, 12)}"`;
+    const reqLiveOnly = parsedUrl.searchParams.get('live_only') === '1';
+    const reqCatalogEtag = parsedUrl.searchParams.get('catalog_etag') || '';
+    const omitCatalog = Boolean(reqLiveOnly && reqCatalogEtag && reqCatalogEtag === fullCatalogEtag);
+
+    return sendJSON(res, 200, {
+      success: true,
+      live_only: omitCatalog,
+      catalog_etag: fullCatalogEtag,
+      active_sessions: projectDashSessions(db.active_sessions || {}),
+      submissions: (db.submissions || []).map(projectDashSub),
+      ...(omitCatalog ? {} : fullCatalog),
+      lab_submissions: db.lab_submissions || [],
       excluded_question_bank: db.excluded_question_bank || [],
       deleted_students: db.deleted_students || [],
       class_exclusions: db.class_exclusions || [],
