@@ -9393,7 +9393,7 @@ int main() {
       showScreen('screenExam');
 
       // Initialize Default Office Productivity Tool (Microsoft Word)
-      selectExamTool('word');
+      try { selectExamTool('word'); } catch (e) { console.warn('Tool init warning:', e); }
 
       // Restore student-scoped Word draft & C++ gutter if resuming
       try {
@@ -9413,46 +9413,51 @@ int main() {
         ? Number(currentQuiz._restored_elapsed_seconds)
         : 0;
       elapsedSeconds = (restoredElapsed > 0 && restoredElapsed < examDurationSeconds) ? restoredElapsed : 0;
+      window.examStartWallClockMs = Date.now() - (elapsedSeconds * 1000);
       updateTimerDisplay();
       if (countdownInterval) clearInterval(countdownInterval);
       countdownInterval = setInterval(() => {
-        if (isTimerFrozen) {
-          updateFrozenOverlayDuration();
-          return;
-        }
-
-        // Check for 15 minutes (900 seconds) of inactivity
-        const inactiveSeconds = Math.floor((Date.now() - lastUserActivityTimestamp) / 1000);
-        if (inactiveSeconds >= INACTIVITY_TIMEOUT_SECONDS) {
-          triggerInactivityFreeze();
-          return;
-        }
-
-        // Check if strict scheduled window has reached its end time cutoff
-        if (currentQuiz && currentQuiz.end_time) {
-          const nowMs = Date.now();
-          let endTimestampMs = currentQuiz.scheduled_window && currentQuiz.scheduled_window.end_timestamp_ms;
-          if (!endTimestampMs) {
-            const examDateStr = currentQuiz.exam_date || new Date(nowMs).toLocaleDateString('en-CA');
-            const [sy, sm, sd] = examDateStr.split('-').map(Number);
-            const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
-            endTimestampMs = new Date(sy, sm - 1, sd, eh, emin, 0, 0).getTime();
-          }
-          if (nowMs >= endTimestampMs) {
-            clearInterval(countdownInterval);
-            autoSubmitOnTimerExpiry();
+        try {
+          if (isTimerFrozen) {
+            updateFrozenOverlayDuration();
             return;
           }
-        }
 
-        elapsedSeconds++;
-        const remaining = examDurationSeconds - elapsedSeconds;
+          // Check for 15 minutes (900 seconds) of inactivity
+          const inactiveSeconds = Math.floor((Date.now() - lastUserActivityTimestamp) / 1000);
+          if (inactiveSeconds >= INACTIVITY_TIMEOUT_SECONDS) {
+            triggerInactivityFreeze();
+            return;
+          }
 
-        if (remaining <= 0) {
-          clearInterval(countdownInterval);
-          autoSubmitOnTimerExpiry();
-        } else {
-          updateTimerDisplay();
+          // Check if strict scheduled window has reached its end time cutoff
+          if (currentQuiz && currentQuiz.end_time) {
+            const nowMs = Date.now();
+            let endTimestampMs = currentQuiz.scheduled_window && currentQuiz.scheduled_window.end_timestamp_ms;
+            if (!endTimestampMs) {
+              const examDateStr = currentQuiz.exam_date || new Date(nowMs).toLocaleDateString('en-CA');
+              const [sy, sm, sd] = examDateStr.split('-').map(Number);
+              const [eh, emin] = currentQuiz.end_time.split(':').map(Number);
+              endTimestampMs = new Date(sy, sm - 1, sd, eh, emin, 0, 0).getTime();
+            }
+            if (nowMs >= endTimestampMs) {
+              clearInterval(countdownInterval);
+              autoSubmitOnTimerExpiry();
+              return;
+            }
+          }
+
+          elapsedSeconds = Math.max(elapsedSeconds + 1, Math.floor((Date.now() - (window.examStartWallClockMs || Date.now())) / 1000));
+          const remaining = examDurationSeconds - elapsedSeconds;
+
+          if (remaining <= 0) {
+            clearInterval(countdownInterval);
+            autoSubmitOnTimerExpiry();
+          } else {
+            updateTimerDisplay();
+          }
+        } catch (err) {
+          console.warn('Timer tick error:', err);
         }
       }, 1000);
 
@@ -9504,6 +9509,75 @@ int main() {
         }
       }
     });
+
+    function updateWordStats() {
+      const doc = document.getElementById('wordEditorDoc');
+      const wordEl = document.getElementById('wordWordCount');
+      const charEl = document.getElementById('wordCharCount');
+      if (!doc) return;
+      const text = (doc.innerText || doc.textContent || '').trim();
+      const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+      const chars = text.length;
+      if (wordEl) wordEl.innerText = `Words: ${words}`;
+      if (charEl) charEl.innerText = `Characters: ${chars}`;
+    }
+
+    function onWordDocInput() {
+      updateWordStats();
+      if (typeof triggerAutoSaveFeedback === 'function') triggerAutoSaveFeedback();
+    }
+
+    let excelData = {};
+    let activeExcelCell = 'A1';
+    let excelGridInitialized = false;
+
+    function selectExcelCell(cellId) {
+      activeExcelCell = cellId || 'A1';
+      document.querySelectorAll('.excel-cell.selected').forEach(el => el.classList.remove('selected'));
+      const td = document.getElementById(`excel_cell_${activeExcelCell}`);
+      if (td) td.classList.add('selected');
+      const label = document.getElementById('excelActiveCellLabel');
+      if (label) label.innerText = activeExcelCell;
+      const formulaInput = document.getElementById('excelFormulaInput');
+      if (formulaInput) formulaInput.value = (excelData[activeExcelCell] && excelData[activeExcelCell].raw) || '';
+    }
+
+    function renderExcelGrid() {
+      const table = document.getElementById('excelGridTable');
+      if (!table) return;
+      const cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+      const rowsCount = 15;
+      let html = '<thead><tr><th class="excel-corner"></th>' + cols.map(c => `<th id="excelColHeader_${c}">${c}</th>`).join('') + '</tr></thead><tbody>';
+      for (let r = 1; r <= rowsCount; r++) {
+        html += `<tr><th id="excelRowHeader_${r}">${r}</th>`;
+        cols.forEach((c, cIdx) => {
+          const id = `${c}${r}`;
+          const cell = excelData[id] || {};
+          const styleParts = [];
+          if (cell.bg) styleParts.push(`background:${cell.bg}`);
+          if (cell.color) styleParts.push(`color:${cell.color}`);
+          if (cell.align) styleParts.push(`text-align:${cell.align}`);
+          if (cell.bold) styleParts.push('font-weight:700');
+          if (cell.italic) styleParts.push('font-style:italic');
+          if (cell.underline) styleParts.push('text-decoration:underline');
+          const displayVal = (cell.value !== undefined && cell.value !== '') ? cell.value : (cell.raw || '');
+          html += `<td id="excel_cell_${id}" class="excel-cell" contenteditable="true" spellcheck="false" style="${styleParts.join(';')}" onclick="selectExcelCell('${id}')" onblur="onExcelCellBlur('${id}', this.innerText)" onkeydown="onExcelCellKeydown(event, ${cIdx}, ${r})">${escapeHtml(String(displayVal))}</td>`;
+        });
+        html += '</tr>';
+      }
+      html += '</tbody>';
+      table.innerHTML = html;
+      excelGridInitialized = true;
+    }
+
+    function initExcelGridIfNeeded() {
+      const table = document.getElementById('excelGridTable');
+      if (!table) return;
+      if (!excelGridInitialized || !table.querySelector('tbody')) {
+        renderExcelGrid();
+        selectExcelCell(activeExcelCell || 'A1');
+      }
+    }
 
     // Select Tool from Dropdown or Switcher Tabs
     function selectExamTool(toolName) {
@@ -11749,6 +11823,17 @@ int main() {
     }
 
     function handleExamContextMenu(e) {
+      // Allow native browser context menu for spelling suggestions inside text editors
+      const t = e && e.target;
+      const isEditable = t && (
+        t.id === 'wordEditorDoc' ||
+        (typeof t.closest === 'function' && t.closest('#wordEditorDoc')) ||
+        t.tagName === 'TEXTAREA' ||
+        t.isContentEditable
+      );
+      if (isEditable) {
+        return true;
+      }
       if (e) {
         try { e.preventDefault(); e.stopPropagation(); } catch (err) { }
       }
@@ -11808,6 +11893,7 @@ int main() {
         const isTarget = isCoding && (String(activeTargetCodingQuestionId) === String(q.id));
         const hasAnswer = (studentAnswers[q.id] !== undefined && studentAnswers[q.id] !== null && String(studentAnswers[q.id]).trim() !== '');
 
+        const qIdJs = escapeHtml(String(q.id));
         let inputHtml = '';
         if (q.type === 'mcq') {
           inputHtml = `
@@ -11816,7 +11902,7 @@ int main() {
             const isChecked = studentAnswers[q.id] === i;
             return `
                   <label class="mcq-opt-label ${isChecked ? 'selected' : ''}" id="label_q${q.id}_opt${i}">
-                    <input type="radio" name="question_${q.id}" value="${i}" ${isChecked ? 'checked' : ''} onchange="selectMcqOption(${q.id}, ${i})">
+                    <input type="radio" name="question_${q.id}" value="${i}" ${isChecked ? 'checked' : ''} onchange="selectMcqOption('${qIdJs}', ${i})">
                     <span>Choice ${String.fromCharCode(65 + i)}: ${escapeHtml(opt)}</span>
                   </label>
                 `;
@@ -11825,10 +11911,10 @@ int main() {
           `;
         } else if (q.type === 'theory') {
           inputHtml = `
-            <textarea id="answer_theory_${q.id}" class="theory-input" placeholder="Type your comprehensive explanation here..."
-              onfocus="setActiveTargetCodingQuestion(${q.id}, ${idx + 1})"
-              onclick="setActiveTargetCodingQuestion(${q.id}, ${idx + 1})"
-              oninput="recordAnswer(${q.id}, this.value)"
+            <textarea id="answer_theory_${q.id}" class="theory-input" spellcheck="true" placeholder="Type your comprehensive explanation here..."
+              onfocus="setActiveTargetCodingQuestion('${qIdJs}', ${idx + 1})"
+              onclick="setActiveTargetCodingQuestion('${qIdJs}', ${idx + 1})"
+              oninput="recordAnswer('${qIdJs}', this.value)"
               onpaste="return handleExamPasteAttempt(event)"
               oncontextmenu="return handleExamContextMenu(event)">${escapeHtml(studentAnswers[q.id] || '')}</textarea>
           `;
@@ -11839,16 +11925,16 @@ int main() {
                 <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">
                   Write and test your C++ code in Dev-C++ IDE on the right. When ready, click "Insert Code to Answer" or write directly below.
                 </p>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setActiveTargetCodingQuestion(${q.id}, ${idx + 1})" style="padding: 2px 8px; font-size: 0.72rem; color: var(--accent-cyan); border-color: rgba(6, 182, 212, 0.4);">
+                <button type="button" class="btn btn-outline btn-sm" onclick="setActiveTargetCodingQuestion('${qIdJs}', ${idx + 1})" style="padding: 2px 8px; font-size: 0.72rem; color: var(--accent-cyan); border-color: rgba(6, 182, 212, 0.4);">
                   🎯 Set as Active IDE Target
                 </button>
               </div>
               <textarea id="answer_coding_${q.id}" class="theory-input"
                 style="font-family: var(--font-code); font-size: 0.85rem;"
                 placeholder="// Dev-C++ code will be inserted here..."
-                onfocus="setActiveTargetCodingQuestion(${q.id}, ${idx + 1})"
-                onclick="setActiveTargetCodingQuestion(${q.id}, ${idx + 1})"
-                oninput="recordAnswer(${q.id}, this.value)"
+                onfocus="setActiveTargetCodingQuestion('${qIdJs}', ${idx + 1})"
+                onclick="setActiveTargetCodingQuestion('${qIdJs}', ${idx + 1})"
+                oninput="recordAnswer('${qIdJs}', this.value)"
                 onpaste="return handleExamPasteAttempt(event)"
                 oncontextmenu="return handleExamContextMenu(event)">${escapeHtml(studentAnswers[q.id] || q.starter_code || '')}</textarea>
             </div>
@@ -11857,7 +11943,7 @@ int main() {
 
         return `
           <div class="q-card ${isFirst ? 'expanded' : ''} ${isTarget ? 'active-target' : ''}" id="qcard_${q.id}">
-            <div class="q-card-header" onclick="toggleQuestionAccordion(${q.id}, '${q.type}', ${idx + 1}, event)">
+            <div class="q-card-header" onclick="toggleQuestionAccordion('${qIdJs}', '${q.type}', ${idx + 1}, event)">
               <div class="q-card-header-left">
                 <span class="q-card-chevron" id="chevron_q${q.id}">${isFirst ? '▼' : '▶'}</span>
                 <span class="q-card-title-text">Q${idx + 1}. ${escapeHtml(q.question)}</span>
@@ -11983,9 +12069,27 @@ int main() {
       triggerAutoSaveFeedback();
     }
 
+    function harvestExamAnswersFromDOM() {
+      const questions = currentQuiz?.questions || [];
+      questions.forEach(q => {
+        if (!q || q.id === undefined || q.id === null) return;
+        if (q.type === 'mcq') {
+          const checked = document.querySelector(`input[name="question_${q.id}"]:checked`);
+          if (checked) studentAnswers[q.id] = parseInt(checked.value, 10);
+        } else {
+          const el = document.getElementById(`answer_theory_${q.id}`) || document.getElementById(`answer_coding_${q.id}`);
+          if (el && el.value !== undefined && el.value.trim().length > 0) {
+            studentAnswers[q.id] = el.value;
+          }
+        }
+      });
+      return studentAnswers;
+    }
+
     function saveExamDraftLocally() {
       if (!studentSession || !currentQuiz || !currentQuiz.id) return null;
       try {
+        harvestExamAnswersFromDOM();
         const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : '';
         const wordDocEl = document.getElementById('wordEditorDoc');
         const wordHtml = wordDocEl ? wordDocEl.innerHTML : '';
@@ -12304,6 +12408,9 @@ int main() {
             const deductSecs = Number(data.deduct_seconds || 0);
             if (deductSecs > 0) {
               elapsedSeconds += deductSecs;
+              if (window.examStartWallClockMs) {
+                window.examStartWallClockMs -= deductSecs * 1000;
+              }
               updateTimerDisplay();
 
               const dM = Math.floor(deductSecs / 60);
@@ -12434,6 +12541,9 @@ int main() {
 
       // Deduct away duration directly from the candidate's remaining exam time
       elapsedSeconds += awaySeconds;
+      if (window.examStartWallClockMs) {
+        window.examStartWallClockMs -= awaySeconds * 1000;
+      }
       updateTimerDisplay();
 
       // Show prominent penalty notification
@@ -12458,14 +12568,21 @@ int main() {
       if (antiCheatWatchdogsAttached) return; // Attach window security listeners ONLY ONCE
       antiCheatWatchdogsAttached = true;
 
-      // 2. Window Blur: Candidate navigated away from window
+      // 2. Window Blur: Candidate navigated away from window (debounced 150ms so native spellcheck/autofill popups never false-trigger)
+      let blurVerifyTimer = null;
       window.addEventListener('blur', () => {
-        handleCandidateDeparture('blur');
+        if (blurVerifyTimer) clearTimeout(blurVerifyTimer);
+        blurVerifyTimer = setTimeout(() => {
+          if (document.hidden || !document.hasFocus()) {
+            handleCandidateDeparture('blur');
+          }
+        }, 150);
       });
 
       // 3. Visibility Change: Candidate switched tab or minimized window
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
+          if (blurVerifyTimer) clearTimeout(blurVerifyTimer);
           handleCandidateDeparture('visibilitychange_hidden');
         } else {
           handleReturnFromAbsence('Tab Switch / Minimized Window');
@@ -12474,6 +12591,7 @@ int main() {
 
       // 4. Window Focus: Candidate returned to window
       window.addEventListener('focus', () => {
+        if (blurVerifyTimer) clearTimeout(blurVerifyTimer);
         handleReturnFromAbsence('Window Focus');
       });
 
@@ -12488,8 +12606,20 @@ int main() {
 
       // 6. Global Keyboard Paste Blocker (Ctrl+V, Cmd+V, Shift+Insert) & Tab-to-Spaces Indentation
       window.addEventListener('keydown', (e) => {
-        // Tab Indentation: Prevent leaving code editor and insert 4 spaces
-        if (e.key === 'Tab' && e.target && (e.target.classList.contains('ide-editor') || e.target.classList.contains('theory-input') || e.target.id === 'labDevCppEditor' || e.target.id === 'devCppEditor' || (e.target.id && e.target.id.startsWith('answer_coding_')))) {
+        // Tab Indentation: Never trigger a violation on Tab; indent cleanly inside editors & Word
+        if (e.key === 'Tab') {
+          const t = e.target;
+          const isWordDoc = t && (t.id === 'wordEditorDoc' || (typeof t.closest === 'function' && t.closest('#wordEditorDoc')));
+          const isCodeOrTheory = t && (t.classList.contains('ide-editor') || t.classList.contains('theory-input') || t.id === 'labDevCppEditor' || t.id === 'devCppEditor' || (t.id && t.id.startsWith('answer_coding_')));
+          if (isWordDoc) {
+            e.preventDefault();
+            e.stopPropagation();
+            markUserActivity();
+            try { document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;'); } catch (err) {}
+            onWordDocInput();
+            return;
+          }
+          if (isCodeOrTheory) {
           e.preventDefault();
           e.stopPropagation();
           markUserActivity();
@@ -12524,6 +12654,7 @@ int main() {
             editor.dispatchEvent(new Event('input', { bubbles: true }));
           }
           return;
+          }
         }
 
         const examScreen = document.getElementById('screenExam');
@@ -12831,6 +12962,7 @@ int main() {
       const frozenOverlayEl = document.getElementById('examFrozenOverlay');
       if (frozenOverlayEl) frozenOverlayEl.style.display = 'none';
 
+      harvestExamAnswersFromDOM();
       const quizSnapshot = currentQuiz ? { ...currentQuiz } : null;
       const payload = {
         student_id: studentSession.student_id,
