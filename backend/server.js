@@ -717,9 +717,9 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
     if (shouldSync('teachers') && Array.isArray(data.teachers) && data.teachers.length > 0) {
       const ops = data.teachers.map(t => ({
         updateOne: {
-          filter: t.username
-            ? { username: String(t.username).trim().toLowerCase() }
-            : { email: String(t.email || '').trim().toLowerCase() },
+          filter: t.email
+            ? { email: String(t.email).trim().toLowerCase() }
+            : (t.id ? { id: t.id } : { username: String(t.username || '').trim().toLowerCase() }),
           update: {
             $set: stripMongoId({
               ...t,
