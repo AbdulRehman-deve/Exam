@@ -5529,11 +5529,23 @@ async function requestListener(req, res) {
       };
 
       // 1. Collect Quiz Submissions
-      const quizRecords = (db.submissions || []).filter(sub => {
+      const rawQuizSubs = (db.submissions || []).filter(sub => {
         return isStudentMatch(sub.student_id, sub.student_email || sub.email);
-      }).map(sub => {
-        const quiz = (db.quizzes || []).find(q => q.id === sub.quiz_id) || {};
-        const totalExamMarks = (quiz.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0) || (sub.total_marks || 50);
+      });
+      const quizRecords = await Promise.all(rawQuizSubs.map(async (sub) => {
+        let quiz = (db.quizzes || []).find(q =>
+          (sub.quiz_id && String(q.id).trim() === String(sub.quiz_id).trim()) ||
+          (sub.access_code && q.access_code && String(q.access_code).trim().toUpperCase() === String(sub.access_code).trim().toUpperCase())
+        );
+        if (!quiz && (sub.quiz_id || sub.access_code)) {
+          quiz = await findQuizWithMongoFallback(db, { quizId: sub.quiz_id, accessCode: sub.access_code }).catch(() => null);
+        }
+        quiz = quiz || {};
+        const qSum = (quiz.questions || []).reduce((sum, q) => sum + (parseFloat(q.marks) || 0), 0);
+        const subQSum = (sub.questions || []).reduce((sum, q) => sum + (parseFloat(q.marks) || 0), 0);
+        const explicitQuizTotal = parseFloat(quiz.total_marks || quiz.marks || 0) || 0;
+        const explicitSubTotal = parseFloat(sub.total_exam_marks || sub.total_marks || 0) || 0;
+        const totalExamMarks = qSum || explicitQuizTotal || subQSum || explicitSubTotal || 50;
         const rawQuizSec = sub.class_section || sub.section || quiz.class_section || studentObj.section || effectiveSection;
         const courseCode = normalizeBaseCourseCode(quiz.course_code || sub.course_code || "CS-201", rawQuizSec);
         const { matchedSubject, matchedEnrollment } = findSubjectMeta(courseCode, quiz.subject_id || sub.subject_id, rawQuizSec);
@@ -5571,7 +5583,7 @@ async function requestListener(req, res) {
           violation_logs: sanitizeViolationLogsForList(sub.violation_logs || [], 'submission', sub.id),
           teacher_feedback: sub.teacher_feedback || ""
         };
-      });
+      }));
 
       // 2. Collect Lab Evaluations Submissions
       const labRecords = (db.lab_submissions || []).filter(lsub => {
@@ -6702,6 +6714,9 @@ async function requestListener(req, res) {
       const resolvedName = (payload.student_name || (session && session.student_name) || (studentObj && (studentObj.full_name || studentObj.name)) || "Student").trim();
       const resolvedEmail = (payload.student_email || (session && session.email) || (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
 
+      const quizTotalMarks = (Array.isArray(quiz.questions) && quiz.questions.length > 0
+        ? quiz.questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0)
+        : 0) || parseFloat(quiz.total_marks || quiz.marks || payload.total_marks || 0) || 0;
       const submissionRecord = {
         id: `SUB-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
         quiz_id: quiz_id,
@@ -6724,6 +6739,7 @@ async function requestListener(req, res) {
         updated_at: submittedAt,
         elapsed_seconds: elapsed_seconds || 0,
         duration_seconds: duration_seconds || (quiz.duration_minutes ? quiz.duration_minutes * 60 : 3600),
+        ...(quizTotalMarks > 0 ? { total_marks: quizTotalMarks, total_exam_marks: quizTotalMarks } : {}),
         submission_status: submissionStatus, // 'ON_TIME' or 'AUTO_SUBMITTED'
         late_seconds: Math.max(0, (elapsed_seconds || 0) - (duration_seconds || 3600)),
         late_label: lateLabel,
@@ -9560,7 +9576,7 @@ async function requestListener(req, res) {
   // 10. Grade Submission
   if (req.method === 'POST' && pathname === '/api/teacher/grade-submission') {
     try {
-      const { submission_id, score, feedback, question_scores } = await parseJSONBody(req);
+      const { submission_id, score, feedback, question_scores, total_marks } = await parseJSONBody(req);
       const db = readDB();
       const submission = db.submissions.find(s => s.id === submission_id);
 
@@ -9572,6 +9588,15 @@ async function requestListener(req, res) {
       submission.teacher_feedback = feedback;
       if (question_scores) {
         submission.question_scores = question_scores;
+      }
+      const quizForSub = (db.quizzes || []).find(q => String(q.id).trim() === String(submission.quiz_id || '').trim());
+      const qMarksSum = quizForSub && Array.isArray(quizForSub.questions)
+        ? quizForSub.questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0)
+        : 0;
+      const resolvedTotal = qMarksSum || parseFloat(quizForSub?.total_marks || quizForSub?.marks || 0) || parseFloat(total_marks || 0) || 0;
+      if (resolvedTotal > 0) {
+        submission.total_marks = resolvedTotal;
+        submission.total_exam_marks = resolvedTotal;
       }
       const nowIso = new Date().toISOString();
       submission.graded_at = nowIso;

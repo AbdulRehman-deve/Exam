@@ -10157,7 +10157,8 @@ int main() {
             submission_id: subId,
             score,
             feedback,
-            question_scores
+            question_scores,
+            total_marks: maxAllowed > 0 ? maxAllowed : undefined
           })
         });
         const data = await res.json();
