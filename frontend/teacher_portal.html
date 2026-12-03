@@ -7286,22 +7286,14 @@ int main() {
     function getClassStudentCount(cls) {
       if (!cls || !cls.name) return 0;
       const cUpper = cls.name.trim().toUpperCase();
-      let summaryCount = 0;
       const sourceList = (Array.isArray(classRosterCountsList) && classRosterCountsList.length > 0)
         ? classRosterCountsList
         : readCachedClassRosterCounts();
       const summary = sourceList.find(item => String(item.class_name || item.section || '').trim().toUpperCase() === cUpper);
-      if (summary && typeof summary.count === 'number') summaryCount = summary.count;
-
-      const seen = new Set();
-      (studentsList || []).forEach(st => {
-        const sec = String(st.section || st.class_section || st.class || '').trim().toUpperCase();
-        if (sec === cUpper || (cls.id && st.class_id === cls.id)) {
-          const sid = String(st.student_id || st.id || '').trim().toUpperCase();
-          if (sid) seen.add(sid);
-        }
-      });
-      return Math.max(summaryCount, seen.size);
+      if (summary && typeof summary.count === 'number') {
+        return summary.count;
+      }
+      return 0;
     }
 
     function doesAssessmentMatchClassAndSubject(item, clsName, subjCode = '', subjName = '', subjId = '') {
