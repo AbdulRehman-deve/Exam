@@ -9485,8 +9485,11 @@ int main() {
       let initialTotalSum = 0;
       let totalExamMarks = 0;
 
+      const hasAnyPerQuestionAnswer = Object.values(answers).some(v => v !== undefined && v !== null && String(v).trim() !== '');
+
       let answersHtml = questions.map((q, idx) => {
-        const studentAns = answers[q.id];
+        const qKey = String(q.id);
+        const studentAns = answers[qKey] !== undefined ? answers[qKey] : (answers[q.id] !== undefined ? answers[q.id] : answers[idx + 1]);
         const maxMarks = (q.marks !== undefined && q.marks !== null && !isNaN(parseInt(q.marks, 10))) ? Math.max(0, parseInt(q.marks, 10)) : 5;
         totalExamMarks += maxMarks;
 
@@ -9522,9 +9525,12 @@ int main() {
             </div>
           `;
         } else if (q.type === 'coding') {
+          const codingText = (studentAns !== undefined && studentAns !== null && String(studentAns).trim() !== '')
+            ? String(studentAns)
+            : (!hasAnyPerQuestionAnswer && sub.dev_cpp_code ? String(sub.dev_cpp_code) : '// No C++ code submitted for this question');
           displayAns = `
             <div class="q-preview-code" style="max-height: 200px; margin-top: 4px;">
-              ${sub.dev_cpp_code || studentAns || '// No C++ code submitted'}
+              ${escapeHtml(codingText)}
             </div>
           `;
         }

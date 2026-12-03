@@ -8605,9 +8605,13 @@ int main() {
               </div>
             `;
           } else if (q.type === 'coding') {
+            const hasAnyPerQ = Object.values(answers).some(v => v !== undefined && v !== null && String(v).trim() !== '');
+            const codingText = (studentAns !== undefined && studentAns !== null && String(studentAns).trim() !== '')
+              ? String(studentAns)
+              : (!hasAnyPerQ && rec.dev_cpp_code ? String(rec.dev_cpp_code) : '// No code submitted for this question');
             answerDisplayHtml = `
               <div style="background: var(--devcpp-editor-bg); color: var(--devcpp-editor-text); border: 1px solid var(--border-subtle); padding: 0.75rem 1rem; border-radius: var(--radius-md); margin-top: 6px; font-family: var(--font-code); font-size: 0.82rem; max-height: 160px; overflow-y: auto; white-space: pre-wrap;">
-                <code>${escapeHtml(String(rec.dev_cpp_code || studentAns || '// No code submitted'))}</code>
+                <code>${escapeHtml(codingText)}</code>
               </div>
             `;
           } else {
