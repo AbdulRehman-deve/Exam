@@ -5985,7 +5985,7 @@ int main() {
           student_name: sub.student_name || studentInfo.full_name || studentInfo.name || 'Enrolled Candidate',
           email: email || studentInfo.email || '',
           avatar: studentInfo.avatar || studentInfo.profile_picture || '',
-          class_section: sub.class_section || sub.section || (matchedQuiz && matchedQuiz.class_section) || studentInfo.section || '',
+          class_section: studentInfo.section || sub.class_section || sub.section || (matchedQuiz && matchedQuiz.class_section) || '',
           course_code: sub.course_code || (matchedQuiz && matchedQuiz.course_code) || 'CS-201',
           quiz_id: sub.quiz_id || '',
           quiz_title: sub.quiz_title || sub.title || (matchedQuiz && matchedQuiz.title) || 'Examination',
