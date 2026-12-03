@@ -5659,8 +5659,8 @@ async function requestListener(req, res) {
         }
       };
 
-      // 3a. Explicit enrollments for this student
-      userEnrollments.forEach(enr => {
+      // 3a. Explicit enrollments for this student (exclude exam-key-only entries)
+      userEnrollments.filter(enr => enr.enrolled_via !== 'EXAM_ACCESS_KEY').forEach(enr => {
         const code = enr.subject_code || enr.course_code || enr.subject_id || '';
         if (code) {
           upsertSubjectEntry(code, {
@@ -5672,32 +5672,7 @@ async function requestListener(req, res) {
         }
       });
 
-      // 3b. Matching lab_subjects for student's section(s) or explicit enrollments
-      (db.lab_subjects || []).forEach(s => {
-        const sCode = normalizeBaseCourseCode(s.code, effectiveSection);
-        const sClasses = Array.isArray(s.classes) ? s.classes.map(c => (c.name || '').trim().toUpperCase()).filter(Boolean) : [];
-        const sSection = (s.class_name || s.section || '').trim().toUpperCase();
-        const isEnrolledSubj = userEnrollments.some(e =>
-          (s.id && e.subject_id === s.id) ||
-          normalizeBaseCourseCode(e.subject_code || e.course_code, e.class_name || e.section) === sCode
-        );
-        const sectionMatches = studentSections.size > 0
-          ? (sClasses.some(cn => studentSections.has(cn)) || (sSection && studentSections.has(sSection)))
-          : (sClasses.length === 0 || sClasses.includes(effectiveSection.toUpperCase()));
-
-        if (isEnrolledSubj || sectionMatches || subjectsMap.has(sCode)) {
-          upsertSubjectEntry(s.code, {
-            id: s.id || `SUBJ-${sCode}`,
-            name: s.name,
-            department: s.department,
-            icon: s.icon,
-            description: s.description,
-            from_catalog: true
-          });
-        }
-      });
-
-      // 3c. Subjects derived from student's own completed records
+      // 3b. Subjects derived from student's own completed records
       allHistory.forEach(rec => {
         upsertSubjectEntry(rec.course_code, {
           id: rec.subject_id,
@@ -5708,32 +5683,26 @@ async function requestListener(req, res) {
         });
       });
 
-      // 3d. Subjects from quizzes/labs scheduled for the student's known section(s)
-      if (studentSections.size > 0) {
-        (db.quizzes || []).forEach(q => {
-          const qSec = (q.class_section || q.section || '').trim().toUpperCase();
-          if (qSec && studentSections.has(qSec) && q.course_code) {
-            const normQ = normalizeBaseCourseCode(q.course_code, qSec);
-            upsertSubjectEntry(normQ, {
-              id: q.subject_id,
-              name: deriveSubjectName(q.subject_name, q.title, normQ),
-              section: qSec
-            });
-          }
-        });
-        (db.labs || []).forEach(l => {
-          const lSec = (l.class_section || l.section || '').trim().toUpperCase();
-          if (lSec && studentSections.has(lSec) && l.course_code) {
-            const normL = normalizeBaseCourseCode(l.course_code, lSec);
-            upsertSubjectEntry(normL, {
-              id: l.subject_id,
-              name: deriveSubjectName(l.subject_name, l.title, normL),
-              icon: "💻",
-              section: lSec
-            });
-          }
-        });
-      }
+      // 3c. Enrich metadata ONLY for explicitly enrolled or completed subjects (never auto-add un-enrolled subjects)
+      (db.lab_subjects || []).forEach(s => {
+        const sCode = normalizeBaseCourseCode(s.code, effectiveSection);
+        const isEnrolledSubj = userEnrollments.some(e =>
+          e.enrolled_via !== 'EXAM_ACCESS_KEY' &&
+          ((s.id && e.subject_id === s.id) ||
+           normalizeBaseCourseCode(e.subject_code || e.course_code, e.class_name || e.section) === sCode)
+        );
+
+        if (isEnrolledSubj || subjectsMap.has(sCode)) {
+          upsertSubjectEntry(s.code, {
+            id: s.id || `SUBJ-${sCode}`,
+            name: s.name,
+            department: s.department,
+            icon: s.icon,
+            description: s.description,
+            from_catalog: true
+          });
+        }
+      });
 
       const subjectSummaries = Array.from(subjectsMap.values()).map(subj => {
         const sCode = normalizeBaseCourseCode(subj.code, effectiveSection);
