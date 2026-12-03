@@ -7601,42 +7601,64 @@ async function requestListener(req, res) {
       const allEnrollments = db.student_enrollments || [];
       const allStudents = db.students || [];
 
-      // Find enrollments for this student
-      const userEnrollments = allEnrollments.filter(e => (e.student_id || '').toUpperCase() === studentId);
+      // Find explicit lab/class enrollments for this student (exclude exam-key-only entries and removed tombstones)
+      const delStudentsSet = new Set((db.deleted_students || []).map(x => String(x || '').trim().toUpperCase()));
+      const classExclusions = db.class_exclusions || [];
+      const userEnrollments = delStudentsSet.has(studentId) ? [] : allEnrollments.filter(e =>
+        (e.student_id || '').toUpperCase() === studentId &&
+        e.enrolled_via !== 'EXAM_ACCESS_KEY'
+      );
 
-      // Check db.students for default section
-      const studentRecord = allStudents.find(s => (s.student_id || '').toUpperCase() === studentId);
-      const studentSection = studentRecord ? (studentRecord.section || '').toUpperCase() : '';
-
-      // Build filtered subjects list
+      // Build filtered subjects list strictly from explicit enrollments
       let enrolledSubjects = [];
+      const seenSubjKeys = new Set();
 
-      allSubjects.forEach(subj => {
-        // Ensure all classes have join_code
-        if (Array.isArray(subj.classes)) {
-          subj.classes.forEach(c => {
-            if (!c.join_code) c.join_code = ensureClassJoinCode(subj.code, c.name, c.join_code);
+      if (userEnrollments.length > 0) {
+        allSubjects.forEach(subj => {
+          if (Array.isArray(subj.classes)) {
+            subj.classes.forEach(c => {
+              if (!c.join_code) c.join_code = ensureClassJoinCode(subj.code, c.name, c.join_code);
+            });
+          }
+
+          const sTeacherEmail = String(subj.teacher_email || '').trim().toLowerCase();
+          const sTeacherUser = String(subj.teacher_username || '').trim().toLowerCase();
+
+          const enrolledClasses = (subj.classes || []).filter(cls => {
+            const cNameUpper = String(cls.name || '').trim().toUpperCase();
+            const isExcluded = classExclusions.some(ex =>
+              String(ex.student_id || '').trim().toUpperCase() === studentId &&
+              ((ex.class_name && ex.class_name.trim().toUpperCase() === cNameUpper) ||
+               (cls.id && ex.class_id && String(ex.class_id).toUpperCase() === String(cls.id).toUpperCase()))
+            );
+            if (isExcluded) return false;
+
+            return userEnrollments.some(e => {
+              const eTeacherEmail = String(e.teacher_email || '').trim().toLowerCase();
+              const eTeacherUser = String(e.teacher_username || '').trim().toLowerCase();
+              if (eTeacherEmail && sTeacherEmail && eTeacherEmail !== sTeacherEmail) return false;
+              if (eTeacherUser && sTeacherUser && eTeacherUser !== sTeacherUser) return false;
+
+              if (e.subject_id) {
+                return String(e.subject_id) === String(subj.id) &&
+                  (e.class_id === cls.id || (e.class_name && e.class_name.trim().toUpperCase() === cNameUpper));
+              }
+              return e.class_id === cls.id || (e.class_name && e.class_name.trim().toUpperCase() === cNameUpper);
+            });
           });
-        }
 
-        const enrolledClasses = (subj.classes || []).filter(cls => {
-          const isExplicit = userEnrollments.some(e => 
-            e.class_id === cls.id || 
-            (e.subject_id === subj.id && e.class_name && e.class_name.toUpperCase() === cls.name.toUpperCase()) ||
-            (e.class_name && e.class_name.toUpperCase() === cls.name.toUpperCase())
-          );
-          if (isExplicit) return true;
-          if (studentSection && cls.name.toUpperCase() === studentSection) return true;
-          return false;
+          if (enrolledClasses.length > 0) {
+            const dedupeKey = String(subj.id || `${subj.code || ''}::${sTeacherEmail || sTeacherUser}`).toUpperCase();
+            if (!seenSubjKeys.has(dedupeKey)) {
+              seenSubjKeys.add(dedupeKey);
+              enrolledSubjects.push({
+                ...subj,
+                classes: enrolledClasses
+              });
+            }
+          }
         });
-
-        if (enrolledClasses.length > 0) {
-          enrolledSubjects.push({
-            ...subj,
-            classes: enrolledClasses
-          });
-        }
-      });
+      }
 
       return sendJSON(res, 200, {
         success: true,

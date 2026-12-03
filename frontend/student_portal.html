@@ -5127,9 +5127,21 @@ int main() {
       // Ensure all lab questions are indexed in allLabQuestions for Dev-C++ IDE
       indexAllLabQuestions();
 
-      // Update navbar pill count
+      // Update navbar pill count to reflect only labs from enrolled classes
       const badge = document.getElementById('labsBadgeCount');
-      if (badge) badge.innerText = studentLabsList.length > 0 ? studentLabsList.length : 1;
+      if (badge) {
+        const enrolledClassNames = new Set();
+        (studentEnrolledSubjects || []).forEach(s => (s.classes || []).forEach(c => {
+          if (c && c.name) enrolledClassNames.add(c.name.trim().toUpperCase());
+        }));
+        const enrolledLabsCount = enrolledClassNames.size === 0
+          ? 0
+          : (studentLabsList || []).filter(l => {
+              const lSec = String(l.class_section || l.section || '').trim().toUpperCase();
+              return lSec && enrolledClassNames.has(lSec);
+            }).length;
+        badge.innerText = enrolledLabsCount;
+      }
 
       // Render the current active step (defaults to 'subjects')
       showStudentLabView(studentLabStep || 'subjects');
