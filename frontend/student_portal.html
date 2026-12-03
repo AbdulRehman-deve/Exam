@@ -9746,6 +9746,65 @@ int main() {
       const dropdown = document.getElementById('examToolsDropdown');
       const chevron = document.getElementById('btnExamToolsChevron');
       if (!dropdown) return;
+      const isOpen = dropdown.style.display === 'block';
+      dropdown.style.display = isOpen ? 'none' : 'block';
+      if (chevron) chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+
+    // Select Tool from Dropdown or Switcher Tabs
+    function selectExamTool(toolName) {
+      activeExamTool = toolName;
+      const dropdown = document.getElementById('examToolsDropdown');
+      const chevron = document.getElementById('btnExamToolsChevron');
+      if (dropdown) dropdown.style.display = 'none';
+      if (chevron) chevron.style.transform = 'rotate(0deg)';
+      if (typeof toggleToolsPane === 'function') toggleToolsPane(true);
+
+      ['ide', 'word', 'excel', 'powerpoint', 'visio'].forEach(t => {
+        const tabBtn = document.getElementById(`tabTool_${t}`);
+        const viewEl = document.getElementById(`toolView_${t}`);
+        if (tabBtn) tabBtn.classList.toggle('active', t === toolName);
+        if (viewEl) viewEl.style.display = (t === toolName) ? 'flex' : 'none';
+      });
+
+      const brandIcon = document.getElementById('officeBrandIcon');
+      const docName = document.getElementById('officeDocName');
+      const toolMeta = {
+        ide: { icon: 'C++', iconClass: 'ide', name: 'main.cpp - Dev-C++ 5.11' },
+        word: { icon: 'W', iconClass: 'word', name: 'Document1.docx - Microsoft Word' },
+        excel: { icon: 'X', iconClass: 'excel', name: 'Book1.xlsx - Microsoft Excel' },
+        powerpoint: { icon: 'P', iconClass: 'powerpoint', name: 'Presentation1.pptx - Microsoft PowerPoint' },
+        visio: { icon: 'V', iconClass: 'visio', name: 'Diagram1.vsdx - Microsoft Visio' }
+      }[toolName] || { icon: 'W', iconClass: 'word', name: 'Document1.docx' };
+      if (brandIcon) {
+        brandIcon.textContent = toolMeta.icon;
+        brandIcon.className = `office-brand-icon ${toolMeta.iconClass}`;
+      }
+      if (docName) docName.textContent = toolMeta.name;
+
+      const navIconEl = document.getElementById('btnExamToolsIcon');
+      const navLabelEl = document.getElementById('btnExamToolsLabel');
+      const navMeta = {
+        ide: { icon: '💻', name: 'Dev-C++' },
+        word: { icon: '📝', name: 'Word' },
+        excel: { icon: '📊', name: 'Excel' },
+        powerpoint: { icon: '📽️', name: 'PowerPoint' },
+        visio: { icon: '📐', name: 'Visio' }
+      }[toolName] || { icon: '🛠️', name: 'Tools' };
+      if (navIconEl) navIconEl.innerText = navMeta.icon;
+      if (navLabelEl) navLabelEl.innerText = navMeta.name;
+
+      if (toolName === 'ide' && typeof updateExamDevCppGutter === 'function') updateExamDevCppGutter();
+      else if (toolName === 'word' && typeof updateWordStats === 'function') updateWordStats();
+      else if (toolName === 'excel' && typeof initExcelGridIfNeeded === 'function') initExcelGridIfNeeded();
+      else if (toolName === 'powerpoint' && typeof initPptDeckIfNeeded === 'function') initPptDeckIfNeeded();
+      else if (toolName === 'visio' && typeof initVisioCanvasIfNeeded === 'function') initVisioCanvasIfNeeded();
+    }
+
+    // Unified Insert: Inserts the active tool's content into the targeted exam answer
+    function insertActiveToolIntoAnswer() {
+      if (activeExamTool === 'word') {
+        insertWordIntoAnswer();
       } else if (activeExamTool === 'excel') {
         insertExcelTableIntoAnswer();
       } else if (activeExamTool === 'powerpoint') {
