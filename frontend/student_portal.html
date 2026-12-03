@@ -1284,10 +1284,15 @@
             <button class="ide-tool-btn" onclick="devCppCompile()" title="Compile (F9)">⚙️ Compile (F9)</button>
             <button class="ide-tool-btn ide-tool-btn.run" onclick="devCppRun()" title="Run (F10)">▶️ Run (F10)</button>
             <button class="ide-tool-btn" onclick="devCppCompileAndRun()" title="Compile & Run (F11)">⚡ Compile &amp; Run (F11)</button>
+            <select id="examCodingTargetSelect" class="ide-tool-btn" onchange="onExamCodingTargetSelectChange(this.value)"
+              title="Select which coding question to insert code into"
+              style="max-width: 175px; font-weight: 700; cursor: pointer; padding: 4px 8px;">
+              <option value="">Target Question...</option>
+            </select>
             <button class="ide-tool-btn" id="btnInsertCode" onclick="insertCodeIntoAnswer()"
-              title="Insert Dev-C++ code into targeted question answer box"
+              title="Insert Dev-C++ code into selected question answer box"
               style="color: var(--primary-light); border-color: var(--border-highlight); font-weight: 700;">
-              📥 Insert Code to Answer
+              📥 Insert Code to Q1
             </button>
             <button class="ide-tool-btn" onclick="clearTerminal()" title="Clear Terminal Output">🧹 Clear</button>
           </div>
@@ -1322,6 +1327,14 @@ Ready for compilation...
 
 Process exited after 0.045 seconds with return value 0
 Press any key to continue . . .</div>
+            <div id="examTerminalStdinBar" style="display: none; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(148,163,184,0.28); font-family: var(--font-code);">
+              <span id="examTerminalStdinPrompt" style="color: #38bdf8; font-size: 0.8rem; font-weight: 700; white-space: nowrap;">cin &gt;&gt;</span>
+              <input type="text" id="examTerminalStdinInput" spellcheck="false" autocomplete="off"
+                placeholder="Type input value(s) here & press Enter..."
+                style="flex: 1; background: rgba(15,23,42,0.85); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45); border-radius: 5px; padding: 5px 9px; font-family: var(--font-code); font-size: 0.82rem; outline: none;"
+                onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitInlineTerminalStdin('exam'); }">
+              <button type="button" onclick="submitInlineTerminalStdin('exam')" style="background: #2563eb; color: #fff; border: none; border-radius: 5px; padding: 5px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">▶ Run</button>
+            </div>
           </div>
         </div>
 
@@ -3151,27 +3164,6 @@ Press any key to continue . . .</div>
     </div>
   </div>
 
-  <!-- Dev-C++ Runtime Console Input (cin) Modal -->
-  <div id="cppStdinModal" class="detail-modal-backdrop" style="z-index: 10050;">
-    <div class="detail-modal-card" style="max-width: 500px; width: 92%; padding: 1.4rem 1.5rem; border-radius: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-        <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800; color: var(--text-main);">⌨️ Dev-C++ Console Input (<code>cin</code>)</h3>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeCppStdinModal()" style="padding: 2px 9px;">✕</button>
-      </div>
-      <p id="cppStdinPromptHint" style="font-size: 0.84rem; color: var(--text-secondary); margin: 0 0 0.75rem 0; line-height: 1.45;">
-        Enter runtime input values for your <code>cin</code> statements (separate multiple values with spaces or new lines):
-      </p>
-      <textarea id="cppStdinInputBox" class="form-input" rows="3" spellcheck="false"
-        placeholder="e.g. 400&#10;or multiple inputs: 10 20 30"
-        style="width: 100%; font-family: var(--font-code); font-size: 0.9rem; resize: vertical; margin-bottom: 1rem;"
-        onkeydown="if (event.key === 'Enter' && (event.ctrlKey || !event.shiftKey)) { event.preventDefault(); submitCppStdinModal(); }"></textarea>
-      <div style="display: flex; justify-content: flex-end; gap: 0.6rem;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeCppStdinModal()">Cancel</button>
-        <button type="button" class="btn btn-primary btn-sm" onclick="submitCppStdinModal()">▶ Run with Input</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Submission Details Dossier Modal -->
   <div id="submissionDetailModal" class="detail-modal-backdrop">
     <div class="detail-modal-card">
@@ -3405,6 +3397,14 @@ Press any key to continue . . .</div>
           Dev-C++ 5.11 Interactive Workspace Ready.
           Click [⚡ Compile & Run (F11)] to test your code.
           --------------------------------</div>
+        <div id="labTerminalStdinBar" style="display: none; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(148,163,184,0.28); font-family: var(--font-code);">
+          <span id="labTerminalStdinPrompt" style="color: #38bdf8; font-size: 0.78rem; font-weight: 700; white-space: nowrap;">cin &gt;&gt;</span>
+          <input type="text" id="labTerminalStdinInput" spellcheck="false" autocomplete="off"
+            placeholder="Type input value(s) here & press Enter..."
+            style="flex: 1; background: rgba(15,23,42,0.85); color: #f8fafc; border: 1px solid rgba(56,189,248,0.45); border-radius: 5px; padding: 4px 8px; font-family: var(--font-code); font-size: 0.8rem; outline: none;"
+            onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitInlineTerminalStdin('lab'); }">
+          <button type="button" onclick="submitInlineTerminalStdin('lab')" style="background: #2563eb; color: #fff; border: none; border-radius: 5px; padding: 4px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer;">▶ Run</button>
+        </div>
       </div>
 
       <!-- Modal Footer Action -->
@@ -5780,43 +5780,45 @@ int main() {
       return targets;
     }
 
-    let pendingCppStdinCallback = null;
-    function requestCppStdinModal(cppCode, callback) {
+    let pendingInlineStdin = { exam: null, lab: null };
+    function hideInlineTerminalStdin(mode) {
+      const bar = document.getElementById(mode === 'lab' ? 'labTerminalStdinBar' : 'examTerminalStdinBar');
+      if (bar) bar.style.display = 'none';
+      pendingInlineStdin[mode] = null;
+    }
+
+    function requestInlineTerminalStdin(mode, cppCode, callback) {
       const targets = detectCppCinTargets(cppCode);
       if (targets.length === 0) {
         callback('');
         return;
       }
-      pendingCppStdinCallback = callback;
-      const hint = document.getElementById('cppStdinPromptHint');
-      if (hint) {
-        hint.innerHTML = `Your program uses <code>cin</code> for: <strong>${escapeHtml(targets.join(', '))}</strong>.<br>Enter value(s) separated by space or new line (press <strong>Enter</strong> to run):`;
+      pendingInlineStdin[mode] = callback;
+      const isLab = (mode === 'lab');
+      const term = document.getElementById(isLab ? 'labTerminalOutput' : 'terminalOutput');
+      const bar = document.getElementById(isLab ? 'labTerminalStdinBar' : 'examTerminalStdinBar');
+      const promptEl = document.getElementById(isLab ? 'labTerminalStdinPrompt' : 'examTerminalStdinPrompt');
+      const inputEl = document.getElementById(isLab ? 'labTerminalStdinInput' : 'examTerminalStdinInput');
+      if (term) {
+        term.innerText = `--------------------------------\nMinGW GCC 6.3.0 Runtime Console (Waiting for cin input)\nEnter value(s) below for: ${targets.join(', ')}\n(Separate multiple values with space, then press Enter)`;
       }
-      const box = document.getElementById('cppStdinInputBox');
-      if (box) {
-        box.value = window._lastCppStdinVal || '';
-      }
-      const modal = document.getElementById('cppStdinModal');
-      if (modal) {
-        modal.classList.add('active');
-        setTimeout(() => { if (box) { box.focus(); box.select(); } }, 50);
+      if (promptEl) promptEl.innerText = `cin (${targets.join(', ')}) >>`;
+      if (inputEl) inputEl.value = window._lastCppStdinVal || '';
+      if (bar) {
+        bar.style.display = 'flex';
+        setTimeout(() => { if (inputEl) { inputEl.focus(); inputEl.select(); } }, 30);
       } else {
         callback('');
       }
     }
 
-    function closeCppStdinModal() {
-      const modal = document.getElementById('cppStdinModal');
-      if (modal) modal.classList.remove('active');
-      pendingCppStdinCallback = null;
-    }
-
-    function submitCppStdinModal() {
-      const box = document.getElementById('cppStdinInputBox');
-      const val = box ? box.value : '';
+    function submitInlineTerminalStdin(mode) {
+      const isLab = (mode === 'lab');
+      const inputEl = document.getElementById(isLab ? 'labTerminalStdinInput' : 'examTerminalStdinInput');
+      const val = inputEl ? inputEl.value : '';
       window._lastCppStdinVal = val;
-      const cb = pendingCppStdinCallback;
-      closeCppStdinModal();
+      const cb = pendingInlineStdin[mode];
+      hideInlineTerminalStdin(mode);
       if (typeof cb === 'function') cb(val);
     }
 
@@ -6594,9 +6596,10 @@ int main() {
       }
 
       if (providedStdin === null && detectCppCinTargets(code).length > 0) {
-        requestCppStdinModal(code, (stdinVal) => labDevCppRun(stdinVal || ''));
+        requestInlineTerminalStdin('lab', code, (stdinVal) => labDevCppRun(stdinVal || ''));
         return;
       }
+      hideInlineTerminalStdin('lab');
       const stdinPayload = providedStdin || '';
 
       term.innerText = `--------------------------------\nCompiling & executing main.cpp with MinGW GCC 6.3.0...\nPlease wait...`;
@@ -12114,6 +12117,26 @@ int main() {
         `;
       }).join('');
 
+      // Populate coding/theory target dropdown & button label in Dev-C++ toolbar
+      const codingSelect = document.getElementById('examCodingTargetSelect');
+      if (codingSelect) {
+        const targetQuestions = questions
+          .map((q, idx) => ({ q, num: idx + 1 }))
+          .filter(({ q }) => q && (q.type === 'coding' || q.type === 'theory'));
+        if (targetQuestions.length > 0) {
+          codingSelect.innerHTML = targetQuestions.map(({ q, num }) => {
+            const rawTitle = String(q.question || q.title || `Question ${num}`).replace(/\s+/g, ' ').trim();
+            const shortTitle = rawTitle.length > 26 ? rawTitle.slice(0, 26) + '...' : rawTitle;
+            return `<option value="${escapeHtml(String(q.id))}::${num}">Q${num}: ${escapeHtml(shortTitle)}</option>`;
+          }).join('');
+          if (activeTargetCodingQuestionId && activeTargetCodingQuestionNum) {
+            codingSelect.value = `${activeTargetCodingQuestionId}::${activeTargetCodingQuestionNum}`;
+          }
+        } else {
+          codingSelect.innerHTML = '<option value="">No Questions</option>';
+        }
+      }
+
       // Update button label in toolbar
       if (activeTargetCodingQuestionNum) {
         const insertBtn = document.getElementById('btnInsertCode');
@@ -12121,6 +12144,14 @@ int main() {
           insertBtn.innerHTML = `📥 Insert Code to Q${activeTargetCodingQuestionNum}`;
         }
       }
+    }
+
+    function onExamCodingTargetSelectChange(val) {
+      if (!val || !val.includes('::')) return;
+      const parts = val.split('::');
+      const qId = parts[0];
+      const num = parseInt(parts[1], 10) || 1;
+      setActiveTargetCodingQuestion(qId, num);
     }
 
     // Toggle Collapsible Question Card (Accordion)
@@ -12150,6 +12181,14 @@ int main() {
     function setActiveTargetCodingQuestion(qId, num) {
       activeTargetCodingQuestionId = qId;
       activeTargetCodingQuestionNum = num;
+
+      const codingSelect = document.getElementById('examCodingTargetSelect');
+      if (codingSelect) {
+        const targetVal = `${qId}::${num}`;
+        if (Array.from(codingSelect.options).some(opt => opt.value === targetVal)) {
+          codingSelect.value = targetVal;
+        }
+      }
 
       // Update highlights and badges across cards
       document.querySelectorAll('.q-card').forEach(c => c.classList.remove('active-target'));
@@ -12971,9 +13010,10 @@ int main() {
       }
 
       if (providedStdin === null && detectCppCinTargets(code).length > 0) {
-        requestCppStdinModal(code, (stdinVal) => devCppRun(stdinVal || ''));
+        requestInlineTerminalStdin('exam', code, (stdinVal) => devCppRun(stdinVal || ''));
         return;
       }
+      hideInlineTerminalStdin('exam');
       const stdinPayload = providedStdin || '';
 
       term.innerText = `--------------------------------\nCompiling & executing main.cpp with MinGW GCC 6.3.0...\nPlease wait...`;
