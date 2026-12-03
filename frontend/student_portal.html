@@ -9136,7 +9136,11 @@ int main() {
           } else if (q.type === 'theory') {
             ansText = `<div style="background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; border-radius: 4px; margin-top: 4px; white-space: pre-wrap; font-size: 11.5px; color: #1e293b;">${escapeHtml(String(studentAns || 'No theory answer submitted.'))}</div>`;
           } else if (q.type === 'coding') {
-            ansText = `<pre style="background: #0f172a; color: #f8fafc; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; white-space: pre-wrap; margin-top: 4px; border: 1px solid #334155;"><code>${escapeHtml(String(rec.dev_cpp_code || studentAns || '// No code submitted'))}</code></pre>`;
+            const hasAnyPerQ = Object.values(answers).some(v => v !== undefined && v !== null && String(v).trim() !== '');
+            const codingText = (studentAns !== undefined && studentAns !== null && String(studentAns).trim() !== '')
+              ? String(studentAns)
+              : (!hasAnyPerQ && rec.dev_cpp_code ? String(rec.dev_cpp_code) : '// No code submitted for this question');
+            ansText = `<pre style="background: #0f172a; color: #f8fafc; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; white-space: pre-wrap; margin-top: 4px; border: 1px solid #334155;"><code>${escapeHtml(codingText)}</code></pre>`;
           } else {
             ansText = `<div style="margin-top: 4px; font-size: 11.5px; color: #1e293b;">${escapeHtml(String(studentAns || 'No answer recorded.'))}</div>`;
           }
