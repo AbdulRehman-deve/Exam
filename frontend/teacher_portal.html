@@ -569,14 +569,14 @@
         <span>Live Workstations Surveillance</span>
         <span class="tab-badge" id="activeSessionsCountBadge">0 Active</span>
       </button>
-      <button class="tab-btn" id="tabBtnQuizzes" onclick="switchTab('quizzes')">
+      <button class="tab-btn" id="tabBtnQuizzes" onclick="switchTab('quizzes', true)">
         <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 20h9"></path>
           <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
         </svg>
         <span>Exam &amp; Questions Builder</span>
       </button>
-      <button class="tab-btn" id="tabBtnSubmissions" onclick="switchTab('submissions')">
+      <button class="tab-btn" id="tabBtnSubmissions" onclick="switchTab('submissions', true)">
         <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
           <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
@@ -585,7 +585,7 @@
         <span>Submissions &amp; Grading</span>
         <span class="tab-badge" id="submissionsCountBadge">0</span>
       </button>
-      <button class="tab-btn" id="tabBtnLabs" onclick="switchTab('labs')">
+      <button class="tab-btn" id="tabBtnLabs" onclick="switchTab('labs', true)">
         <svg class="svg-ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 3h6"></path>
           <path d="M10 9V3"></path>
@@ -5107,7 +5107,7 @@ int main() {
     syncThemeToggleButtons(savedTheme);
 
     // Tab Navigation
-    function switchTab(tabId) {
+    function switchTab(tabId, resetToRoot = false) {
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
 
@@ -5118,24 +5118,37 @@ int main() {
       } else if (tabId === 'quizzes') {
         document.getElementById('tabBtnQuizzes')?.classList.add('active');
         document.getElementById('tabQuizzes')?.classList.add('active');
-        showExamView(currentExamView || 'classes');
+        if (resetToRoot) {
+          currentExamClass = null;
+          currentExamSubject = null;
+        }
+        showExamView(resetToRoot ? 'classes' : (currentExamView || 'classes'));
       } else if (tabId === 'submissions') {
         document.getElementById('tabBtnSubmissions')?.classList.add('active');
         document.getElementById('tabSubmissions')?.classList.add('active');
         fetchTeacherData();
+        if (resetToRoot) {
+          currentSubClass = null;
+          currentSubSubject = null;
+          currentSubLabOrExam = null;
+        }
         if (typeof showSubmissionsView === 'function') {
-          showSubmissionsView(currentSubmissionsView || 'classes');
+          showSubmissionsView(resetToRoot ? 'classes' : (currentSubmissionsView || 'classes'));
         } else {
           renderSubmissions();
         }
       } else if (tabId === 'labs' || tabId === 'questionBank') {
         document.getElementById('tabBtnLabs')?.classList.add('active');
         document.getElementById('tabLabs')?.classList.add('active');
-        if (tabId === 'questionBank' && currentLabClass) {
+        if (tabId === 'questionBank' && currentLabClass && !resetToRoot) {
           showLabView('workspace');
           switchClassSubView('questionBank');
         } else {
-          showLabView(currentLabView || 'classes');
+          if (resetToRoot) {
+            currentLabClass = null;
+            currentLabSubject = null;
+          }
+          showLabView(resetToRoot ? 'classes' : (currentLabView || 'classes'));
         }
       }
       try {
