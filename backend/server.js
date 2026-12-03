@@ -6729,7 +6729,7 @@ async function requestListener(req, res) {
       const assignedTeacherName = quiz.teacher_name || (session && session.teacher_name) || "Course Instructor";
       const assignedTeacherUsername = quiz.teacher_username || quiz.instructor_username || quiz.author_username || (session && session.teacher_username) || "";
       const assignedTeacherEmail = quiz.teacher_email || (session && session.teacher_email) || "";
-      const resolvedSection = ((studentObj && studentObj.section) || payload.class_section || (session && session.section) || quiz.class_section || quiz.section || "").trim();
+      const resolvedSection = (quiz.class_section || quiz.section || (studentObj && studentObj.section) || payload.class_section || (session && session.section) || "").trim();
       const resolvedName = (payload.student_name || (session && session.student_name) || (studentObj && (studentObj.full_name || studentObj.name)) || "Student").trim();
       const resolvedEmail = (payload.student_email || (session && session.email) || (studentObj && studentObj.email) || `${normStudentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
 

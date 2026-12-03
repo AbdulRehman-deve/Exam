@@ -7986,12 +7986,12 @@ int main() {
 
     function getSubmissionSection(sub) {
       if (!sub) return '';
-      if (sub.class_section && String(sub.class_section).trim()) return sub.class_section.trim();
-      if (sub.section && String(sub.section).trim()) return sub.section.trim();
       const matchedQuiz = (allQuizzesList || []).find(q => q && q.id && q.id === (sub.quiz_id || sub.lab_id)) || (labsList || []).find(l => l && l.id && l.id === (sub.lab_id || sub.quiz_id));
       if (matchedQuiz && (matchedQuiz.class_section || matchedQuiz.section)) {
-        return (matchedQuiz.class_section || matchedQuiz.section).trim();
+        return String(matchedQuiz.class_section || matchedQuiz.section).trim();
       }
+      if (sub.class_section && String(sub.class_section).trim()) return sub.class_section.trim();
+      if (sub.section && String(sub.section).trim()) return sub.section.trim();
       const studentRec = (studentsList || []).find(s => s && s.student_id && s.student_id === sub.student_id);
       if (studentRec && (studentRec.section || studentRec.class_section)) {
         return (studentRec.section || studentRec.class_section).trim();
@@ -8519,7 +8519,7 @@ int main() {
       // 1. Quizzes / Theory Exams
       teacherQuizzes.forEach(q => {
         if (doesAssessmentMatchClassAndSubject(q, cUpper, sUpper, sNameUpper, currentSubSubject?.id || '')) {
-          const subs = teacherSubs.filter(s => s.quiz_id === q.id && (getSubmissionSection(s).toUpperCase() === cUpper || !(q.class_section || q.section)));
+          const subs = teacherSubs.filter(s => s.quiz_id === q.id);
           const totalMarks = getAssessmentMaxMarks(q, 50);
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
@@ -8549,7 +8549,7 @@ int main() {
       const labs = labsList || [];
       labs.forEach(l => {
         if (doesAssessmentMatchClassAndSubject(l, cUpper, sUpper, sNameUpper, currentSubSubject?.id || '')) {
-          const subs = teacherLabSubs.filter(s => (s.lab_id === l.id || s.quiz_id === l.id) && (getSubmissionSection(s).toUpperCase() === cUpper || !(l.class_section || l.section)));
+          const subs = teacherLabSubs.filter(s => s.lab_id === l.id || s.quiz_id === l.id);
           const totalMarks = getAssessmentMaxMarks(l, 20);
           const m = computeSubmissionMetrics(subs, totalMarks);
           res.push({
@@ -8736,17 +8736,6 @@ int main() {
 
       if (matched.length === 0) {
         matched = [...teacherSubs, ...teacherLabSubs].filter(s => s.quiz_id === itemId || s.lab_id === itemId || s.assessment_id === itemId);
-      }
-
-      if (currentSubClass && currentSubClass.name && matched.length > 0) {
-        const cName = currentSubClass.name.toUpperCase();
-        const classFiltered = matched.filter(s => {
-          const sec = getSubmissionSection(s).toUpperCase();
-          return !sec || sec === cName;
-        });
-        if (classFiltered.length > 0) {
-          matched = classFiltered;
-        }
       }
 
       return matched;
