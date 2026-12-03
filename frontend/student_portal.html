@@ -12198,7 +12198,7 @@ int main() {
     function triggerAutoSaveFeedback() {
       saveExamDraftLocally();
       const el = document.getElementById('autoSaveIndicator');
-      if (el) el.innerText = '💾 Auto-Saving...';
+      if (el) el.innerText = `💾 Saved Locally (${new Date().toLocaleTimeString()})`;
 
       if (autoSaveDebounceTimer) clearTimeout(autoSaveDebounceTimer);
       autoSaveDebounceTimer = setTimeout(() => {
@@ -12208,7 +12208,7 @@ int main() {
             if (elDone) elDone.innerText = `💾 Auto-Saved (${new Date().toLocaleTimeString()})`;
           }).catch(() => {});
         }
-      }, 600);
+      }, 8000);
     }
 
     // -------------------------------------------------------------------------
