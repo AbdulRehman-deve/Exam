@@ -3314,14 +3314,39 @@ int main() {
       return (academicClassesList || []).filter(c => isClassOwnedByTeacher(c, currentTeacher));
     }
 
+    function isSubmissionInTeacherScope(sub, isLab = false) {
+      if (!sub) return false;
+      if (currentTeacher && !isSubmissionOwnedByTeacher(sub, currentTeacher)) return false;
+
+      const exQuizSet = new Set(readLocalJsonArray(scopedLocalKey('nigraan_excluded_quizzes')).map(id => String(id).trim()));
+      const exLabSet = new Set(readLocalJsonArray(scopedLocalKey('nigraan_excluded_labs')).map(id => String(id).trim()));
+      if (!isLab && sub.quiz_id && exQuizSet.has(String(sub.quiz_id).trim())) return false;
+      if (isLab && sub.lab_id && exLabSet.has(String(sub.lab_id).trim())) return false;
+
+      const distinctClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      if (distinctClasses.length > 0) {
+        const ownedClassNames = new Set(distinctClasses.map(c => String(c.name || '').trim().toUpperCase()).filter(Boolean));
+        const subSec = typeof getSubmissionSection === 'function'
+          ? String(getSubmissionSection(sub) || '').trim().toUpperCase()
+          : String(sub.class_section || sub.section || '').trim().toUpperCase();
+        const ownedQuizzes = typeof getTeacherQuizzes === 'function' ? getTeacherQuizzes() : [];
+        const ownedLabs = typeof getTeacherLabs === 'function' ? getTeacherLabs() : [];
+        const matchesOwnedQuiz = !isLab && sub.quiz_id && ownedQuizzes.some(q => String(q.id).trim() === String(sub.quiz_id).trim());
+        const matchesOwnedLab = isLab && sub.lab_id && ownedLabs.some(l => String(l.id).trim() === String(sub.lab_id).trim());
+        const matchesOwnedClass = subSec && ownedClassNames.has(subSec);
+        if (!matchesOwnedClass && !matchesOwnedQuiz && !matchesOwnedLab) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     function getTeacherSubmissions() {
-      if (!currentTeacher) return submissionsList || [];
-      return (submissionsList || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
+      return (submissionsList || []).filter(s => isSubmissionInTeacherScope(s, false));
     }
 
     function getTeacherLabSubmissions() {
-      if (!currentTeacher) return allLabSubmissions || [];
-      return (allLabSubmissions || []).filter(s => isSubmissionOwnedByTeacher(s, currentTeacher));
+      return (allLabSubmissions || []).filter(s => isSubmissionInTeacherScope(s, true));
     }
 
     function isSessionOwnedByTeacher(sess, teacher) {
