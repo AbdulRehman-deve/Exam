@@ -12659,6 +12659,15 @@ int main() {
 
         const examScreen = document.getElementById('screenExam');
         if (examScreen && examScreen.classList.contains('active')) {
+          if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+            e.preventDefault();
+            e.stopPropagation();
+            markUserActivity();
+            if (typeof manualSaveExamProgress === 'function') {
+              manualSaveExamProgress();
+            }
+            return;
+          }
           if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
             handleExamPasteAttempt(e);
           } else if (e.shiftKey && e.key === 'Insert') {

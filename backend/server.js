@@ -2853,10 +2853,32 @@ async function requestListener(req, res) {
       sub = (db.lab_submissions || []).find(s => String(s.id) === subId);
       type = 'lab';
     }
+    let mdb = null;
+    if (!sub) {
+      mdb = await getMongoDb().catch(() => null);
+      if (mdb) {
+        sub = await mdb.collection('submissions').findOne({ id: subId }).catch(() => null);
+        if (sub) {
+          type = 'quiz';
+        } else {
+          sub = await mdb.collection('lab_submissions').findOne({ id: subId }).catch(() => null);
+          if (sub) type = 'lab';
+        }
+      }
+    }
     if (!sub) return sendJSON(res, 404, { success: false, message: 'Submission not found' });
-    const quiz = type === 'quiz'
+    let quiz = type === 'quiz'
       ? ((db.quizzes || []).find(q => String(q.id) === String(sub.quiz_id)) || {})
       : ((db.labs || []).find(l => String(l.id) === String(sub.lab_id)) || {});
+    if ((!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) && (sub.quiz_id || sub.lab_id)) {
+      if (!mdb) mdb = await getMongoDb().catch(() => null);
+      if (mdb) {
+        const col = type === 'quiz' ? 'quizzes' : 'labs';
+        const keyId = type === 'quiz' ? sub.quiz_id : sub.lab_id;
+        const mQuiz = await mdb.collection(col).findOne({ id: keyId }).catch(() => null);
+        if (mQuiz) quiz = mQuiz;
+      }
+    }
     return sendJSON(res, 200, {
       success: true,
       submission: {
@@ -5521,9 +5543,12 @@ async function requestListener(req, res) {
           courseCode
         );
 
-        const { answers: _rawAns, dev_cpp_code: _rawCode, ...subMeta } = sub;
+        const { ...subMeta } = sub;
         return {
           ...subMeta,
+          answers: sub.answers || {},
+          dev_cpp_code: sub.dev_cpp_code || "",
+          questions: quiz.questions || sub.questions || [],
           assessment_type: 'quiz',
           assessment_label: '📝 Quiz / Theory Exam',
           access_code: sub.access_code || quiz.access_code || "",
