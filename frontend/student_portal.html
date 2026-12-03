@@ -3151,6 +3151,27 @@ Press any key to continue . . .</div>
     </div>
   </div>
 
+  <!-- Dev-C++ Runtime Console Input (cin) Modal -->
+  <div id="cppStdinModal" class="detail-modal-backdrop" style="z-index: 10050;">
+    <div class="detail-modal-card" style="max-width: 500px; width: 92%; padding: 1.4rem 1.5rem; border-radius: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+        <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800; color: var(--text-main);">⌨️ Dev-C++ Console Input (<code>cin</code>)</h3>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeCppStdinModal()" style="padding: 2px 9px;">✕</button>
+      </div>
+      <p id="cppStdinPromptHint" style="font-size: 0.84rem; color: var(--text-secondary); margin: 0 0 0.75rem 0; line-height: 1.45;">
+        Enter runtime input values for your <code>cin</code> statements (separate multiple values with spaces or new lines):
+      </p>
+      <textarea id="cppStdinInputBox" class="form-input" rows="3" spellcheck="false"
+        placeholder="e.g. 400&#10;or multiple inputs: 10 20 30"
+        style="width: 100%; font-family: var(--font-code); font-size: 0.9rem; resize: vertical; margin-bottom: 1rem;"
+        onkeydown="if (event.key === 'Enter' && (event.ctrlKey || !event.shiftKey)) { event.preventDefault(); submitCppStdinModal(); }"></textarea>
+      <div style="display: flex; justify-content: flex-end; gap: 0.6rem;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeCppStdinModal()">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="submitCppStdinModal()">▶ Run with Input</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Submission Details Dossier Modal -->
   <div id="submissionDetailModal" class="detail-modal-backdrop">
     <div class="detail-modal-card">
@@ -5742,7 +5763,64 @@ int main() {
       return errors;
     }
 
-    function executeCppInJs(cppCode) {
+    function detectCppCinTargets(cppCode) {
+      if (!cppCode) return [];
+      const stripped = cppCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const targets = [];
+      const cinRe = /(?:std::)?cin\s*((?:>>\s*[a-zA-Z_]\w*(?:\[[^\]]+\])?\s*)+)/g;
+      let m;
+      while ((m = cinRe.exec(stripped)) !== null) {
+        const parts = m[1].split('>>').map(s => s.trim()).filter(Boolean);
+        parts.forEach(p => targets.push(p));
+      }
+      const getRe = /(?:std::)?getline\s*\(\s*(?:std::)?cin\s*,\s*([a-zA-Z_]\w*)\s*\)/g;
+      while ((m = getRe.exec(stripped)) !== null) {
+        targets.push(m[1]);
+      }
+      return targets;
+    }
+
+    let pendingCppStdinCallback = null;
+    function requestCppStdinModal(cppCode, callback) {
+      const targets = detectCppCinTargets(cppCode);
+      if (targets.length === 0) {
+        callback('');
+        return;
+      }
+      pendingCppStdinCallback = callback;
+      const hint = document.getElementById('cppStdinPromptHint');
+      if (hint) {
+        hint.innerHTML = `Your program uses <code>cin</code> for: <strong>${escapeHtml(targets.join(', '))}</strong>.<br>Enter value(s) separated by space or new line (press <strong>Enter</strong> to run):`;
+      }
+      const box = document.getElementById('cppStdinInputBox');
+      if (box) {
+        box.value = window._lastCppStdinVal || '';
+      }
+      const modal = document.getElementById('cppStdinModal');
+      if (modal) {
+        modal.classList.add('active');
+        setTimeout(() => { if (box) { box.focus(); box.select(); } }, 50);
+      } else {
+        callback('');
+      }
+    }
+
+    function closeCppStdinModal() {
+      const modal = document.getElementById('cppStdinModal');
+      if (modal) modal.classList.remove('active');
+      pendingCppStdinCallback = null;
+    }
+
+    function submitCppStdinModal() {
+      const box = document.getElementById('cppStdinInputBox');
+      const val = box ? box.value : '';
+      window._lastCppStdinVal = val;
+      const cb = pendingCppStdinCallback;
+      closeCppStdinModal();
+      if (typeof cb === 'function') cb(val);
+    }
+
+    function executeCppInJs(cppCode, stdinStr = '') {
       let cleanCode = cppCode || '';
 
       // 1. Perform static syntax verification
@@ -5763,11 +5841,45 @@ int main() {
         code = code.replace(/std::/g, '');
         code = code.replace(/\breturn\s+0\s*;?/g, 'return 0;');
 
+        // Collect variable types for cin parsing (int, float, double, string, char, bool)
+        const varTypes = {};
+        const typeDeclRe = /\b(int|long|short|unsigned|float|double|char|string|bool)\s+([^;]+);/g;
+        let td;
+        while ((td = typeDeclRe.exec(code)) !== null) {
+          const tName = td[1];
+          td[2].split(',').forEach(part => {
+            const mVar = part.trim().match(/^([a-zA-Z_]\w*)/);
+            if (mVar) varTypes[mVar[1]] = tName;
+          });
+        }
+
         // Handle user-defined functions defined before main()
         code = code.replace(/\b(?:int|void|double|float|string|bool|char)\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*\{/g, (match, fnName, params) => {
           if (fnName === 'main') return 'function __main__() {';
           const cleanParams = params.replace(/\b(?:int|void|double|float|string|bool|char|long|auto)\s*[*&]?\s*([a-zA-Z_]\w*)/g, '$1');
           return `function ${fnName}(${cleanParams}) {`;
+        });
+
+        // Transform getline(cin, var);
+        code = code.replace(/getline\s*\(\s*cin\s*,\s*([a-zA-Z_]\w*)\s*\)\s*;/g, (m, vName) => {
+          return `${vName} = __readLine("${vName}");`;
+        });
+
+        // Transform conditional/loop cin >> x (e.g. while (cin >> x) or if (!(cin >> n)))
+        code = code.replace(/(while|if)\s*\(\s*(!?\s*\(?\s*)?cin\s*>>\s*([a-zA-Z_]\w*(?:\[[^\]]+\])?)\s*\)?\s*\)/g, (m, kw, neg, target) => {
+          const base = target.replace(/\[.*\]/, '');
+          const isNeg = neg && neg.includes('!');
+          const expr = `(__hasStdin() ? ((${target} = __readCin("${base}")), true) : false)`;
+          return `${kw} (${isNeg ? '!' : ''}${expr})`;
+        });
+
+        // Transform standalone cin >> a >> b >> c;
+        code = code.replace(/cin\s*((?:>>\s*[a-zA-Z_]\w*(?:\[[^\]]+\])?\s*)+);/g, (match, chain) => {
+          const targets = chain.split('>>').map(s => s.trim()).filter(Boolean);
+          return targets.map(t => {
+            const base = t.replace(/\[.*\]/, '');
+            return `${t} = __readCin("${base}");`;
+          }).join(' ');
         });
 
         // Transform cout statements: cout << expr1 << expr2 << endl;
@@ -5824,11 +5936,47 @@ int main() {
           code = code.replace(/\b(?:int|void)\s+main\s*\([^)]*\)\s*\{/, 'function __main__() {');
         }
 
-        // Runner with loop protection
+        // Runner with loop protection & cin stdin reader
+        const rawStdinStr = String(stdinStr || '');
+        const stdinTokens = rawStdinStr.trim() ? rawStdinStr.trim().split(/\s+/) : [];
+        const stdinLines = rawStdinStr.length > 0 ? rawStdinStr.split(/\r?\n/) : [];
         runner = `
           let __stdout = "";
           let __loopLimit = 25000;
           let __loopCounter = 0;
+          const __varTypes = ${JSON.stringify(varTypes)};
+          const __stdinTokens = ${JSON.stringify(stdinTokens)};
+          const __stdinLines = ${JSON.stringify(stdinLines)};
+          let __tokIdx = 0;
+          let __lineIdx = 0;
+          function __hasStdin() { return __tokIdx < __stdinTokens.length; }
+          function __readCin(varName) {
+            const raw = (__tokIdx < __stdinTokens.length) ? __stdinTokens[__tokIdx++] : "";
+            __stdout += raw + "\\n";
+            const t = __varTypes[varName] || "";
+            if (t === "int" || t === "long" || t === "short" || t === "unsigned") {
+              const n = parseInt(raw, 10);
+              return isNaN(n) ? 0 : n;
+            }
+            if (t === "float" || t === "double") {
+              const f = parseFloat(raw);
+              return isNaN(f) ? 0 : f;
+            }
+            if (t === "bool") {
+              return raw === "true" || raw === "1";
+            }
+            if (t === "char") {
+              return raw ? raw.charAt(0) : "";
+            }
+            if (t === "string") return raw;
+            const num = Number(raw);
+            return (raw !== "" && !isNaN(num)) ? num : raw;
+          }
+          function __readLine(varName) {
+            const line = (__lineIdx < __stdinLines.length) ? __stdinLines[__lineIdx++] : "";
+            __stdout += line + "\\n";
+            return line;
+          }
           ${code}
           if (typeof __main__ === 'function') {
             __main__();
@@ -6433,7 +6581,7 @@ int main() {
       return false;
     }
 
-    async function labDevCppRun() {
+    async function labDevCppRun(providedStdin = null) {
       const editor = document.getElementById('labDevCppEditor');
       const term = document.getElementById('labTerminalOutput');
       const statusEl = document.getElementById('labIdeStatusMsg');
@@ -6445,6 +6593,12 @@ int main() {
         return;
       }
 
+      if (providedStdin === null && detectCppCinTargets(code).length > 0) {
+        requestCppStdinModal(code, (stdinVal) => labDevCppRun(stdinVal || ''));
+        return;
+      }
+      const stdinPayload = providedStdin || '';
+
       term.innerText = `--------------------------------\nCompiling & executing main.cpp with MinGW GCC 6.3.0...\nPlease wait...`;
       if (statusEl) statusEl.innerText = 'Compiling & running...';
 
@@ -6452,7 +6606,7 @@ int main() {
         const res = await fetch('/api/ide/compile-and-run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code })
+          body: JSON.stringify({ code, stdin: stdinPayload })
         });
         let data = {};
         try {
@@ -6462,7 +6616,7 @@ int main() {
         }
 
         if (data.noCompiler || data.compiled === undefined) {
-          const execResult = executeCppInJs(code);
+          const execResult = executeCppInJs(code, stdinPayload);
           const execTime = (0.018 + Math.random() * 0.03).toFixed(3);
 
           if (!execResult.success && execResult.errors) {
@@ -6505,7 +6659,7 @@ int main() {
         showFloatingExamToast('✅ Program executed successfully.', 'info');
       } catch (netErr) {
         // Fallback to JS executor with full syntax validation
-        const execResult = executeCppInJs(code);
+        const execResult = executeCppInJs(code, stdinPayload);
         const execTime = (0.018 + Math.random() * 0.03).toFixed(3);
 
         if (!execResult.success && execResult.errors) {
@@ -12917,7 +13071,7 @@ int main() {
       return false;
     }
 
-    async function devCppRun() {
+    async function devCppRun(providedStdin = null) {
       const code = document.getElementById('devCppEditor').value;
       const term = document.getElementById('terminalOutput');
 
@@ -12926,13 +13080,19 @@ int main() {
         return;
       }
 
+      if (providedStdin === null && detectCppCinTargets(code).length > 0) {
+        requestCppStdinModal(code, (stdinVal) => devCppRun(stdinVal || ''));
+        return;
+      }
+      const stdinPayload = providedStdin || '';
+
       term.innerText = `--------------------------------\nCompiling & executing main.cpp with MinGW GCC 6.3.0...\nPlease wait...`;
 
       try {
         const res = await fetch('/api/ide/compile-and-run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code })
+          body: JSON.stringify({ code, stdin: stdinPayload })
         });
         let data = {};
         try {
@@ -12942,7 +13102,7 @@ int main() {
         }
 
         if (data.noCompiler || data.compiled === undefined) {
-          const execResult = executeCppInJs(code);
+          const execResult = executeCppInJs(code, stdinPayload);
           const executionTime = (0.018 + Math.random() * 0.035).toFixed(3);
 
           if (!execResult.success && execResult.errors) {
@@ -12979,7 +13139,7 @@ int main() {
         term.innerText = `--------------------------------\nExecution Output:\nDev-C++ Runtime Active.\n\n${runOutput}\n\n--------------------------------\nProcess exited after ${data.executionTime} seconds with return value ${data.exitCode || 0}\nPress any key to continue . . .`;
         showFloatingExamToast('✅ Program executed successfully.', 'info');
       } catch (netErr) {
-        const execResult = executeCppInJs(code);
+        const execResult = executeCppInJs(code, stdinPayload);
         const executionTime = (0.018 + Math.random() * 0.035).toFixed(3);
 
         if (!execResult.success && execResult.errors) {
