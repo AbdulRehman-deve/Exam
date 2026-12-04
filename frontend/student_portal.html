@@ -5509,6 +5509,18 @@ int main() {
       container.innerHTML = labs.map(lab => {
         const qCount = lab.questions?.length || 0;
         const totalMarks = (lab.total_marks !== undefined && lab.total_marks !== null) ? lab.total_marks : (lab.questions || []).reduce((acc, q) => acc + (Number(q.marks) || 0), 0);
+        const pad2 = n => String(n).padStart(2, '0');
+        const ndNow = new Date();
+        const todayYmd = `${ndNow.getFullYear()}-${pad2(ndNow.getMonth() + 1)}-${pad2(ndNow.getDate())}`;
+        const hasDates = Boolean(lab.start_date && lab.end_date);
+        const isBeforeStart = Boolean(lab.start_date && todayYmd < lab.start_date);
+        const isExpired = Boolean(lab.end_date && todayYmd > lab.end_date);
+        const dateLabel = hasDates
+          ? `📅 ${escapeHtml(lab.start_date)} → ${escapeHtml(lab.end_date)}`
+          : `⏱️ <strong>${lab.duration_minutes || 90}</strong> Mins`;
+        const statusBadgeHtml = isExpired
+          ? `<span style="color: #ef4444; font-weight: 700;">🔒 Deadline Passed</span>`
+          : (isBeforeStart ? `<span style="color: #f59e0b; font-weight: 700;">⏳ Opens ${escapeHtml(lab.start_date)}</span>` : '');
 
         return `
           <div class="student-lab-module-card" onclick="studentSelectLab('${escapeHtml(lab.id)}')">
@@ -5526,7 +5538,8 @@ int main() {
                 <span>•</span>
                 <span>🎯 <strong>${totalMarks}</strong> Marks</span>
                 <span>•</span>
-                <span>⏱️ <strong>${lab.duration_minutes || 90}</strong> Mins</span>
+                <span>${dateLabel}</span>
+                ${statusBadgeHtml ? `<span>•</span>${statusBadgeHtml}` : ''}
               </div>
             </div>
 
@@ -6262,6 +6275,13 @@ int main() {
               ? `💾 Auto-Saved at ${timestamp} (${lines} lines)`
               : `💾 Saved at ${timestamp} (${lines} lines)`;
           }
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 403 && errData.message) {
+            const statusEl = document.getElementById('labIdeStatusMsg');
+            if (statusEl) statusEl.innerText = `🔒 ${errData.message}`;
+            if (!opts.silent) showFloatingExamToast(errData.message, 'danger');
+          }
         }
       } catch (err) {
         console.warn('Sync question error:', err);
@@ -6414,6 +6434,18 @@ int main() {
       const lab = studentCurrentLab || (activeLabForIde ? studentLabsList.find(l => l.id === activeLabForIde.lab_id) : null) || studentLabsList[0];
       if (!lab) {
         alert('Please open an assigned lab module first.');
+        return;
+      }
+
+      const pad2 = n => String(n).padStart(2, '0');
+      const ndNow = new Date();
+      const todayYmd = `${ndNow.getFullYear()}-${pad2(ndNow.getMonth() + 1)}-${pad2(ndNow.getDate())}`;
+      if (lab.start_date && todayYmd < lab.start_date) {
+        showFloatingExamToast(`⏳ Lab submissions open on ${lab.start_date}.`, 'danger');
+        return;
+      }
+      if (lab.end_date && todayYmd > lab.end_date) {
+        showFloatingExamToast(`🔒 Submission deadline (${lab.end_date}) has passed. Lab submissions are closed.`, 'danger');
         return;
       }
 

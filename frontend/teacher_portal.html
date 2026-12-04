@@ -2316,15 +2316,20 @@ int main() {
             placeholder="e.g. Dynamic Memory, Constructors & Operator Overloading" required />
         </div>
 
+        <div class="form-group">
+          <label for="labModalSection">Class & Section *</label>
+          <input type="text" id="labModalSection" class="form-control" placeholder="e.g. BSCS-4A" required />
+        </div>
+
         <div class="grid-2">
           <div class="form-group">
-            <label for="labModalSection">Class & Section *</label>
-            <input type="text" id="labModalSection" class="form-control" placeholder="e.g. BSCS-4A" required />
+            <label for="labModalStartDate">Submission Start Date *</label>
+            <input type="date" id="labModalStartDate" class="form-control" required />
           </div>
 
           <div class="form-group">
-            <label for="labModalDuration">Allocated Duration (Minutes) *</label>
-            <input type="number" id="labModalDuration" class="form-control" value="90" min="15" max="360" required />
+            <label for="labModalEndDate">Submission End Date (Deadline) *</label>
+            <input type="date" id="labModalEndDate" class="form-control" required />
           </div>
         </div>
 
@@ -12011,7 +12016,7 @@ int main() {
 
           <!-- Lab Meta Badges -->
           <div class="lab-hero-meta">
-            <span class="lab-meta-item">⏱️ ${activeLab.duration_minutes || 60} Minutes</span>
+            <span class="lab-meta-item">${(activeLab.start_date && activeLab.end_date) ? `📅 Window: <strong>${escapeHtml(activeLab.start_date)}</strong> to <strong>${escapeHtml(activeLab.end_date)}</strong>` : `⏱️ ${activeLab.duration_minutes || 60} Minutes`}</span>
             <span class="lab-meta-item">🎯 Total Marks: <strong>${totalMarks} pts</strong></span>
             <span class="lab-meta-item">📝 ${questions.length} Assigned Tasks</span>
             <span class="lab-meta-item" style="color: #10b981; font-weight: 700; background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35);">
@@ -12172,8 +12177,18 @@ int main() {
       const courseInput = document.getElementById('labModalCourse');
       const titleInput = document.getElementById('labModalTitleInput');
       const secInput = document.getElementById('labModalSection');
-      const durInput = document.getElementById('labModalDuration');
+      const startDateInput = document.getElementById('labModalStartDate');
+      const endDateInput = document.getElementById('labModalEndDate');
       const descInput = document.getElementById('labModalDescription');
+
+      const toLocalYmd = (d) => {
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      };
+      const todayStr = toLocalYmd(new Date());
+      const nextWeekDate = new Date();
+      nextWeekDate.setDate(nextWeekDate.getDate() + 7);
+      const nextWeekStr = toLocalYmd(nextWeekDate);
 
       if (mode === 'create') {
         titleEl.innerText = 'Create New Practical Lab';
@@ -12183,7 +12198,8 @@ int main() {
         courseInput.value = currentLabSubject ? currentLabSubject.code : (currentQuiz?.course_code ? currentQuiz.course_code.split(' ')[0] : 'CS-201');
         titleInput.value = '';
         secInput.value = currentLabClass ? currentLabClass.name : (currentQuiz?.class_section || '');
-        durInput.value = '90';
+        if (startDateInput) startDateInput.value = todayStr;
+        if (endDateInput) endDateInput.value = nextWeekStr;
         descInput.value = '';
       } else {
         const lab = labsList.find(l => l.id === labId);
@@ -12195,7 +12211,8 @@ int main() {
         courseInput.value = lab.course_code || '';
         titleInput.value = lab.title || '';
         secInput.value = lab.class_section || '';
-        durInput.value = lab.duration_minutes || 90;
+        if (startDateInput) startDateInput.value = lab.start_date || todayStr;
+        if (endDateInput) endDateInput.value = lab.end_date || nextWeekStr;
         descInput.value = lab.description || '';
       }
 
@@ -12208,11 +12225,20 @@ int main() {
       const course_code = document.getElementById('labModalCourse').value.trim();
       const title = document.getElementById('labModalTitleInput').value.trim();
       const class_section = document.getElementById('labModalSection').value.trim();
-      const duration_minutes = parseInt(document.getElementById('labModalDuration').value, 10) || 90;
+      const start_date = (document.getElementById('labModalStartDate')?.value || '').trim();
+      const end_date = (document.getElementById('labModalEndDate')?.value || '').trim();
       const description = document.getElementById('labModalDescription').value.trim();
 
       if (!lab_number || !title || !course_code) {
         alert('Please fill in Lab Number, Title, and Course Code.');
+        return;
+      }
+      if (!start_date || !end_date) {
+        alert('Please select both Submission Start Date and Submission End Date.');
+        return;
+      }
+      if (end_date < start_date) {
+        alert('Submission End Date must be on or after the Start Date.');
         return;
       }
 
@@ -12224,7 +12250,8 @@ int main() {
         course_code,
         title,
         class_section,
-        duration_minutes,
+        start_date,
+        end_date,
         description,
         teacher_name: currentTeacher?.full_name || 'Course Instructor',
         teacher_username: currentTeacher?.username || '',

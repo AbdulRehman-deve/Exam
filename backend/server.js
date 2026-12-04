@@ -8151,6 +8151,8 @@ async function requestListener(req, res) {
         teacher_email: String(data.teacher_email || (existingLab ? existingLab.teacher_email : "") || "").trim().toLowerCase(),
         teacher_id: String(data.teacher_id || (existingLab ? existingLab.teacher_id : "") || "").trim(),
         description: String(data.description || "").trim(),
+        start_date: String(data.start_date || (existingLab ? existingLab.start_date : "") || "").trim(),
+        end_date: String(data.end_date || (existingLab ? existingLab.end_date : "") || "").trim(),
         duration_minutes: parseInt(data.duration_minutes, 10) || 60,
         total_marks: parseInt(data.total_marks, 10) || 20,
         is_active: data.is_active !== false,
@@ -9278,6 +9280,35 @@ async function requestListener(req, res) {
     }
   }
 
+  // Helper: Check if Practical Lab is within its Start Date -> End Date submission window (PKT local date)
+  function checkLabSubmissionWindow(labObj) {
+    if (!labObj || typeof labObj !== 'object') return { allowed: true };
+    const startDate = String(labObj.start_date || '').trim();
+    const endDate = String(labObj.end_date || '').trim();
+    if (!startDate && !endDate) return { allowed: true };
+    let todayYmd = '';
+    try {
+      todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date());
+    } catch (e) {
+      todayYmd = new Date().toISOString().slice(0, 10);
+    }
+    if (startDate && todayYmd < startDate) {
+      return {
+        allowed: false,
+        reason: 'NOT_STARTED',
+        message: `Lab submissions open on ${startDate}. You cannot submit before the start date.`
+      };
+    }
+    if (endDate && todayYmd > endDate) {
+      return {
+        allowed: false,
+        reason: 'DEADLINE_PASSED',
+        message: `Submission deadline (${endDate}) has passed. Lab submissions are now closed.`
+      };
+    }
+    return { allowed: true };
+  }
+
   // 8c-6. Save Question Progress with Exact Timestamp
   if (req.method === 'POST' && (pathname === '/api/labs/save-question-progress' || pathname === '/api/labs/submissions/save-question' || pathname === '/api/labs/save-question')) {
     try {
@@ -9297,6 +9328,10 @@ async function requestListener(req, res) {
       if (!db.lab_submissions) db.lab_submissions = [];
 
       const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+      const winCheck = checkLabSubmissionWindow(targetLab);
+      if (!winCheck.allowed) {
+        return sendJSON(res, 403, { success: false, error_code: winCheck.reason, message: winCheck.message });
+      }
       const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === studentId) || {};
       const resolvedName = (data.student_name || studentObj.full_name || studentObj.name || 'Student').trim();
       const resolvedEmail = (data.student_email || studentObj.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
@@ -9373,6 +9408,10 @@ async function requestListener(req, res) {
       if (!db.lab_submissions) db.lab_submissions = [];
 
       const targetLab = (db.labs || []).find(l => l.id === labId) || {};
+      const winCheck = checkLabSubmissionWindow(targetLab);
+      if (!winCheck.allowed) {
+        return sendJSON(res, 403, { success: false, error_code: winCheck.reason, message: winCheck.message });
+      }
       const studentObj = (db.students || []).find(s => s.student_id && s.student_id.toUpperCase() === studentId) || {};
       const resolvedName = (data.student_name || studentObj.full_name || studentObj.name || 'Student').trim();
       const resolvedEmail = (data.student_email || studentObj.email || `${studentId.toLowerCase()}@university.edu.pk`).trim().toLowerCase();
