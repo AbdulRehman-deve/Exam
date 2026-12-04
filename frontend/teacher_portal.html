@@ -1396,8 +1396,8 @@
             </div>
 
             <div class="class-workspace-hub-grid">
-              <!-- Option 01: Practical Labs -->
-              <div class="class-module-card module-labs" id="cardClassModuleLabs" onclick="switchClassSubView('labs')">
+              <!-- Option 01: Practice Labs -->
+              <div class="class-module-card module-labs" id="cardClassModuleLabs" onclick="switchClassSubView('practiceHub')">
                 <div>
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">🧪</div>
@@ -1408,15 +1408,15 @@
                   </div>
                   <h4 class="class-module-title">Practice Labs</h4>
                   <p class="class-module-desc">
-                    Create practical coding or theory labs, configure tasks, print manuals, and send labs directly to enrolled students.
+                    Choose Classwork Lab or Homework Lab, configure coding or theory tasks, and send labs directly to enrolled students.
                   </p>
                   <ul class="class-module-highlights">
-                    <li>✓ Step 1: Create new lab &amp; schedule</li>
-                    <li>✓ Step 2: Add Dev-C++ coding or viva tasks</li>
-                    <li>✓ Step 3: Send / Assign to class candidates</li>
+                    <li>✓ Classwork Lab &amp; Homework Lab</li>
+                    <li>✓ Add Dev-C++ coding or viva tasks</li>
+                    <li>✓ Send / Assign to class candidates</li>
                   </ul>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('labs')">
+                <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('practiceHub')">
                   🧪 Open Practice Labs &amp; Send ➔
                 </button>
               </div>
@@ -1475,7 +1475,69 @@
 
           <div id="classModuleActiveAnchor"></div>
 
-          <!-- Dedicated Page 1: Practical Labs Studio -->
+          <!-- Practice Lab Category Selector: Classwork Lab vs Homework Lab -->
+          <div id="classSubViewPracticeHub" class="class-subview-panel class-subpage-panel" style="display: none;">
+            <div class="card class-subpage-header-card module-labs-banner">
+              <div class="card-header" style="flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;">
+                <div>
+                  <div id="practiceHubContextBadge" style="font-size: 0.78rem; color: #10b981; font-weight: 700; text-transform: uppercase; margin-bottom: 4px;">
+                    Practice Labs
+                  </div>
+                  <h2 style="margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--text-main);">
+                    🧪 Practice Labs — Select Lab Type
+                  </h2>
+                  <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.86rem;">
+                    Choose whether to create and manage in-class <strong>Classwork Labs</strong> or take-home <strong>Homework Labs</strong>.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="switchClassSubView('hub')">
+                  ⬅️ Back to Class Modules
+                </button>
+              </div>
+            </div>
+
+            <div class="class-workspace-hub-grid" style="margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">
+              <div class="class-module-card module-labs" onclick="openPracticeLabCategory('classwork')">
+                <div>
+                  <div class="class-module-card-top">
+                    <div class="class-module-icon-box">🏫</div>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
+                      <span class="class-module-step-badge">Type 01</span>
+                      <span class="class-module-count-pill" id="classHubClassworkCount">0 Labs</span>
+                    </div>
+                  </div>
+                  <h4 class="class-module-title">Classwork Lab</h4>
+                  <p class="class-module-desc">
+                    Create and assign in-class practice labs for students during scheduled lab sessions.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); openPracticeLabCategory('classwork')">
+                  🏫 Open Classwork Lab ➔
+                </button>
+              </div>
+
+              <div class="class-module-card module-qb" onclick="openPracticeLabCategory('homework')">
+                <div>
+                  <div class="class-module-card-top">
+                    <div class="class-module-icon-box">🏠</div>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
+                      <span class="class-module-step-badge">Type 02</span>
+                      <span class="class-module-count-pill" id="classHubHomeworkCount">0 Labs</span>
+                    </div>
+                  </div>
+                  <h4 class="class-module-title">Homework Lab</h4>
+                  <p class="class-module-desc">
+                    Create and assign take-home homework labs with start and deadline submission dates.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); openPracticeLabCategory('homework')">
+                  🏠 Open Homework Lab ➔
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dedicated Page 1: Practice Labs Studio -->
           <div id="classSubViewLabs" class="class-subview-panel class-subpage-panel" style="display: none;">
             <div class="card class-subpage-header-card module-labs-banner" id="classSubpageHeaderLabs">
               <div class="card-header" style="flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;">
@@ -1483,14 +1545,17 @@
                   <div id="labsPageContextBadge" style="font-size: 0.78rem; color: #10b981; font-weight: 700; text-transform: uppercase; margin-bottom: 4px;">
                     CS-201 • BSCS-4A
                   </div>
-                  <h2 style="margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--text-main);">
+                  <h2 id="labsPageHeading" style="margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--text-main);">
                     🧪 Practice Labs — Create, Manage &amp; Send
                   </h2>
-                  <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.86rem;">
-                    Create practical coding or viva labs, configure Dev-C++ tasks, print manuals, and dispatch labs directly to enrolled students.
+                  <p id="labsPageSubheading" style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.86rem;">
+                    Create practice coding or viva labs, configure Dev-C++ tasks, print manuals, and dispatch labs directly to enrolled students.
                   </p>
                 </div>
                 <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="switchClassSubView('practiceHub')">
+                    ⬅️ Classwork / Homework
+                  </button>
                 </div>
               </div>
             </div>
@@ -11828,7 +11893,7 @@ int main() {
         headerSubjClassBadge.innerText = `${currentLabClass.name} (Session: ${currentLabClass.session || '2024-2028'}) • ${currentLabSubject.code}: ${currentLabSubject.name}`;
       }
       if (headerTitle && currentLabSubject && currentLabClass) {
-        headerTitle.innerText = `${currentLabClass.name} — Practical Labs & Question Bank (${currentLabSubject.code})`;
+        headerTitle.innerText = `${currentLabClass.name} — Practice Labs & Question Bank (${currentLabSubject.code})`;
       }
       if (headerJoinCodeVal && currentLabSubject && currentLabClass) {
         const jCode = currentLabClass.join_code || `${currentLabSubject.code.replace(/[^a-zA-Z0-9]/g, '')}-${currentLabClass.name}`;
@@ -11849,15 +11914,30 @@ int main() {
         return matchSubj && matchCls;
       });
 
+      const classworkLabs = classLabs.filter(l => (l.lab_category || 'classwork') === 'classwork');
+      const homeworkLabs = classLabs.filter(l => (l.lab_category || 'classwork') === 'homework');
+      const categoryLabs = activeLabCategory === 'homework' ? homeworkLabs : classworkLabs;
+
+      const labsPageHeading = document.getElementById('labsPageHeading');
+      if (labsPageHeading) {
+        labsPageHeading.innerHTML = activeLabCategory === 'homework'
+          ? '🏠 Homework Labs — Create, Manage &amp; Send'
+          : '🏫 Classwork Labs — Create, Manage &amp; Send';
+      }
+
       const sidebarBadge = document.getElementById('labsSidebarCountBadge');
-      if (sidebarBadge) sidebarBadge.innerText = `${classLabs.length}`;
+      if (sidebarBadge) sidebarBadge.innerText = `${categoryLabs.length}`;
       const classHubLabsCount = document.getElementById('classHubLabsCount');
       if (classHubLabsCount) classHubLabsCount.innerText = `${classLabs.length} ${classLabs.length === 1 ? 'Lab' : 'Labs'}`;
+      const cwBadge = document.getElementById('classHubClassworkCount');
+      if (cwBadge) cwBadge.innerText = `${classworkLabs.length} ${classworkLabs.length === 1 ? 'Lab' : 'Labs'}`;
+      const hwBadge = document.getElementById('classHubHomeworkCount');
+      if (hwBadge) hwBadge.innerText = `${homeworkLabs.length} ${homeworkLabs.length === 1 ? 'Lab' : 'Labs'}`;
       refreshClassQBCount();
       refreshClassStudentsCount();
 
       // 2. Filter labs by search query
-      const filteredLabs = classLabs.filter(l => {
+      const filteredLabs = categoryLabs.filter(l => {
         if (!labSearchQuery) return true;
         const q = labSearchQuery;
         return (
@@ -11917,7 +11997,7 @@ int main() {
       }
 
       // 4. Render Right Panel Active Workspace
-      let activeLab = classLabs.find(l => l.id === activeLabId);
+      let activeLab = categoryLabs.find(l => l.id === activeLabId);
       if (!activeLab && filteredLabs.length > 0) {
         activeLab = filteredLabs[0];
         activeLabId = activeLab.id;
@@ -12185,9 +12265,10 @@ int main() {
       nextWeekDate.setDate(nextWeekDate.getDate() + 7);
       const nextWeekStr = toLocalYmd(nextWeekDate);
 
+      const catLabel = activeLabCategory === 'homework' ? 'Homework Lab' : 'Classwork Lab';
       if (mode === 'create') {
-        titleEl.innerText = 'Create New Practice Lab';
-        submitBtn.innerText = '💾 Create Practice Lab';
+        titleEl.innerText = `Create New ${catLabel}`;
+        submitBtn.innerText = `💾 Create ${catLabel}`;
         idInput.value = '';
         numInput.value = `Lab 0${labsList.length + 1}`;
         courseInput.value = currentLabSubject ? currentLabSubject.code : (currentQuiz?.course_code ? currentQuiz.course_code.split(' ')[0] : 'CS-201');
@@ -12240,10 +12321,14 @@ int main() {
         return;
       }
 
+      const existingLabForCat = id ? labsList.find(l => l.id === id) : null;
+      const lab_category = existingLabForCat ? (existingLabForCat.lab_category || activeLabCategory || 'classwork') : (activeLabCategory || 'classwork');
+
       const payload = {
         id: id || undefined,
         subject_id: currentLabSubject ? currentLabSubject.id : undefined,
         class_id: currentLabClass ? currentLabClass.id : undefined,
+        lab_category,
         lab_number,
         course_code,
         title,
@@ -14175,6 +14260,15 @@ int main() {
     let classQbData = [];
     let classQbTopics = [];
 
+    let activeLabCategory = 'classwork';
+
+    function openPracticeLabCategory(category) {
+      activeLabCategory = (category === 'homework') ? 'homework' : 'classwork';
+      activeLabId = null;
+      switchClassSubView('labs');
+      if (typeof renderLabsSection === 'function') renderLabsSection();
+    }
+
     function switchClassSubView(viewName) {
       currentClassSubView = viewName || 'hub';
       const headerCard = document.getElementById('labWorkspaceHeaderCard');
@@ -14182,6 +14276,7 @@ int main() {
       const cardLabs = document.getElementById('cardClassModuleLabs');
       const cardQB = document.getElementById('cardClassModuleQB');
       const cardStudents = document.getElementById('cardClassModuleStudents');
+      const subPracticeHub = document.getElementById('classSubViewPracticeHub');
       const subLabs = document.getElementById('classSubViewLabs');
       const subQB = document.getElementById('classSubViewQB');
       const subStudents = document.getElementById('classSubViewStudents');
@@ -14190,15 +14285,17 @@ int main() {
       const crumbSubModuleEl = document.getElementById('crumbSubModule');
       const crumbSubModuleLabel = document.getElementById('crumbSubModuleLabel');
       const labsContextBadge = document.getElementById('labsPageContextBadge');
+      const practiceHubContextBadge = document.getElementById('practiceHubContextBadge');
 
       const isHub = currentClassSubView === 'hub';
       if (headerCard) headerCard.style.display = isHub ? 'block' : 'none';
       if (hubView) hubView.style.display = isHub ? 'block' : 'none';
+      if (subPracticeHub) subPracticeHub.style.display = currentClassSubView === 'practiceHub' ? 'block' : 'none';
       if (subLabs) subLabs.style.display = currentClassSubView === 'labs' ? 'block' : 'none';
       if (subQB) subQB.style.display = currentClassSubView === 'questionBank' ? 'block' : 'none';
       if (subStudents) subStudents.style.display = currentClassSubView === 'students' ? 'block' : 'none';
 
-      cardLabs?.classList.toggle('active', currentClassSubView === 'labs');
+      cardLabs?.classList.toggle('active', currentClassSubView === 'labs' || currentClassSubView === 'practiceHub');
       cardQB?.classList.toggle('active', currentClassSubView === 'questionBank');
       cardStudents?.classList.toggle('active', currentClassSubView === 'students');
 
@@ -14215,11 +14312,16 @@ int main() {
           crumbSubModuleEl.style.display = 'inline-flex';
           if (crumbSubModuleLabel) {
             crumbSubModuleLabel.innerText =
-              currentClassSubView === 'labs' ? '🧪 Practical Labs' :
+              currentClassSubView === 'practiceHub' ? '🧪 Practice Labs' :
+              currentClassSubView === 'labs' ? (activeLabCategory === 'homework' ? '🏠 Homework Labs' : '🏫 Classwork Labs') :
               currentClassSubView === 'questionBank' ? '📚 Class Question Bank' :
               '👥 Enrolled Students';
           }
         }
+      }
+
+      if (practiceHubContextBadge && currentLabSubject && currentLabClass) {
+        practiceHubContextBadge.innerText = `${currentLabSubject.code} • ${currentLabClass.name} (Session: ${currentLabClass.session || '2024-2028'})`;
       }
 
       if (labsContextBadge && currentLabSubject && currentLabClass) {

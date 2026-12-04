@@ -8143,6 +8143,7 @@ async function requestListener(req, res) {
         subject_id: String(data.subject_id || (existingLab ? existingLab.subject_id : "") || "").trim(),
         class_id: String(data.class_id || (existingLab ? existingLab.class_id : "") || "").trim(),
         lab_number: String(data.lab_number || (existingLab ? existingLab.lab_number : `Lab ${db.labs.length + 1}`) || "").trim(),
+        lab_category: String(data.lab_category || (existingLab ? existingLab.lab_category : "classwork") || "classwork").trim().toLowerCase(),
         title: String(data.title || "New Programming Laboratory").trim(),
         course_code: String(data.course_code || (existingLab ? existingLab.course_code : "CS-201") || "").trim(),
         class_section: String(data.class_section || (existingLab ? existingLab.class_section : "") || "").trim(),

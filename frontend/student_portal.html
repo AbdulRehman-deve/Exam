@@ -5525,8 +5525,11 @@ int main() {
         return `
           <div class="student-lab-module-card" onclick="studentSelectLab('${escapeHtml(lab.id)}')">
             <div>
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem;">
-                <span class="lab-num-pill" style="font-size: 0.82rem; padding: 3px 10px;">${escapeHtml(lab.lab_number || 'Lab')}</span>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
+                <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+                  <span class="lab-num-pill" style="font-size: 0.82rem; padding: 3px 10px;">${escapeHtml(lab.lab_number || 'Lab')}</span>
+                  <span style="font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: ${(lab.lab_category === 'homework') ? 'rgba(99, 102, 241, 0.12)' : 'rgba(16, 185, 129, 0.12)'}; color: ${(lab.lab_category === 'homework') ? '#6366f1' : '#10b981'};">${(lab.lab_category === 'homework') ? '🏠 Homework Lab' : '🏫 Classwork Lab'}</span>
+                </div>
                 <span class="lab-course-tag" style="font-size: 0.85rem; font-weight: 700; color: var(--primary-light);">${escapeHtml(lab.course_code || studentCurrentSubject.code)}</span>
               </div>
               <h4 style="font-size: 1.15rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.5rem; line-height: 1.35;">${escapeHtml(lab.title)}</h4>
