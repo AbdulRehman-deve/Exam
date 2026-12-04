@@ -16006,14 +16006,44 @@ int main() {
       }
     }
 
-    // Adaptive Polling: 30s on Live Surveillance, 60s on other tabs (with ETag delta checks -> 63 bytes when unchanged)
+    // Adaptive Smart Polling: 30s when a live exam is active on Surveillance, 90s-120s when idle (with ETag delta checks)
+    function hasAnyLiveExamWindowNow() {
+      const teacherActive = (typeof getTeacherActiveSessions === 'function') ? (getTeacherActiveSessions() || {}) : {};
+      if (Object.keys(teacherActive).length > 0) return true;
+      const now = Date.now();
+      const pad = n => String(n).padStart(2, '0');
+      const nd = new Date(now);
+      const todayYmd = `${nd.getFullYear()}-${pad(nd.getMonth() + 1)}-${pad(nd.getDate())}`;
+      return (allQuizzesList || []).some(q => {
+        if (!q) return false;
+        const sw = q.scheduled_window || null;
+        const endStr = q.end_time || (sw && sw.end_time);
+        if (!endStr) return false;
+        const ymd = String(q.exam_date || (sw && sw.exam_date) || todayYmd).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+        const [y, mo, d] = ymd.split('-').map(Number);
+        const parseT = (str) => {
+          const m = String(str || '').trim().match(/^(\d{1,2}):(\d{2})/);
+          return m ? new Date(y, mo - 1, d, parseInt(m[1], 10), parseInt(m[2], 10), 0, 0).getTime() : NaN;
+        };
+        const endMs = (sw && sw.end_timestamp_ms) ? Number(sw.end_timestamp_ms) : parseT(endStr);
+        let startMs = (sw && sw.start_timestamp_ms) ? Number(sw.start_timestamp_ms) : parseT(q.start_time || (sw && sw.start_time));
+        if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {
+          startMs = endMs - Math.max(5, parseInt(q.duration_minutes, 10) || 60) * 60000;
+        }
+        return Number.isFinite(startMs) && Number.isFinite(endMs) && now >= startMs && now <= endMs;
+      });
+    }
+
     setInterval(() => {
       const isSurv = document.getElementById('tabSurveillance')?.classList.contains('active');
-      if (!isSurv && (Date.now() - lastTeacherPollCompletedTs < 55000)) return;
+      const isLiveNow = hasAnyLiveExamWindowNow();
+      const minIntervalMs = (isSurv && isLiveNow) ? 28000 : (isSurv ? 85000 : 115000);
+      if (Date.now() - lastTeacherPollCompletedTs < minIntervalMs) return;
       fetchTeacherData(false);
     }, 30000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 30000)) {
+      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 45000)) {
         fetchTeacherData(false);
       }
     });

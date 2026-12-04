@@ -101,7 +101,11 @@ const DEFAULT_DB = {
 };
 
 // Database manager
+let inMemoryDbCache = null;
+let lastDiskWriteTs = 0;
+
 function readDB() {
+  if (inMemoryDbCache) return inMemoryDbCache;
   try {
     if (process.env.VERCEL && !fs.existsSync(DB_FILE)) {
       const candidatePaths = [
@@ -202,6 +206,7 @@ function readDB() {
     }
 
     sanitizeAllQuestionTitles(data);
+    inMemoryDbCache = data;
     return data;
   } catch (err) {
     console.error("Error reading database file, using fallback:", err);
@@ -210,15 +215,17 @@ function readDB() {
 }
 
 // Synchronize database changes in authoritative backend location
-const DB_SYNC_TARGETS = [
-  DB_FILE,
-  path.join(__dirname, 'nigraan_database.json'),
-  ...(path.basename(path.resolve(__dirname, '..')).toLowerCase() === 'frontend'
-    ? [path.join(__dirname, '..', '..', 'backend', 'nigraan_database.json')]
-    : [path.join(__dirname, '..', 'frontend', 'backend', 'nigraan_database.json')]),
-  path.join(process.cwd(), 'backend', 'nigraan_database.json'),
-  path.join(process.cwd(), 'frontend', 'backend', 'nigraan_database.json')
-];
+const DB_SYNC_TARGETS = process.env.VERCEL
+  ? [DB_FILE]
+  : [
+      DB_FILE,
+      path.join(__dirname, 'nigraan_database.json'),
+      ...(path.basename(path.resolve(__dirname, '..')).toLowerCase() === 'frontend'
+        ? [path.join(__dirname, '..', '..', 'backend', 'nigraan_database.json')]
+        : [path.join(__dirname, '..', 'frontend', 'backend', 'nigraan_database.json')]),
+      path.join(process.cwd(), 'backend', 'nigraan_database.json'),
+      path.join(process.cwd(), 'frontend', 'backend', 'nigraan_database.json')
+    ];
 
 let isMongoConnecting = false;
 let mongoConnectPromise = null;
@@ -838,8 +845,9 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
     return;
   }
   const bypassThrottle = Boolean(options && options.bypassThrottle);
+  const liveOnlyRefresh = Boolean(options && options.liveOnly && mongoHydratedOnInstance && lastCloudHydrateTs > 0);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 3000 : 15000) : (bypassThrottle ? 10000 : 120000);
+  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 3000 : 25000) : (bypassThrottle ? 10000 : 120000);
   if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < minCooldownMs)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
@@ -853,18 +861,25 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
       const activeBlobPaths = new Set();
 
       if (mdb) {
-        [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, activeSessionsList, sysMeta] = await Promise.all([
-          mdb.collection('quizzes').find({}).toArray().catch(() => []),
-          mdb.collection('labs').find({}).toArray().catch(() => []),
-          mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
-          mdb.collection('submissions').find({}).toArray().catch(() => []),
-          mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
-          mdb.collection('students').find({}).toArray().catch(() => []),
-          mdb.collection('teachers').find({}).toArray().catch(() => []),
-          mdb.collection('questionbanks').find({}).toArray().catch(() => []),
-          mdb.collection('active_sessions').find({}).toArray().catch(() => []),
-          mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
-        ]);
+        if (liveOnlyRefresh) {
+          [submissions, activeSessionsList] = await Promise.all([
+            mdb.collection('submissions').find({}).toArray().catch(() => []),
+            mdb.collection('active_sessions').find({}).toArray().catch(() => [])
+          ]);
+        } else {
+          [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, activeSessionsList, sysMeta] = await Promise.all([
+            mdb.collection('quizzes').find({}).toArray().catch(() => []),
+            mdb.collection('labs').find({}).toArray().catch(() => []),
+            mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
+            mdb.collection('submissions').find({}).toArray().catch(() => []),
+            mdb.collection('lab_submissions').find({}).toArray().catch(() => []),
+            mdb.collection('students').find({}).toArray().catch(() => []),
+            mdb.collection('teachers').find({}).toArray().catch(() => []),
+            mdb.collection('questionbanks').find({}).toArray().catch(() => []),
+            mdb.collection('active_sessions').find({}).toArray().catch(() => []),
+            mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
+          ]);
+        }
         loadedFromSource = true;
       } else if (hasBlob) {
         const blobs = await cloudBlobList('nigraan-db/');
@@ -1245,25 +1260,33 @@ async function findQuizWithMongoFallback(db, { accessCode, quizId } = {}) {
 
 function writeDB(data, options = {}) {
   try {
-    const serialized = JSON.stringify(data, null, 2);
-    const written = new Set();
+    if (data && typeof data === 'object') {
+      inMemoryDbCache = data;
+    }
+    const now = Date.now();
+    const shouldSkipDisk = Boolean(process.env.VERCEL && options.deferDiskWrite && (now - lastDiskWriteTs < 15000));
+    if (!shouldSkipDisk) {
+      const serialized = process.env.VERCEL ? JSON.stringify(data) : JSON.stringify(data, null, 2);
+      const written = new Set();
 
-    for (const target of DB_SYNC_TARGETS) {
-      if (!target) continue;
-      const resolved = path.resolve(target);
-      if (written.has(resolved)) continue;
-      try {
-        const dir = path.dirname(resolved);
-        // On non-DB_FILE mirror paths, never auto-create unrelated nested frontend/backend folders
-        if (resolved !== path.resolve(DB_FILE) && !fs.existsSync(resolved) && !fs.existsSync(dir)) {
-          continue;
-        }
-        if (!fs.existsSync(dir)) {
-          fs.mkdirSync(dir, { recursive: true });
-        }
-        fs.writeFileSync(resolved, serialized, 'utf8');
-        written.add(resolved);
-      } catch (e) {}
+      for (const target of DB_SYNC_TARGETS) {
+        if (!target) continue;
+        const resolved = path.resolve(target);
+        if (written.has(resolved)) continue;
+        try {
+          const dir = path.dirname(resolved);
+          // On non-DB_FILE mirror paths, never auto-create unrelated nested frontend/backend folders
+          if (resolved !== path.resolve(DB_FILE) && !fs.existsSync(resolved) && !fs.existsSync(dir)) {
+            continue;
+          }
+          if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+          }
+          fs.writeFileSync(resolved, serialized, 'utf8');
+          written.add(resolved);
+        } catch (e) {}
+      }
+      lastDiskWriteTs = now;
     }
 
     // Real-time automatic background synchronization to MongoDB & Cloud Blob
@@ -2784,7 +2807,8 @@ async function requestListener(req, res) {
   if (pathname.startsWith('/api/')) {
     const isManualSync = parsedUrl.searchParams.get('sync') === '1';
     const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data');
-    await ensureMongoHydrated(isDashPoll || isManualSync, { bypassThrottle: isManualSync });
+    const isLiveOnly = Boolean(isDashPoll && parsedUrl.searchParams.get('live_only') === '1');
+    await ensureMongoHydrated(isDashPoll || isManualSync, { bypassThrottle: isManualSync, liveOnly: isLiveOnly });
   }
 
   // Binary Media Endpoint: Serve Avatar Images directly instead of embedding Base64 in JSON
@@ -6577,7 +6601,7 @@ async function requestListener(req, res) {
           activeSessionStudentIds: [normStudentId]
         });
       } else {
-        writeDB(db, { skipBackgroundMongo: true });
+        writeDB(db, { skipBackgroundMongo: true, deferDiskWrite: true });
       }
       return sendJSON(res, 200, {
         success: true,
