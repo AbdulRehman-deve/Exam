@@ -1491,12 +1491,6 @@
                   </p>
                 </div>
                 <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')" style="font-weight: 700;">
-                    ➕ Create New Lab
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" id="btnBackFromLabsPage" onclick="switchClassSubView('hub')" title="Return to Class Workspace Modules">
-                    ⬅️ Back to Class Modules
-                  </button>
                 </div>
               </div>
             </div>
@@ -1511,9 +1505,6 @@
                 <span class="lab-wf-step">3. Send / Assign to Students</span>
               </div>
               <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="openLabModal('create')">
-                  ➕ Create New Lab
-                </button>
                 <button type="button" class="btn btn-outline btn-sm" id="btnWorkflowSendLab" onclick="openAssignLabModal(activeLabId)" style="color: var(--success); border-color: rgba(16, 185, 129, 0.4); display: none;">
                   🚀 Send Selected Lab
                 </button>
@@ -7276,9 +7267,6 @@ int main() {
           `;
         } else if (viewName === 'workspace') {
           topActionsEl.innerHTML = `
-            <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('subjects')">
-              ⬅️ Subjects
-            </button>
             <button type="button" class="btn btn-primary btn-sm" onclick="createNewExamDraftForActiveSubject()">
               ➕ New Exam Draft
             </button>
@@ -8173,9 +8161,6 @@ int main() {
         }
         if (actionsContainer) {
           actionsContainer.innerHTML = `
-            <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('labs')">
-              ⬅️ Assessments
-            </button>
             <button class="btn btn-primary btn-sm" onclick="exportClassLabGradebookCSV('${escapeHtml(currentSubLabOrExam?.id || '')}')" title="Download complete class marks for this lab/exam in Excel format">
               📥 Export Lab Gradebook (Excel)
             </button>
@@ -8832,14 +8817,7 @@ int main() {
       }
 
       if (actionsEl) {
-        actionsEl.innerHTML = `
-          <button class="btn btn-outline btn-sm" onclick="showSubmissionsView('labs')">
-            ⬅️ Back to Labs List
-          </button>
-          <button class="btn btn-primary btn-sm" onclick="exportClassLabGradebookCSV('${escapeHtml(currentSubLabOrExam.id)}')" title="Download complete Excel gradebook for this lab">
-            📥 Download Lab Gradebook (Excel)
-          </button>
-        `;
+        actionsEl.innerHTML = '';
       }
 
       const rawSubmissions = getSubmissionsForActiveLab();
