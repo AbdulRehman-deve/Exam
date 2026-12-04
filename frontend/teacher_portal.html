@@ -1709,10 +1709,6 @@
                   style="color: #10b981; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.08); font-weight: 600;">
                   📥 Download Lab Results
                 </button>
-                <button class="btn btn-primary btn-sm" onclick="openAssignLabModal(activeLabId)" id="btnAssignLabTop"
-                  title="Assign active lab to students">
-                  🚀 Send / Assign Lab
-                </button>
                 <button class="btn btn-outline btn-sm" onclick="openEnrollStudentModal()"
                   title="Enroll a student to this class section">
                   ➕ Enroll Student
@@ -1763,10 +1759,6 @@
               <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                 <button type="button" class="btn btn-primary btn-sm" onclick="assignLabToSelectedRosterStudents()" title="Dispatch active lab to selected students">
                   🚀 Send Lab to Selected
-                </button>
-                <button type="button" class="btn btn-sm" onclick="removeSelectedRosterStudents()" title="Remove selected candidates from this section"
-                  style="background: linear-gradient(135deg, #ef4444, #dc2626); border-color: #ef4444; color: white; font-weight: 600;">
-                  🗑️ Remove Selected
                 </button>
                 <button type="button" class="btn btn-outline btn-sm" onclick="clearRosterSelection()" title="Clear selection">
                   ✕ Deselect All
@@ -12776,7 +12768,7 @@ int main() {
       return count;
     }
 
-    async function loadClassStudents(resetPage = false) {
+    async function loadClassStudents(resetPage = false, forceSync = false) {
       if (!currentLabClass) return;
 
       const reqStartTs = Date.now();
@@ -12792,7 +12784,7 @@ int main() {
 
       try {
         const [resStudents, resSubs] = await Promise.all([
-          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}${exQuery}&t=${reqStartTs}`, { cache: 'no-store' }),
+          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}${exQuery}${forceSync ? '&sync=1' : ''}&t=${reqStartTs}`, { cache: 'no-store' }),
           fetch(`/api/labs/submissions?class_section=${encodeURIComponent(currentLabClass.name)}&t=${reqStartTs}`, { cache: 'no-store' })
         ]);
 
@@ -13535,8 +13527,8 @@ int main() {
           document.getElementById('enrollStudentName').value = '';
           document.getElementById('enrollStudentEmail').value = '';
           if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
-          loadClassStudents();
-          fetchTeacherData();
+          loadClassStudents(false, true);
+          fetchTeacherData(true);
         } else {
           alert(data.message || 'Error enrolling student');
         }

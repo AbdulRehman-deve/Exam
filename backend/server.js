@@ -846,8 +846,9 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   }
   const bypassThrottle = Boolean(options && options.bypassThrottle);
   const liveOnlyRefresh = Boolean(options && options.liveOnly && mongoHydratedOnInstance && lastCloudHydrateTs > 0);
+  const includeStudentsRefresh = Boolean(options && options.includeStudents);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 3000 : 25000) : (bypassThrottle ? 10000 : 120000);
+  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 3000 : (includeStudentsRefresh ? 5000 : 25000)) : (bypassThrottle ? 10000 : 120000);
   if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < minCooldownMs)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
@@ -862,10 +863,19 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
 
       if (mdb) {
         if (liveOnlyRefresh) {
-          [submissions, activeSessionsList] = await Promise.all([
-            mdb.collection('submissions').find({}).toArray().catch(() => []),
-            mdb.collection('active_sessions').find({}).toArray().catch(() => [])
-          ]);
+          if (includeStudentsRefresh) {
+            [students, activeSessionsList, sysMeta] = await Promise.all([
+              mdb.collection('students').find({}).toArray().catch(() => []),
+              mdb.collection('active_sessions').find({}).toArray().catch(() => []),
+              mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
+            ]);
+          } else {
+            [submissions, activeSessionsList, sysMeta] = await Promise.all([
+              mdb.collection('submissions').find({}).toArray().catch(() => []),
+              mdb.collection('active_sessions').find({}).toArray().catch(() => []),
+              mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
+            ]);
+          }
         } else {
           [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, activeSessionsList, sysMeta] = await Promise.all([
             mdb.collection('quizzes').find({}).toArray().catch(() => []),
@@ -1007,13 +1017,13 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
         localData.excluded_question_bank = Array.from(new Set([...(localData.excluded_question_bank || []), ...(sysMeta.excluded_question_bank || [])]));
         localData.excluded_question_bank_keys = Array.from(new Set([...(localData.excluded_question_bank_keys || []), ...(sysMeta.excluded_question_bank_keys || [])]));
         if (Array.isArray(sysMeta.deleted_students)) {
-          localData.deleted_students = Array.from(new Set([...(localData.deleted_students || []), ...sysMeta.deleted_students]));
+          localData.deleted_students = Array.from(new Set(sysMeta.deleted_students));
         }
         if (Array.isArray(sysMeta.class_exclusions)) {
-          localData.class_exclusions = Array.from(new Set([...(localData.class_exclusions || []), ...sysMeta.class_exclusions]));
+          localData.class_exclusions = [...sysMeta.class_exclusions];
         }
-        if (Array.isArray(sysMeta.student_enrollments) && sysMeta.student_enrollments.length > 0) {
-          localData.student_enrollments = mergeByKey(localData.student_enrollments, sysMeta.student_enrollments, e => `${String(e.student_id || '').toUpperCase()}::${String(e.section || e.class_name || '').toUpperCase()}`);
+        if (Array.isArray(sysMeta.student_enrollments)) {
+          localData.student_enrollments = [...sysMeta.student_enrollments];
         }
         localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
         localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
@@ -2807,8 +2817,13 @@ async function requestListener(req, res) {
   if (pathname.startsWith('/api/')) {
     const isManualSync = parsedUrl.searchParams.get('sync') === '1';
     const isDashPoll = Boolean(pathname === '/api/teacher/dashboard-data');
-    const isLiveOnly = Boolean(isDashPoll && parsedUrl.searchParams.get('live_only') === '1');
-    await ensureMongoHydrated(isDashPoll || isManualSync, { bypassThrottle: isManualSync, liveOnly: isLiveOnly });
+    const isRosterFetch = Boolean(pathname === '/api/lab-classes/students');
+    const isLiveOnly = Boolean((isDashPoll && parsedUrl.searchParams.get('live_only') === '1') || isRosterFetch);
+    await ensureMongoHydrated(isDashPoll || isManualSync || isRosterFetch, {
+      bypassThrottle: isManualSync,
+      liveOnly: isLiveOnly,
+      includeStudents: isRosterFetch
+    });
   }
 
   // Binary Media Endpoint: Serve Avatar Images directly instead of embedding Base64 in JSON
