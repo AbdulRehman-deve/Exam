@@ -5376,12 +5376,74 @@ int main() {
       }
     }
 
+    // Scope Live Workstations Surveillance to submissions belonging to currently live/active exams
+    function getLiveSurveillanceSubmissions(teacherActiveOverride) {
+      const allSubs = getTeacherSubmissions() || [];
+      const teacherActive = teacherActiveOverride || getTeacherActiveSessions() || {};
+      const activeQuizIds = new Set();
+      Object.keys(teacherActive).forEach(k => {
+        const s = teacherActive[k];
+        if (s && s.quiz_id) activeQuizIds.add(String(s.quiz_id).trim());
+      });
+
+      const now = Date.now();
+      const pad = n => String(n).padStart(2, '0');
+      const nowDate = new Date(now);
+      const todayYmd = `${nowDate.getFullYear()}-${pad(nowDate.getMonth() + 1)}-${pad(nowDate.getDate())}`;
+
+      const parseLocalTimeMs = (ymd, hhmm) => {
+        if (!ymd || !hhmm || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return NaN;
+        const m = String(hhmm).trim().match(/^(\d{1,2}):(\d{2})/);
+        if (!m) return NaN;
+        const [y, mo, d] = ymd.split('-').map(Number);
+        return new Date(y, mo - 1, d, parseInt(m[1], 10), parseInt(m[2], 10), 0, 0).getTime();
+      };
+
+      return allSubs.filter(sub => {
+        if (!sub) return false;
+        const subQuizId = String(sub.quiz_id || '').trim();
+        const subAccessCode = String(sub.access_code || '').trim().toUpperCase();
+        const quiz = (allQuizzesList || []).find(q =>
+          q && (
+            (subQuizId && String(q.id || '').trim() === subQuizId) ||
+            (subAccessCode && q.access_code && String(q.access_code).trim().toUpperCase() === subAccessCode)
+          )
+        );
+        const subTs = new Date(sub.submitted_at || sub.created_at || 0).getTime();
+        const durMins = Math.max(5, parseInt(quiz?.duration_minutes, 10) || 60);
+
+        // If the quiz has a scheduled window (end_time), show submissions ONLY while now is inside [startMs, endMs]
+        const sw = quiz && quiz.scheduled_window ? quiz.scheduled_window : null;
+        const endTimeStr = quiz && (quiz.end_time || (sw && sw.end_time));
+        if (endTimeStr) {
+          const ymd = String((quiz && (quiz.exam_date || (sw && sw.exam_date))) || todayYmd).trim();
+          const endMs = (sw && sw.end_timestamp_ms) ? Number(sw.end_timestamp_ms) : parseLocalTimeMs(ymd, endTimeStr);
+          const startTimeStr = quiz && (quiz.start_time || (sw && sw.start_time));
+          let startMs = (sw && sw.start_timestamp_ms) ? Number(sw.start_timestamp_ms) : parseLocalTimeMs(ymd, startTimeStr);
+          if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {
+            startMs = endMs - durMins * 60000;
+          }
+          if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+            if (now < startMs || now > endMs) return false;
+            return Number.isFinite(subTs) && subTs >= (startMs - 60000) && subTs <= (endMs + 60000);
+          }
+        }
+
+        // Unscheduled / open-window quiz: keep only if currently active or submitted within the active duration window
+        if (subQuizId && activeQuizIds.has(subQuizId)) {
+          return Number.isFinite(subTs) && (now - subTs) <= durMins * 60000;
+        }
+        return false;
+      });
+    }
+
     // Render Metrics
     function renderMetrics() {
       const teacherActive = getTeacherActiveSessions();
       const activeKeys = Object.keys(teacherActive || {});
       const activeCount = activeKeys.length;
-      const teacherSubs = getTeacherSubmissions();
+      const allTeacherSubs = getTeacherSubmissions();
+      const teacherSubs = getLiveSurveillanceSubmissions(teacherActive);
       const subsCount = teacherSubs.length;
 
       // Count unique candidates participating across live exams and submitted papers
@@ -5442,7 +5504,7 @@ int main() {
       if (statMarks) statMarks.innerText = `${totalMarks} pts`;
 
       const subBadge = document.getElementById('submissionsCountBadge');
-      if (subBadge) subBadge.innerText = subsCount;
+      if (subBadge) subBadge.innerText = allTeacherSubs.length;
 
       const labsBadge = document.getElementById('labsCountBadge');
       const teacherLabs = getTeacherLabs();
@@ -5964,7 +6026,7 @@ int main() {
       });
 
       // 2. Gather completed submissions sorted newest-first & merge into 1 card per candidate
-      const teacherSubs = [...(getTeacherSubmissions() || [])].sort((a, b) => {
+      const teacherSubs = [...(getLiveSurveillanceSubmissions(teacherActive) || [])].sort((a, b) => {
         const ta = new Date(a.submitted_at || a.created_at || 0).getTime();
         const tb = new Date(b.submitted_at || b.created_at || 0).getTime();
         return tb - ta;
