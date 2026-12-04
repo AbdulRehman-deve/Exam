@@ -593,7 +593,7 @@
           <path d="M6.8 15h10.4"></path>
           <path d="M5 19a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-8.5V9h-4v1.5z"></path>
         </svg>
-        <span>Practical Labs &amp; Question Bank</span>
+        <span>Practice Labs &amp; Question Bank</span>
       </button>
     </nav>
 
@@ -1259,7 +1259,7 @@
             </span>
             <span class="lab-breadcrumb-sep" id="crumbSep3" style="display: none;">➔</span>
             <span class="lab-breadcrumb-item active" id="crumbSubModule" style="display: none;">
-              <span id="crumbSubModuleLabel">🧪 Practical Labs</span>
+              <span id="crumbSubModuleLabel">🧪 Practice Labs</span>
             </span>
           </div>
 
@@ -1368,8 +1368,8 @@
                     </button>
                   </span>
                 </div>
-                <h2 id="labWorkspaceHeaderTitle">Practical Laboratory Modules</h2>
-                <p>Manage Practical Labs, Class Question Bank, and Enrolled Students in one unified class workspace.</p>
+                <h2 id="labWorkspaceHeaderTitle">Practice Laboratory Modules</h2>
+                <p>Manage Practice Labs, Class Question Bank, and Enrolled Students in one unified class workspace.</p>
               </div>
               <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
                 <button class="btn btn-outline btn-sm" onclick="showLabView('subjects')">
@@ -1406,7 +1406,7 @@
                       <span class="class-module-count-pill" id="classHubLabsCount">0 Labs</span>
                     </div>
                   </div>
-                  <h4 class="class-module-title">Practical Labs</h4>
+                  <h4 class="class-module-title">Practice Labs</h4>
                   <p class="class-module-desc">
                     Create practical coding or theory labs, configure tasks, print manuals, and send labs directly to enrolled students.
                   </p>
@@ -1417,7 +1417,7 @@
                   </ul>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" style="width: 100%; justify-content: center;" onclick="event.stopPropagation(); switchClassSubView('labs')">
-                  🧪 Open Practical Labs &amp; Send ➔
+                  🧪 Open Practice Labs &amp; Send ➔
                 </button>
               </div>
 
@@ -1484,7 +1484,7 @@
                     CS-201 • BSCS-4A
                   </div>
                   <h2 style="margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--text-main);">
-                    🧪 Practical Labs — Create, Manage &amp; Send
+                    🧪 Practice Labs — Create, Manage &amp; Send
                   </h2>
                   <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.86rem;">
                     Create practical coding or viva labs, configure Dev-C++ tasks, print manuals, and dispatch labs directly to enrolled students.
@@ -2291,7 +2291,7 @@ int main() {
   <div id="labModal" class="modal-overlay">
     <div class="modal-content" style="max-width: 650px;">
       <div class="modal-header">
-        <h3 class="modal-title" id="labModalTitle">Create New Practical Lab</h3>
+        <h3 class="modal-title" id="labModalTitle">Create New Practice Lab</h3>
         <button class="close-modal" onclick="closeModal('labModal')">&times;</button>
       </div>
 
@@ -2316,9 +2316,16 @@ int main() {
             placeholder="e.g. Dynamic Memory, Constructors & Operator Overloading" required />
         </div>
 
-        <div class="form-group">
-          <label for="labModalSection">Class & Section *</label>
-          <input type="text" id="labModalSection" class="form-control" placeholder="e.g. BSCS-4A" required />
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="labModalSection">Class & Section *</label>
+            <input type="text" id="labModalSection" class="form-control" placeholder="e.g. BSCS-4A" required />
+          </div>
+
+          <div class="form-group">
+            <label for="labModalTotalMarks">Total Lab Marks *</label>
+            <input type="number" id="labModalTotalMarks" class="form-control" value="20" min="1" max="500" required />
+          </div>
         </div>
 
         <div class="grid-2">
@@ -2342,7 +2349,7 @@ int main() {
         <div
           style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
           <button type="button" class="btn btn-outline" onclick="closeModal('labModal')">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="btnSaveLabSubmit">💾 Save Practical Lab</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveLabSubmit">💾 Save Practice Lab</button>
         </div>
       </form>
     </div>
@@ -2354,7 +2361,7 @@ int main() {
   <div id="labQuestionModal" class="modal-overlay">
     <div class="modal-content" style="max-width: 780px;">
       <div class="modal-header">
-        <h3 class="modal-title" id="labQuestionModalTitle">Add Practical Task / Question</h3>
+        <h3 class="modal-title" id="labQuestionModalTitle">Add Practice Lab Task / Question</h3>
         <button class="close-modal" onclick="closeModal('labQuestionModal')">&times;</button>
       </div>
 
@@ -2377,17 +2384,10 @@ int main() {
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="form-group">
-            <label for="labQModalMarks">Designated Marks (Points)</label>
-            <input type="number" id="labQModalMarks" class="form-control" placeholder="Optional (e.g. 10)" min="0" max="100" />
-          </div>
-
-          <div class="form-group">
-            <label for="labQModalHints">Hints, Rubric or Viva Criteria</label>
-            <input type="text" id="labQModalHints" class="form-control"
-              placeholder="e.g. Verify destructor lifecycle; ensure zero memory leaks" />
-          </div>
+        <div class="form-group">
+          <label for="labQModalHints">Hints, Rubric or Viva Criteria</label>
+          <input type="text" id="labQModalHints" class="form-control"
+            placeholder="e.g. Verify destructor lifecycle; ensure zero memory leaks" />
         </div>
 
         <div class="form-group">
@@ -2539,7 +2539,7 @@ int main() {
     <div class="modal-content" style="max-width: 680px;">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" id="assignLabModalTitle">🚀 Send / Assign Practical Lab to Students</h3>
+          <h3 class="modal-title" id="assignLabModalTitle">🚀 Send / Assign Practice Lab to Students</h3>
           <p style="margin: 3px 0 0; font-size: 0.8rem; color: var(--text-muted);" id="assignLabModalSubtitle">
             Select candidates who should receive this lab module in their Student Portal.
           </p>
@@ -12043,7 +12043,7 @@ int main() {
           <div class="lab-tasks-heading">
             <div>
               <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-main); margin-bottom: 2px;">
-                📝 Assigned Practical Tasks & Questions (${questions.length})
+                📝 Assigned Practice Lab Tasks & Questions (${questions.length})
               </h3>
               <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">
                 All tasks are synchronized with the candidate laboratory workstations.
@@ -12090,9 +12090,8 @@ int main() {
                   <div class="lab-question-top">
                     <div>
                       <div class="lab-question-title">
-                        <span>Task ${idx + 1}: ${escapeHtml(cleanQuestionTitle(q.title, q.statement ? (q.statement.length > 60 ? q.statement.slice(0, 57) + '...' : q.statement) : `Practical Problem #${idx + 1}`))}</span>
+                        <span>Task ${idx + 1}: ${escapeHtml(cleanQuestionTitle(q.title, q.statement ? (q.statement.length > 60 ? q.statement.slice(0, 57) + '...' : q.statement) : `Practice Problem #${idx + 1}`))}</span>
                         <span class="lab-type-pill ${typeClass}">${typeLabel}</span>
-                        <span class="lab-marks-pill">${(q.marks !== undefined && q.marks !== null) ? q.marks : 5} Marks</span>
                       </div>
                     </div>
                     <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
@@ -12177,6 +12176,7 @@ int main() {
       const courseInput = document.getElementById('labModalCourse');
       const titleInput = document.getElementById('labModalTitleInput');
       const secInput = document.getElementById('labModalSection');
+      const totalMarksInput = document.getElementById('labModalTotalMarks');
       const startDateInput = document.getElementById('labModalStartDate');
       const endDateInput = document.getElementById('labModalEndDate');
       const descInput = document.getElementById('labModalDescription');
@@ -12191,26 +12191,28 @@ int main() {
       const nextWeekStr = toLocalYmd(nextWeekDate);
 
       if (mode === 'create') {
-        titleEl.innerText = 'Create New Practical Lab';
-        submitBtn.innerText = '💾 Create Practical Lab';
+        titleEl.innerText = 'Create New Practice Lab';
+        submitBtn.innerText = '💾 Create Practice Lab';
         idInput.value = '';
         numInput.value = `Lab 0${labsList.length + 1}`;
         courseInput.value = currentLabSubject ? currentLabSubject.code : (currentQuiz?.course_code ? currentQuiz.course_code.split(' ')[0] : 'CS-201');
         titleInput.value = '';
         secInput.value = currentLabClass ? currentLabClass.name : (currentQuiz?.class_section || '');
+        if (totalMarksInput) totalMarksInput.value = '20';
         if (startDateInput) startDateInput.value = todayStr;
         if (endDateInput) endDateInput.value = nextWeekStr;
         descInput.value = '';
       } else {
         const lab = labsList.find(l => l.id === labId);
         if (!lab) return;
-        titleEl.innerText = `Edit Practical Lab: ${lab.lab_number || ''}`;
+        titleEl.innerText = `Edit Practice Lab: ${lab.lab_number || ''}`;
         submitBtn.innerText = '💾 Save Lab Changes';
         idInput.value = lab.id;
         numInput.value = lab.lab_number || '';
         courseInput.value = lab.course_code || '';
         titleInput.value = lab.title || '';
         secInput.value = lab.class_section || '';
+        if (totalMarksInput) totalMarksInput.value = (lab.total_marks !== undefined && lab.total_marks !== null) ? lab.total_marks : 20;
         if (startDateInput) startDateInput.value = lab.start_date || todayStr;
         if (endDateInput) endDateInput.value = lab.end_date || nextWeekStr;
         descInput.value = lab.description || '';
@@ -12225,6 +12227,7 @@ int main() {
       const course_code = document.getElementById('labModalCourse').value.trim();
       const title = document.getElementById('labModalTitleInput').value.trim();
       const class_section = document.getElementById('labModalSection').value.trim();
+      const total_marks = Math.max(1, parseInt(document.getElementById('labModalTotalMarks')?.value, 10) || 20);
       const start_date = (document.getElementById('labModalStartDate')?.value || '').trim();
       const end_date = (document.getElementById('labModalEndDate')?.value || '').trim();
       const description = document.getElementById('labModalDescription').value.trim();
@@ -12250,6 +12253,7 @@ int main() {
         course_code,
         title,
         class_section,
+        total_marks,
         start_date,
         end_date,
         description,
@@ -12351,12 +12355,12 @@ int main() {
       const starterInput = document.getElementById('labQCodingStarter');
 
       if (mode === 'add') {
-        titleEl.innerText = `Add Practical Task to ${lab.lab_number || 'Lab'}`;
+        titleEl.innerText = `Add Practice Lab Task to ${lab.lab_number || 'Lab'}`;
         submitBtn.innerText = '💾 Add Question to Lab';
         idInput.value = '';
         titleInput.value = `Task ${(lab.questions?.length || 0) + 1}`;
         typeSelect.value = 'coding';
-        marksInput.value = '';
+        if (marksInput) marksInput.value = '';
         hintsInput.value = '';
         stmtInput.value = '';
         if (starterInput) starterInput.value = '';
@@ -12373,7 +12377,7 @@ int main() {
         idInput.value = q.id;
         titleInput.value = cleanQuestionTitle(q.title) || '';
         typeSelect.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
-        marksInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : '';
+        if (marksInput) marksInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : '';
         hintsInput.value = q.hints || '';
         stmtInput.value = q.statement || '';
         if (starterInput) starterInput.value = q.starter_code || '';
@@ -12394,8 +12398,8 @@ int main() {
       const qId = document.getElementById('labQuestionModalId').value;
       const title = document.getElementById('labQModalTitle').value.trim();
       const type = document.getElementById('labQModalType').value;
-      const rawMarks = document.getElementById('labQModalMarks').value.trim();
-      const marks = (rawMarks !== '' && !isNaN(parseInt(rawMarks, 10))) ? Math.max(0, parseInt(rawMarks, 10)) : null;
+      const rawMarks = (document.getElementById('labQModalMarks')?.value || '').trim();
+      const marks = (rawMarks !== '' && !isNaN(parseInt(rawMarks, 10))) ? Math.max(0, parseInt(rawMarks, 10)) : 0;
       const hints = document.getElementById('labQModalHints').value.trim();
       const statement = document.getElementById('labQModalStatement').value.trim();
       const starterEl = document.getElementById('labQCodingStarter');

@@ -5623,7 +5623,6 @@ int main() {
             <div>
               <div class="lab-card-top">
                 <span class="lab-badge medium">${escapeHtml(studentCurrentLab.lab_number || 'Lab')}: Task ${idx + 1}</span>
-                ${marks ? `<span style="font-size: 0.75rem; font-weight: 700; color: var(--primary-light);">🎯 ${marks} Marks</span>` : ''}
               </div>
               <h4 class="lab-card-title">${escapeHtml(qTitle)}</h4>
               <p class="lab-card-desc">${escapeHtml(q.description || q.question || 'Practical problem implementation.')}</p>

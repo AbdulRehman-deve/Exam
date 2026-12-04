@@ -8165,7 +8165,6 @@ async function requestListener(req, res) {
         updatedLab.questions.forEach(q => {
           if (q.title) q.title = cleanQuestionTitle(q.title);
         });
-        updatedLab.total_marks = updatedLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       }
 
       if (existingIndex >= 0) {
@@ -8298,7 +8297,7 @@ async function requestListener(req, res) {
         type: question.type || 'coding',
         statement: (question.statement || "").trim(),
         starter_code: question.starter_code || "",
-        marks: (question.marks !== undefined && question.marks !== null && question.marks !== '' && !isNaN(parseInt(question.marks, 10))) ? Math.max(0, parseInt(question.marks, 10)) : 5,
+        marks: (question.marks !== undefined && question.marks !== null && question.marks !== '' && !isNaN(parseInt(question.marks, 10))) ? Math.max(0, parseInt(question.marks, 10)) : 0,
         hints: (question.hints || "").trim(),
         options: question.options || []
       };
@@ -8309,7 +8308,9 @@ async function requestListener(req, res) {
         targetLab.questions.push(updatedQuestion);
       }
 
-      targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      if (targetLab.total_marks === undefined || targetLab.total_marks === null) {
+        targetLab.total_marks = 20;
+      }
       targetLab.updated_at = new Date().toISOString();
 
       // Automatically store/update this practical question in that class & subject's Question Bank
@@ -8364,7 +8365,9 @@ async function requestListener(req, res) {
       }
 
       targetLab.questions = (targetLab.questions || []).filter(q => Number(q.id) !== Number(question_id));
-      targetLab.total_marks = targetLab.questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      if (targetLab.total_marks === undefined || targetLab.total_marks === null) {
+        targetLab.total_marks = 20;
+      }
       targetLab.updated_at = new Date().toISOString();
 
       await flushWriteDB(db, { collections: ['labs'] });
