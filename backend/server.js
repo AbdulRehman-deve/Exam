@@ -800,6 +800,9 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
           $set: {
             key: 'nigraan_meta',
             classes: data.classes || [],
+            student_enrollments: data.student_enrollments || [],
+            deleted_students: data.deleted_students || [],
+            class_exclusions: data.class_exclusions || [],
             teacher_exclusions: data.teacher_exclusions || {},
             excluded_classes: data.excluded_classes || [],
             excluded_subjects: data.excluded_subjects || [],
@@ -4826,7 +4829,7 @@ async function requestListener(req, res) {
               normPhone = matchedStudent.phone || matchedStudent.phone_number || '';
             }
             matchedStudent.updated_at = nowIso;
-            await flushWriteDB(db);
+            await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
           } else {
             normSection = (normSection || "").trim().toUpperCase();
             normDept = normDept || "Computer Science";
@@ -4843,7 +4846,7 @@ async function requestListener(req, res) {
               updated_at: nowIso
             };
             db.students.push(newStudent);
-            await flushWriteDB(db);
+            await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
             matchedStudent = newStudent;
           }
         } else {
@@ -4904,7 +4907,7 @@ async function requestListener(req, res) {
               updated_at: nowIso
             };
             db.students.push(newStudent);
-            await flushWriteDB(db);
+            await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
             matchedStudent = newStudent;
             console.log(`👤 Registered candidate [${normStudentId}] (${normFullName}) with email [${normEmail}]`);
           } else {
@@ -5339,7 +5342,7 @@ async function requestListener(req, res) {
       newSession.department = studentDept;
       newSession.phone = resolvedStudentPhone;
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
       const studentToSync = db.students[existingStudentIdx >= 0 ? existingStudentIdx : db.students.length - 1];
       if (pgDb && typeof pgDb.saveStudent === 'function' && studentToSync) {
         pgDb.saveStudent(studentToSync).catch(e => console.warn("⚠️ [PostgreSQL] Student roster auto-store warning:", e.message));
@@ -5418,7 +5421,7 @@ async function requestListener(req, res) {
           existing.phone_number = phone;
         }
         existing.updated_at = nowRegIso;
-        await flushWriteDB(db);
+        await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
         if (pgDb && typeof pgDb.saveStudent === 'function') {
           pgDb.saveStudent(existing).catch(e => console.warn("⚠️ [PostgreSQL] Student registration update warning:", e.message));
         }
@@ -5443,7 +5446,7 @@ async function requestListener(req, res) {
       };
 
       db.students.push(newStudent);
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
 
       // Auto-store new student in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveStudent === 'function') {
@@ -6187,7 +6190,7 @@ async function requestListener(req, res) {
         });
       }
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
 
       // Auto-store updated student profile in PostgreSQL backend database immediately
       if (pgDb && typeof pgDb.saveStudent === 'function') {
@@ -6657,7 +6660,7 @@ async function requestListener(req, res) {
         }
         sess.last_heartbeat = new Date().toISOString();
       }
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
       return sendJSON(res, 200, {
         success: true,
         message: "Exam progress saved permanently.",
@@ -8719,7 +8722,7 @@ async function requestListener(req, res) {
           count += syncAssessmentQuestionsToBank(db, quiz, 'quiz_auto');
         });
       }
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
       return sendJSON(res, 200, { success: true, message: `Auto-sync complete. ${count} question(s) synchronized into Question Bank.`, synced_count: count, synced: count });
     } catch (e) {
       return sendJSON(res, 500, { success: false, message: e.message });
@@ -8968,7 +8971,7 @@ async function requestListener(req, res) {
         db.class_roster_initialized.push(classKey);
       }
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
       if (pgDb && typeof pgDb.saveStudent === 'function') {
         pgDb.saveStudent(s).catch(() => {});
       }
@@ -9074,7 +9077,7 @@ async function requestListener(req, res) {
         }
       });
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
 
       return sendJSON(res, 200, {
         success: true,
@@ -9177,7 +9180,7 @@ async function requestListener(req, res) {
       // Keep notifications bounded to 500
       if (db.notifications.length > 500) db.notifications = db.notifications.slice(0, 500);
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
 
       return sendJSON(res, 200, {
         success: true,
@@ -9382,7 +9385,7 @@ async function requestListener(req, res) {
       sub.updated_at = new Date().toISOString();
       if (sub.status !== 'SUBMITTED') sub.status = 'IN_PROGRESS';
 
-      await flushWriteDB(db);
+      await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
 
       return sendJSON(res, 200, {
         success: true,
