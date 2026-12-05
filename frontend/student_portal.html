@@ -3262,24 +3262,6 @@ Press any key to continue . . .</div>
         </div>
       </div>
 
-      <!-- Instructor Feedback -->
-      <div class="form-group" style="margin-top: 1rem;">
-        <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">Instructor Evaluation &
-          Feedback</label>
-        <div id="modalSubFeedback"
-          style="background: var(--bg-surface); padding: 0.85rem 1rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); font-size: 0.88rem; color: var(--text-main); font-style: italic;">
-          No written remarks recorded.
-        </div>
-      </div>
-
-      <!-- Dev-C++ Code Submitted -->
-      <div id="modalSubDevCppContainer" class="form-group" style="margin-top: 1rem;">
-        <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">Dev-C++ 5.11 Source Code
-          Submitted (main.cpp)</label>
-        <pre
-          style="background: var(--devcpp-editor-bg); color: var(--devcpp-editor-text); padding: 1rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); font-family: var(--font-code); font-size: 0.82rem; max-height: 220px; overflow-y: auto; white-space: pre-wrap;"><code id="modalSubDevCpp">// No code recorded</code></pre>
-      </div>
-
       <!-- Answers Breakdown with Individual Marks -->
       <div class="form-group" style="margin-top: 1.25rem;">
         <label
@@ -8746,7 +8728,8 @@ int main() {
       document.getElementById('modalSubScore').innerText = scoreText;
       document.getElementById('modalSubStatus').innerText = rec.submission_status === 'ON_TIME' ? 'Submitted On-Time' : 'Auto-Submitted (Timer Concluded)';
       document.getElementById('modalSubViolations').innerText = `${rec.violations_count || (rec.violation_logs ? rec.violation_logs.length : 0)} Incident(s) Recorded`;
-      document.getElementById('modalSubFeedback').innerText = rec.teacher_feedback || 'No written instructor remarks recorded.';
+      const feedbackEl = document.getElementById('modalSubFeedback');
+      if (feedbackEl) feedbackEl.innerText = rec.teacher_feedback || 'No written instructor remarks recorded.';
 
       // Candidate Particulars
       const candName = rec.student_name || studentSession?.student_name || 'Candidate';
