@@ -9377,14 +9377,6 @@ int main() {
           </div>
         </div>
 
-        <!-- Instructor Remarks -->
-        <div style="border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px;">
-          <strong style="font-size: 11px; color: #475569; text-transform: uppercase;">Instructor Written Evaluation & Remarks:</strong>
-          <div style="font-size: 12px; color: #0f172a; font-style: italic; margin-top: 3px;">
-            "${escapeHtml(rec.teacher_feedback || 'Examination submitted successfully for academic assessment.')}"
-          </div>
-        </div>
-
         ${rec.dev_cpp_code ? `
           <!-- Dev-C++ Source Code -->
           <div class="pdf-avoid-break" style="margin-bottom: 12px; page-break-inside: avoid; break-inside: avoid;">

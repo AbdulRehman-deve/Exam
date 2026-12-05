@@ -10022,13 +10022,6 @@ int main() {
           </div>
         </div>
 
-        <div style="border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
-          <strong style="font-size: 11px; color: #475569; text-transform: uppercase;">Instructor Written Evaluation & Remarks:</strong>
-          <div style="font-size: 12px; color: #0f172a; font-style: italic; margin-top: 3px;">
-            "${escapeHtml(sub.teacher_feedback || 'Examination submitted successfully for academic assessment.')}"
-          </div>
-        </div>
-
         ${(!questions || questions.length === 0) && sub.dev_cpp_code ? `
           <div style="margin-bottom: 14px;">
             <strong style="font-size: 11px; color: #475569; text-transform: uppercase;">Dev-C++ 5.11 Source Code Submitted (main.cpp):</strong>
