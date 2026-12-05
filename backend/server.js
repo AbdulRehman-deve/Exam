@@ -9757,9 +9757,9 @@ async function requestListener(req, res) {
 
       fs.writeFileSync(sourceFile, code, 'utf8');
 
-      // Compile with MinGW g++
+      // Compile with MinGW g++ (C++17 standard)
       const startTime = Date.now();
-      const compileCmd = `"${gppPath}" "${sourceFile}" -o "${exeFile}" -std=c++11 -Wall`;
+      const compileCmd = `"${gppPath}" "${sourceFile}" -o "${exeFile}" -std=c++17 -Wall`;
 
       exec(compileCmd, { timeout: 10000 }, (compileErr, stdout, stderr) => {
         const compileDuration = ((Date.now() - startTime) / 1000).toFixed(3);

@@ -5694,96 +5694,99 @@ int main() {
       const errors = [];
       if (!code || !code.trim()) return ["main.cpp:error: Editor is empty. Enter valid C++ source code."];
 
-      // 1. Check main declaration
-      if (!code.match(/\bmain\s*\(/)) {
-        errors.push("main.cpp: In function 'int main()': error: '::main' must return 'int'");
+      // Strip block & line comments while preserving line count for accurate line numbers
+      const stripped = code
+        .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+        .replace(/\/\/.*$/gm, '');
+
+      // 1. Check main declaration (ISO C++: ::main must return int)
+      if (!stripped.match(/\bint\s+main\s*\(/)) {
+        if (stripped.match(/\bmain\s*\(/)) {
+          errors.push("main.cpp:error: '::main' must return 'int' (ISO C++ forbids 'void main()')");
+        } else {
+          errors.push("main.cpp:error: undefined reference to 'main' — every C++ program must define 'int main()'");
+        }
       }
 
-      // 2. Bracket & Parenthesis matching
-      const openBraces = (code.match(/\{/g) || []).length;
-      const closeBraces = (code.match(/\}/g) || []).length;
+      // 2. Bracket, Parenthesis & Square Bracket matching (outside string/char literals)
+      const noStrings = stripped
+        .replace(/"(?:\\.|[^"\\])*"/g, '""')
+        .replace(/'(?:\\.|[^'\\])*'/g, "''");
+
+      const openBraces = (noStrings.match(/\{/g) || []).length;
+      const closeBraces = (noStrings.match(/\}/g) || []).length;
       if (openBraces !== closeBraces) {
-        errors.push(`main.cpp:error: expected '}' at end of input (unmatched braces: ${openBraces} '{' vs ${closeBraces} '}')`);
+        errors.push(`main.cpp:error: unmatched '{' / '}' (${openBraces} '{' vs ${closeBraces} '}')`);
       }
 
-      const openP = (code.match(/\(/g) || []).length;
-      const closeP = (code.match(/\)/g) || []).length;
+      const openP = (noStrings.match(/\(/g) || []).length;
+      const closeP = (noStrings.match(/\)/g) || []).length;
       if (openP !== closeP) {
-        errors.push(`main.cpp:error: expected ')' in expression`);
+        errors.push(`main.cpp:error: unmatched '(' / ')' (${openP} '(' vs ${closeP} ')')`);
       }
 
-      // 3. Line-by-line syntax & declaration validator
-      const lines = code.split('\n');
-      const declaredVars = new Set(['endl', 'cout', 'cin', 'string', 'true', 'false', 'NULL', 'nullptr']);
+      const openSq = (noStrings.match(/\[/g) || []).length;
+      const closeSq = (noStrings.match(/\]/g) || []).length;
+      if (openSq !== closeSq) {
+        errors.push(`main.cpp:error: unmatched '[' / ']' (${openSq} '[' vs ${closeSq} ']')`);
+      }
 
+      // 3. Check standard header / namespace rules
+      const usesStream = /\b(?:cout|cin|cerr|clog|endl)\b/.test(noStrings);
+      const hasIostream = /#\s*include\s*<\s*(?:iostream|bits\/stdc\+\+\.h)\s*>/.test(stripped);
+      if (usesStream && !hasIostream) {
+        errors.push("main.cpp:error: 'cout'/'cin' requires '#include <iostream>'");
+      }
+      const hasUsingStd = /using\s+namespace\s+std\s*;/.test(stripped);
+      const usesUnqualifiedStd = /\b(?<!::)(?:cout|cin|endl|string|vector)\b/.test(noStrings.replace(/std\s*::\s*/g, 'STD_QUALIFIED_'));
+      if (usesUnqualifiedStd && !hasUsingStd && !/using\s+std\s*::/.test(stripped)) {
+        errors.push("main.cpp:error: 'cout'/'cin'/'endl'/'string' was not declared in this scope; did you forget 'using namespace std;' or 'std::'?");
+      }
+
+      // 4. Line-by-line C++ statement & semicolon validator
+      const lines = noStrings.split('\n');
       for (let i = 0; i < lines.length; i++) {
-        const rawLine = lines[i];
         const lineNum = i + 1;
-        let line = rawLine.replace(/\/\/.*$/, '').trim();
+        const line = lines[i].trim();
         if (!line) continue;
         if (line.startsWith('#')) continue;
-        if (line.startsWith('using ')) {
+
+        if (/^using\s+/.test(line)) {
           if (!line.endsWith(';')) {
-            errors.push(`main.cpp:${lineNum}:${rawLine.length}: error: expected ';' before 'int'`);
+            errors.push(`main.cpp:${lineNum}: error: expected ';' at end of 'using' declaration`);
           }
           continue;
         }
-        if (line.includes('main(')) continue;
-        if (line === '{' || line === '}') continue;
 
-        // Check malformed variable declaration like: int b 20
-        const malformedDecl = line.match(/\b(int|double|float|char|string|bool|long|short)\s+([a-zA-Z_]\w*)\s+([^=;,{]+)/);
-        if (malformedDecl) {
-          errors.push(`main.cpp:${lineNum}:5: error: expected ',' or ';' before '${malformedDecl[3].trim().split(/\s+/)[0]}'`);
+        // Skip block/control headers, labels, class/struct openers, and lines continuing an expression
+        if (
+          line === '{' || line === '}' || line === '};' ||
+          /^(?:public|private|protected)\s*:/.test(line) ||
+          /^(?:case\s+[^:]+|default)\s*:/.test(line) ||
+          /^(?:if|else\s+if|else|for|while|switch|do|try|catch|class|struct|namespace|enum)\b/.test(line) ||
+          /^(?:int|void|double|float|char|bool|long|short|unsigned|signed|size_t|auto|std::string|string)\s+[a-zA-Z_]\w*\s*\([^;]*$/.test(line) ||
+          line.endsWith('{') || line.endsWith('}') || line.endsWith(',') || line.endsWith(':') ||
+          line.endsWith('<<') || line.endsWith('>>') || line.endsWith('&&') || line.endsWith('||') ||
+          line.endsWith('+') || line.endsWith('-') || line.endsWith('*') || line.endsWith('/') || line.endsWith('=')
+        ) {
           continue;
         }
 
-        // Check missing semicolon at end of statement
-        if (!line.endsWith(';') && !line.endsWith('{') && !line.endsWith('}') &&
-          !line.startsWith('for') && !line.startsWith('if') && !line.startsWith('while') && !line.startsWith('else')) {
-          errors.push(`main.cpp:${lineNum}:${rawLine.length}: error: expected ';' before end of line`);
+        // Check malformed declaration like: int b 20; (excluding valid multi-word types like long long, unsigned int, etc.)
+        const cleanedModifiers = line
+          .replace(/\b(?:const|constexpr|static|unsigned|signed|short|long\s+long|long|volatile|inline)\s+/g, '');
+        const malformedDecl = cleanedModifiers.match(/^(?:int|double|float|char|string|bool|size_t|auto)\s+([a-zA-Z_]\w*)\s+([^=;,{([\]]+)/);
+        if (malformedDecl && !/^(?:main|operator)\b/.test(malformedDecl[1])) {
+          errors.push(`main.cpp:${lineNum}: error: expected ',' or ';' before '${malformedDecl[2].trim().split(/\s+/)[0]}'`);
+          continue;
         }
 
-        // Register valid variable declarations: int a, b, c; or int x = 10, y = 20;
-        const typeMatch = line.match(/\b(?:int|double|float|char|string|bool|long|short|unsigned|auto)\s+([^;]+);/);
-        if (typeMatch) {
-          const varList = typeMatch[1].split(',');
-          for (const item of varList) {
-            const nameMatch = item.trim().match(/^([a-zA-Z_]\w*)/);
-            if (nameMatch) {
-              declaredVars.add(nameMatch[1]);
-            }
-          }
-        }
-        const declMatches = line.matchAll(/\b(?:int|double|float|char|string|bool|long|short|unsigned|auto)\s+([a-zA-Z_]\w*)/g);
-        for (const m of declMatches) {
-          declaredVars.add(m[1]);
-        }
-
-        // Check assignments for undeclared variables: b = g;
-        const assignMatch = line.match(/^([a-zA-Z_]\w*)\s*=\s*([a-zA-Z_]\w*)\s*;/);
-        if (assignMatch) {
-          const left = assignMatch[1];
-          const right = assignMatch[2];
-          if (!declaredVars.has(left)) {
-            errors.push(`main.cpp:${lineNum}:5: error: '${left}' was not declared in this scope`);
-          }
-          if (!declaredVars.has(right) && isNaN(Number(right)) && right !== 'true' && right !== 'false') {
-            errors.push(`main.cpp:${lineNum}:7: error: '${right}' was not declared in this scope`);
-          }
-        }
-
-        // Check cout tokens: cout << a << enl; cout << bery;
-        if (line.startsWith('cout')) {
-          const tokens = line.replace(/^cout\s*<</, '').replace(/;$/, '').split('<<');
-          for (const tok of tokens) {
-            const token = tok.trim();
-            if (!token) continue;
-            if (/^["'].*["']$/.test(token)) continue;
-            if (!isNaN(Number(token))) continue;
-            if (!declaredVars.has(token)) {
-              errors.push(`main.cpp:${lineNum}:11: error: '${token}' was not declared in this scope`);
-            }
+        // Check missing semicolon at end of simple statement
+        if (!line.endsWith(';')) {
+          const nextNonEmpty = lines.slice(i + 1).map(l => l.trim()).find(Boolean) || '';
+          const isContinuation = nextNonEmpty.startsWith('{') || nextNonEmpty.startsWith('<<') || nextNonEmpty.startsWith('>>') || nextNonEmpty.startsWith('.');
+          if (!isContinuation) {
+            errors.push(`main.cpp:${lineNum}: error: expected ';' before end of statement`);
           }
         }
       }
@@ -5865,18 +5868,19 @@ int main() {
         // Strip comments
         let code = cleanCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
-        // Strip preprocessor directives
+        // Strip preprocessor directives & standard namespace qualifiers
         code = code.replace(/#\s*(include|define|pragma|ifndef|endif|ifdef)[^\n]*/g, '');
         code = code.replace(/using\s+namespace\s+std\s*;?/g, '');
+        code = code.replace(/using\s+std\s*::\s*\w+\s*;?/g, '');
         code = code.replace(/std::/g, '');
         code = code.replace(/\breturn\s+0\s*;?/g, 'return 0;');
 
-        // Collect variable types for cin parsing (int, float, double, string, char, bool)
+        // Collect variable types for cin parsing (including long long, size_t, unsigned, const)
         const varTypes = {};
-        const typeDeclRe = /\b(int|long|short|unsigned|float|double|char|string|bool)\s+([^;]+);/g;
+        const typeDeclRe = /\b(?:const\s+|static\s+)?(long\s+long|unsigned\s+int|unsigned\s+long|int|long|short|unsigned|size_t|float|double|char|string|bool)\s+([^;]+);/g;
         let td;
         while ((td = typeDeclRe.exec(code)) !== null) {
-          const tName = td[1];
+          const tName = td[1].replace(/\s+/g, ' ');
           td[2].split(',').forEach(part => {
             const mVar = part.trim().match(/^([a-zA-Z_]\w*)/);
             if (mVar) varTypes[mVar[1]] = tName;
@@ -5884,11 +5888,18 @@ int main() {
         }
 
         // Handle user-defined functions defined before main()
-        code = code.replace(/\b(?:int|void|double|float|string|bool|char)\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*\{/g, (match, fnName, params) => {
+        code = code.replace(/\b(?:static\s+|inline\s+)?(?:long\s+long|unsigned\s+int|unsigned\s+long|int|void|double|float|string|bool|char|size_t)\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*\{/g, (match, fnName, params) => {
           if (fnName === 'main') return 'function __main__() {';
-          const cleanParams = params.replace(/\b(?:int|void|double|float|string|bool|char|long|auto)\s*[*&]?\s*([a-zA-Z_]\w*)/g, '$1');
+          const cleanParams = params
+            .replace(/\b(?:const\s+)?(?:long\s+long|unsigned\s+int|unsigned\s+long|int|void|double|float|string|bool|char|long|short|size_t|auto)\s*(?:\[\s*\])?\s*[*&]?\s*([a-zA-Z_]\w*)(?:\s*\[\s*\d*\s*\])?/g, '$1');
           return `function ${fnName}(${cleanParams}) {`;
         });
+
+        // Transform std::vector<T> declarations: vector<int> v(n, 0); or vector<int> v = {1,2}; or vector<int> v;
+        code = code.replace(/\bvector\s*<[^>]+>\s+([a-zA-Z_]\w*)\s*\(\s*([^,)]+)\s*,\s*([^)]+)\s*\)\s*;/g, 'let $1 = __makeVec($2, $3);');
+        code = code.replace(/\bvector\s*<[^>]+>\s+([a-zA-Z_]\w*)\s*\(\s*([^)]+)\s*\)\s*;/g, 'let $1 = __makeVec($2, 0);');
+        code = code.replace(/\bvector\s*<[^>]+>\s+([a-zA-Z_]\w*)\s*=\s*\{([^}]*)\}\s*;/g, 'let $1 = __wrapVec([$2]);');
+        code = code.replace(/\bvector\s*<[^>]+>\s+([a-zA-Z_]\w*)\s*;/g, 'let $1 = __wrapVec([]);');
 
         // Transform getline(cin, var);
         code = code.replace(/getline\s*\(\s*cin\s*,\s*([a-zA-Z_]\w*)\s*\)\s*;/g, (m, vName) => {
@@ -5912,7 +5923,7 @@ int main() {
           }).join(' ');
         });
 
-        // Transform cout statements: cout << expr1 << expr2 << endl;
+        // Transform cout statements: cout << expr1 << expr2 << endl; (supports iomanip fixed/setprecision)
         code = code.replace(/cout\s*<<\s*([^;]+);/g, (match, expr) => {
           const tokens = [];
           let current = '';
@@ -5940,40 +5951,75 @@ int main() {
 
           const parts = tokens.map(t => {
             if (t === 'endl' || t === '"\\n"' || t === "'\\n'") return '"\\n"';
+            if (t === 'fixed' || t === 'scientific' || t === 'boolalpha' || t === 'noboolalpha' || t === 'left' || t === 'right') return `__setFmt("${t}")`;
+            if (/^setprecision\s*\(([^)]+)\)$/.test(t)) return `__setPrecision(${t.match(/^setprecision\s*\(([^)]+)\)$/)[1]})`;
+            if (/^setw\s*\(([^)]+)\)$/.test(t)) return `""`;
             if (/^(".*"|'.*')$/.test(t)) return t;
-            return `(typeof ${t} !== 'undefined' ? ${t} : "")`;
+            return `__fmtVal(${t})`;
           });
 
           return `__stdout += (${parts.join(' + ')});`;
         });
 
-        // Replace C++ types with let:
-        code = code.replace(/\b(?:int|float|double|char|string|bool|long|short|unsigned|auto)\s+([a-zA-Z_]\w*[^;]*);/g, (m, decls) => {
-          let jsDecls = decls.replace(/\[\s*\d*\s*\]\s*=\s*\{([^}]*)\}/g, ' = [$1]');
-          return `let ${jsDecls};`;
+        // Replace C++ variable & array declarations with let/const
+        code = code.replace(/\b(const\s+|constexpr\s+)?(?:static\s+)?(?:long\s+long|unsigned\s+int|unsigned\s+long|int|float|double|char|string|bool|long|short|unsigned|size_t|auto)\s+([a-zA-Z_]\w*[^;]*);/g, (m, isConst, decls) => {
+          let jsDecls = decls.replace(/([a-zA-Z_]\w*)\s*\[\s*([^\]]*)\s*\](?:\s*=\s*\{([^}]*)\})?/g, (__, v, sz, init) => {
+            return init !== undefined ? `${v} = [${init}]` : `${v} = new Array(${sz || 0}).fill(0)`;
+          });
+          return `${isConst ? 'const' : 'let'} ${jsDecls};`;
         });
 
-        // Replace for loops: for (int i = 0; ... )
-        code = code.replace(/for\s*\(\s*(?:int|float|double|char|size_t|auto)\s+([a-zA-Z_]\w*)/g, 'for (let $1');
+        // Replace for loops: for (int i = 0; ... ) or range-based for (auto x : arr)
+        code = code.replace(/for\s*\(\s*(?:const\s+)?(?:long\s+long|int|float|double|char|size_t|auto)\s*&?\s*([a-zA-Z_]\w*)\s*:\s*([^)]+)\)/g, 'for (let $1 of $2)');
+        code = code.replace(/for\s*\(\s*(?:long\s+long|int|float|double|char|size_t|auto)\s+([a-zA-Z_]\w*)/g, 'for (let $1');
 
         // Replace C++ dynamic array allocation: int* arr = new int[n];
         code = code.replace(/\b(?:int|float|double|char|string)\s*\*\s*([a-zA-Z_]\w*)\s*=\s*new\s+\w+\[([^\]]+)\];/g, 'let $1 = new Array($2).fill(0);');
         code = code.replace(/delete\s*\[\s*\]\s*[a-zA-Z_]\w*;/g, '// delete');
         code = code.replace(/delete\s+[a-zA-Z_]\w*;/g, '// delete');
 
+        // Replace string/vector helpers .size() -> .length (when not already wrapped)
+        code = code.replace(/\.size\s*\(\s*\)/g, '.length');
+        code = code.replace(/\.empty\s*\(\s*\)/g, '.length === 0');
+        code = code.replace(/\.push_back\s*\(/g, '.push(');
+        code = code.replace(/\.pop_back\s*\(\s*\)/g, '.pop()');
+
         // Ensure main was transformed to __main__
         if (!code.includes('function __main__()')) {
           code = code.replace(/\b(?:int|void)\s+main\s*\([^)]*\)\s*\{/, 'function __main__() {');
         }
 
-        // Runner with loop protection & cin stdin reader
+        // Runner with C++17 standard library runtime helpers, loop protection & cin stdin reader
         const rawStdinStr = String(stdinStr || '');
         const stdinTokens = rawStdinStr.trim() ? rawStdinStr.trim().split(/\s+/) : [];
         const stdinLines = rawStdinStr.length > 0 ? rawStdinStr.split(/\r?\n/) : [];
         runner = `
           let __stdout = "";
-          let __loopLimit = 25000;
-          let __loopCounter = 0;
+          let __fixedFmt = false;
+          let __precision = null;
+          function __setFmt(f) { if (f === 'fixed') __fixedFmt = true; return ""; }
+          function __setPrecision(p) { __precision = Number(p); return ""; }
+          function __fmtVal(v) {
+            if (v === undefined || v === null) return "";
+            if (typeof v === 'number' && !Number.isInteger(v) && __fixedFmt && __precision !== null) {
+              return v.toFixed(__precision);
+            }
+            return String(v);
+          }
+          function __wrapVec(arr) { return arr; }
+          function __makeVec(n, fillVal) { return new Array(Math.max(0, Number(n) || 0)).fill(fillVal); }
+          // C++ <cmath> & <algorithm> & <string> standard functions
+          const sqrt = Math.sqrt, pow = Math.pow, abs = Math.abs, fabs = Math.abs;
+          const ceil = Math.ceil, floor = Math.floor, round = Math.round;
+          const sin = Math.sin, cos = Math.cos, tan = Math.tan, log = Math.log, log10 = Math.log10, exp = Math.exp;
+          const fmod = (a, b) => a % b;
+          const min = Math.min, max = Math.max;
+          const stoi = (s) => parseInt(s, 10) || 0;
+          const stod = (s) => parseFloat(s) || 0;
+          const stof = (s) => parseFloat(s) || 0;
+          const to_string = (v) => String(v);
+          const INT_MAX = 2147483647, INT_MIN = -2147483648;
+          const NULL = 0, nullptr = null;
           const __varTypes = ${JSON.stringify(varTypes)};
           const __stdinTokens = ${JSON.stringify(stdinTokens)};
           const __stdinLines = ${JSON.stringify(stdinLines)};
@@ -5984,7 +6030,7 @@ int main() {
             const raw = (__tokIdx < __stdinTokens.length) ? __stdinTokens[__tokIdx++] : "";
             __stdout += raw + "\\n";
             const t = __varTypes[varName] || "";
-            if (t === "int" || t === "long" || t === "short" || t === "unsigned") {
+            if (t.includes("int") || t.includes("long") || t === "short" || t === "unsigned" || t === "size_t") {
               const n = parseInt(raw, 10);
               return isNaN(n) ? 0 : n;
             }
