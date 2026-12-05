@@ -887,11 +887,6 @@
                 <h2 id="activeExamFormTitle">⚙️ Exam Assignment & Strict Constraints</h2>
                 <p id="activeExamFormDesc">Configure the exam parameters and security constraints enforced on the Student Portal.</p>
               </div>
-              <div style="display: flex; gap: 8px;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="saveExamConfiguration()">
-                  💾 Save Exam Configuration
-                </button>
-              </div>
             </div>
 
             <form id="examConfigForm" onsubmit="event.preventDefault(); saveExamConfiguration();">
@@ -949,9 +944,6 @@
                   <label style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin: 0; display: inline-flex; align-items: center; gap: 8px;">
                     <span style="color: var(--primary-light); font-size: 1.05rem;">📅</span> Scheduled Examination Window & Strict Access Constraints
                   </label>
-                  <span style="font-size: 0.75rem; font-weight: 700; color: var(--primary-light); background: rgba(99, 102, 241, 0.12); padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(99, 102, 241, 0.25);">
-                    🔒 Strict Start & Cutoff Enforced
-                  </span>
                 </div>
 
                 <div class="schedule-inputs-grid" style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 1rem; align-items: start;">
@@ -1024,11 +1016,8 @@
             </div>
           </div>
 
-          <!-- Bottom Return & Actions Bar -->
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem; margin-bottom: 2rem; flex-wrap: wrap; gap: 0.75rem;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('workspace')" style="font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">
-              <span>⬅️</span> Back to Exam Records
-            </button>
+          <!-- Bottom Actions Bar -->
+          <div style="display: flex; justify-content: flex-end; align-items: center; margin-top: 1.25rem; margin-bottom: 2rem; flex-wrap: wrap; gap: 0.75rem;">
             <button type="button" class="btn btn-primary btn-sm" onclick="saveExamConfiguration()" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
               <span>💾</span> Save Exam Configuration
             </button>
@@ -1319,9 +1308,6 @@
                 <p>Select a subject to open its practical labs, class question bank, and viva modules.</p>
               </div>
               <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-                <button class="btn btn-outline btn-sm" onclick="showLabView('classes')">
-                  ⬅️ Back to Classes
-                </button>
                 <button class="btn btn-primary btn-sm" onclick="openSubjectModal('create')">
                   ➕ Add Subject
                 </button>
@@ -1357,24 +1343,9 @@
                   <span
                     style="font-size: 0.8rem; color: var(--primary-light); font-weight: 700; text-transform: uppercase;"
                     id="labWorkspaceHeaderSubjClassBadge">BSCS-4A • CS-201</span>
-                  <span id="labWorkspaceJoinCodeBadge"
-                    style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.35); border-radius: 9999px; font-size: 0.75rem; color: var(--text-main);">
-                    <span>🔑 Join Code:</span>
-                    <strong id="labWorkspaceJoinCodeVal"
-                      style="color: var(--primary-light); font-family: var(--font-code); font-weight: 800; letter-spacing: 0.5px;">CS201-BSCS4A</strong>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="copyClassJoinCodeFromWorkspace()"
-                      style="padding: 1px 7px; font-size: 0.68rem; height: auto;" title="Copy Code for Students">
-                      📋 Copy Code
-                    </button>
-                  </span>
                 </div>
                 <h2 id="labWorkspaceHeaderTitle">Practice Laboratory Modules</h2>
                 <p>Manage Practice Labs, Class Question Bank, and Enrolled Students in one unified class workspace.</p>
-              </div>
-              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
-                <button class="btn btn-outline btn-sm" onclick="showLabView('subjects')">
-                  ⬅️ Back to Subjects
-                </button>
               </div>
             </div>
           </div>
@@ -1490,9 +1461,6 @@
                     Choose whether to create and manage in-class <strong>Classwork Labs</strong> or take-home <strong>Homework Labs</strong>.
                   </p>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" onclick="switchClassSubView('hub')">
-                  ⬅️ Back to Class Modules
-                </button>
               </div>
             </div>
 
@@ -1502,7 +1470,6 @@
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">🏫</div>
                     <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
-                      <span class="class-module-step-badge">Type 01</span>
                       <span class="class-module-count-pill" id="classHubClassworkCount">0 Labs</span>
                     </div>
                   </div>
@@ -1521,7 +1488,6 @@
                   <div class="class-module-card-top">
                     <div class="class-module-icon-box">🏠</div>
                     <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
-                      <span class="class-module-step-badge">Type 02</span>
                       <span class="class-module-count-pill" id="classHubHomeworkCount">0 Labs</span>
                     </div>
                   </div>
@@ -1553,9 +1519,6 @@
                   </p>
                 </div>
                 <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="switchClassSubView('practiceHub')">
-                    ⬅️ Classwork / Homework
-                  </button>
                 </div>
               </div>
             </div>
@@ -6940,15 +6903,7 @@ int main() {
         container.innerHTML = `
           <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface);">
             <div style="font-size: 2rem; margin-bottom: 0.5rem;">📝</div>
-            <p style="margin-bottom: 1rem; font-size: 0.9rem;">No questions added yet. You can add a new question manually or import existing questions from the Question Bank.</p>
-            <div style="display: flex; justify-content: center; gap: 0.6rem; flex-wrap: wrap;">
-              <button class="btn btn-outline btn-sm" onclick="openImportModalForQuiz()" style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600;">
-                <span>📚</span> Import from Bank
-              </button>
-              <button class="btn btn-primary btn-sm" onclick="openAddQuestionModal()">
-                ➕ Add Question
-              </button>
-            </div>
+            <p style="margin-bottom: 0; font-size: 0.9rem;">No questions added yet. You can add a new question manually or import existing questions from the Question Bank.</p>
           </div>
         `;
         return;
@@ -7323,9 +7278,6 @@ int main() {
           `;
         } else if (viewName === 'subjects') {
           topActionsEl.innerHTML = `
-            <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('classes')">
-              ⬅️ Classes
-            </button>
             <button type="button" class="btn btn-primary btn-sm" onclick="openSubjectModal('create')">
               ➕ Add Subject
             </button>
@@ -7337,11 +7289,7 @@ int main() {
             </button>
           `;
         } else if (viewName === 'builder') {
-          topActionsEl.innerHTML = `
-            <button type="button" class="btn btn-outline btn-sm" onclick="showExamView('workspace')">
-              ⬅️ Back to Exam Records
-            </button>
-          `;
+          topActionsEl.innerHTML = '';
         }
       }
 
@@ -11954,10 +11902,9 @@ int main() {
         rosterContainer.innerHTML = `
           <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted);">
             <div style="font-size: 2rem; margin-bottom: 0.5rem;">🧪</div>
-            <p style="font-size: 0.85rem; margin-bottom: 0.75rem;">
+            <p style="font-size: 0.85rem; margin-bottom: 0;">
               ${classLabs.length === 0 ? `No labs created for ${clsName} yet.` : 'No labs matching "' + escapeHtml(labSearchQuery) + '"'}
             </p>
-            <button class="btn btn-primary btn-sm" onclick="openLabModal('create')">➕ Create Lab</button>
           </div>
         `;
       } else {
@@ -12036,10 +11983,6 @@ int main() {
                 <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">Dispatch to enrolled candidates of ${escapeHtml(clsName)}.</div>
               </div>
             </div>
-
-            <button class="btn btn-primary" onclick="openLabModal('create')" style="padding: 0.65rem 1.4rem; font-weight: 700;">
-              ➕ Create Practical Lab for ${escapeHtml(clsName)}
-            </button>
           </div>
         `;
         return;
