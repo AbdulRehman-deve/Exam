@@ -851,7 +851,7 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   const liveOnlyRefresh = Boolean(options && options.liveOnly && mongoHydratedOnInstance && lastCloudHydrateTs > 0);
   const includeStudentsRefresh = Boolean(options && options.includeStudents);
   if (mongoHydratedOnInstance && !forceRefresh) return;
-  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 3000 : (includeStudentsRefresh ? 5000 : 25000)) : (bypassThrottle ? 10000 : 120000);
+  const minCooldownMs = isRemoteMongo ? (bypassThrottle ? 0 : (includeStudentsRefresh ? 5000 : 25000)) : (bypassThrottle ? 0 : 120000);
   if (forceRefresh && lastCloudHydrateTs && (Date.now() - lastCloudHydrateTs < minCooldownMs)) return;
   if (activeCloudHydratePromise) return await activeCloudHydratePromise;
 
@@ -8947,6 +8947,7 @@ async function requestListener(req, res) {
           e.section = section;
           e.student_name = fullName;
           e.joined_at = nowEnrollIso;
+          e.enrolled_via = 'TEACHER_MANUAL';
         });
       } else {
         db.student_enrollments.push({
@@ -8972,6 +8973,32 @@ async function requestListener(req, res) {
       }
 
       await flushWriteDB(db, { collections: ['students', 'system_state', 'active_sessions'] });
+      // Guarantee authoritative MongoDB upsert even if another background sync was in progress
+      try {
+        const mdbDirect = await getMongoDb();
+        if (mdbDirect) {
+          await Promise.all([
+            mdbDirect.collection('students').updateOne(
+              { student_id: s.student_id },
+              { $set: stripMongoId(s) },
+              { upsert: true }
+            ),
+            mdbDirect.collection('system_state').updateOne(
+              { key: 'nigraan_meta' },
+              {
+                $set: {
+                  key: 'nigraan_meta',
+                  student_enrollments: db.student_enrollments || [],
+                  deleted_students: db.deleted_students || [],
+                  class_exclusions: db.class_exclusions || [],
+                  updated_at: new Date().toISOString()
+                }
+              },
+              { upsert: true }
+            )
+          ]);
+        }
+      } catch (mdbErr) {}
       if (pgDb && typeof pgDb.saveStudent === 'function') {
         pgDb.saveStudent(s).catch(() => {});
       }

@@ -13524,6 +13524,7 @@ int main() {
             full_name: fullName,
             email,
             section,
+            class_id: currentLabClass?.id || '',
             session,
             semester: currentLabClass?.semester || 'Semester 3',
             degree: currentLabClass?.degree || 'BS Computer Science'
@@ -13552,8 +13553,22 @@ int main() {
           document.getElementById('enrollStudentId').value = '';
           document.getElementById('enrollStudentName').value = '';
           document.getElementById('enrollStudentEmail').value = '';
+          if (data.student && currentLabClass && (!section || section === String(currentLabClass.name || '').trim().toUpperCase())) {
+            const newRow = {
+              ...data.student,
+              roll_no: data.student.student_id || studentId,
+              name: data.student.full_name || fullName,
+              enrolled_via: 'TEACHER_MANUAL',
+              status: 'NOT_STARTED'
+            };
+            const existsIdx = (currentClassStudents || []).findIndex(x => String(x.student_id || '').toUpperCase() === studentId.toUpperCase());
+            if (existsIdx >= 0) currentClassStudents[existsIdx] = { ...currentClassStudents[existsIdx], ...newRow };
+            else currentClassStudents = [newRow, ...(currentClassStudents || [])];
+            syncClassStudentsCountBadges(currentClassStudents);
+            renderClassStudents();
+          }
           if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
-          loadClassStudents(false, true);
+          await loadClassStudents(false, true);
           fetchTeacherData(true);
         } else {
           alert(data.message || 'Error enrolling student');
@@ -14294,8 +14309,8 @@ int main() {
     async function refreshClassStudentsCount() {
       if (!currentLabClass) return;
       const reqStartTs = Date.now();
-      // Do not allow background 4s polls to race with an immediate enroll/remove action
-      if (reqStartTs - lastStudentRosterMutationTs < 1500) return;
+      // Do not allow background polls to race with an immediate enroll/remove action
+      if (reqStartTs - lastStudentRosterMutationTs < 5000) return;
 
       const mySeq = ++latestClassRosterReqSeq;
       const excludedIds = getLocalExcludedStudentIds();
