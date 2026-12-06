@@ -8152,7 +8152,9 @@ async function requestListener(req, res) {
         teacher_id: String(data.teacher_id || (existingLab ? existingLab.teacher_id : "") || "").trim(),
         description: String(data.description || "").trim(),
         start_date: String(data.start_date || (existingLab ? existingLab.start_date : "") || "").trim(),
+        start_time: String(data.start_time || (existingLab ? existingLab.start_time : "") || "").trim(),
         end_date: String(data.end_date || (existingLab ? existingLab.end_date : "") || "").trim(),
+        end_time: String(data.end_time || (existingLab ? existingLab.end_time : "") || "").trim(),
         duration_minutes: parseInt(data.duration_minutes, 10) || 60,
         total_marks: parseInt(data.total_marks, 10) || 20,
         is_active: data.is_active !== false,
@@ -9308,30 +9310,38 @@ async function requestListener(req, res) {
     }
   }
 
-  // Helper: Check if Practical Lab is within its Start Date -> End Date submission window (PKT local date)
+  // Helper: Check if Practical Lab is within its Start Date/Time -> Due Date/Time submission window (PKT local time)
   function checkLabSubmissionWindow(labObj) {
     if (!labObj || typeof labObj !== 'object') return { allowed: true };
     const startDate = String(labObj.start_date || '').trim();
+    const startTime = String(labObj.start_time || '00:00').trim() || '00:00';
     const endDate = String(labObj.end_date || '').trim();
+    const endTime = String(labObj.end_time || '23:59').trim() || '23:59';
     if (!startDate && !endDate) return { allowed: true };
     let todayYmd = '';
+    let nowHm = '00:00';
     try {
-      todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date());
+      const now = new Date();
+      todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(now);
+      nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
     } catch (e) {
-      todayYmd = new Date().toISOString().slice(0, 10);
+      const iso = new Date().toISOString();
+      todayYmd = iso.slice(0, 10);
+      nowHm = iso.slice(11, 16);
     }
-    if (startDate && todayYmd < startDate) {
+    const nowKey = `${todayYmd} ${nowHm}`;
+    if (startDate && nowKey < `${startDate} ${startTime}`) {
       return {
         allowed: false,
         reason: 'NOT_STARTED',
-        message: `Lab submissions open on ${startDate}. You cannot submit before the start date.`
+        message: `Lab submissions open on ${startDate} at ${startTime}. You cannot submit before the start time.`
       };
     }
-    if (endDate && todayYmd > endDate) {
+    if (endDate && nowKey > `${endDate} ${endTime}`) {
       return {
         allowed: false,
         reason: 'DEADLINE_PASSED',
-        message: `Submission deadline (${endDate}) has passed. Lab submissions are now closed.`
+        message: `Submission deadline (${endDate} ${endTime}) has passed. Lab submissions are now closed.`
       };
     }
     return { allowed: true };

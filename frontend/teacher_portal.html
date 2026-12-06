@@ -2358,8 +2358,20 @@ int main() {
           </div>
 
           <div class="form-group">
-            <label for="labModalEndDate">Submission End Date (Deadline) *</label>
+            <label for="labModalStartTime">Submission Start Time *</label>
+            <input type="time" id="labModalStartTime" class="form-control" value="09:00" required />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="labModalEndDate">Submission Due Date (Deadline) *</label>
             <input type="date" id="labModalEndDate" class="form-control" required />
+          </div>
+
+          <div class="form-group">
+            <label for="labModalEndTime">Submission Due Time *</label>
+            <input type="time" id="labModalEndTime" class="form-control" value="23:59" required />
           </div>
         </div>
 
@@ -11911,8 +11923,8 @@ int main() {
               </div>
               <div class="lab-card-title">${escapeHtml(lab.title || 'Practical Lab')}</div>
               <div class="lab-card-footer" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-                <span>📝 ${qCount} ${qCount === 1 ? 'Task' : 'Tasks'} • ${lab.total_marks || 0} pts</span>
-                <span>⏱️ ${lab.duration_minutes || 60}m</span>
+                <span>📝 ${qCount} ${qCount === 1 ? 'Task' : 'Tasks'} • ${(lab.total_marks !== undefined && lab.total_marks !== null) ? lab.total_marks : 0} pts</span>
+                <span>${(lab.start_date && lab.end_date) ? `📅 ${escapeHtml(lab.start_date)}${lab.start_time ? ' ' + escapeHtml(lab.start_time) : ''} → ${escapeHtml(lab.end_date)}${lab.end_time ? ' ' + escapeHtml(lab.end_time) : ''}` : `⏱️ ${lab.duration_minutes || 60}m`}</span>
               </div>
               <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border-subtle); display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem;">
                 <span style="font-weight: 700; color: ${submittedCount > 0 ? '#10b981' : 'var(--text-muted)'}; background: ${submittedCount > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.08)'}; padding: 2px 7px; border-radius: 4px; border: 1px solid ${submittedCount > 0 ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-subtle)'};">
@@ -11976,7 +11988,7 @@ int main() {
       }
 
       const questions = activeLab.questions || [];
-      const totalMarks = questions.reduce((acc, q) => acc + (parseInt(q.marks, 10) || 0), 0);
+      const totalMarks = (activeLab.total_marks !== undefined && activeLab.total_marks !== null) ? activeLab.total_marks : 0;
       const activeTeacherName = currentTeacher?.full_name || currentTeacher?.name || currentTeacher?.username || activeLab.teacher_name || 'Faculty Instructor';
       const activeLabSubs = currentLabSubmissions.filter(s => String(s.lab_id) === String(activeLab.id));
       const activeLabSubmittedCount = activeLabSubs.filter(s => s.status === 'SUBMITTED').length;
@@ -12021,7 +12033,7 @@ int main() {
 
           <!-- Lab Meta Badges -->
           <div class="lab-hero-meta">
-            <span class="lab-meta-item">${(activeLab.start_date && activeLab.end_date) ? `📅 Window: <strong>${escapeHtml(activeLab.start_date)}</strong> to <strong>${escapeHtml(activeLab.end_date)}</strong>` : `⏱️ ${activeLab.duration_minutes || 60} Minutes`}</span>
+            <span class="lab-meta-item">${(activeLab.start_date && activeLab.end_date) ? `📅 Window: <strong>${escapeHtml(activeLab.start_date)}${activeLab.start_time ? ' ' + escapeHtml(activeLab.start_time) : ''}</strong> to <strong>${escapeHtml(activeLab.end_date)}${activeLab.end_time ? ' ' + escapeHtml(activeLab.end_time) : ''}</strong>` : `⏱️ ${activeLab.duration_minutes || 60} Minutes`}</span>
             <span class="lab-meta-item">🎯 Total Marks: <strong>${totalMarks} pts</strong></span>
             <span class="lab-meta-item">📝 ${questions.length} Assigned Tasks</span>
             <span class="lab-meta-item" style="color: #10b981; font-weight: 700; background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35);">
@@ -12183,7 +12195,9 @@ int main() {
       const secInput = document.getElementById('labModalSection');
       const totalMarksInput = document.getElementById('labModalTotalMarks');
       const startDateInput = document.getElementById('labModalStartDate');
+      const startTimeInput = document.getElementById('labModalStartTime');
       const endDateInput = document.getElementById('labModalEndDate');
+      const endTimeInput = document.getElementById('labModalEndTime');
       const descInput = document.getElementById('labModalDescription');
 
       const toLocalYmd = (d) => {
@@ -12206,7 +12220,9 @@ int main() {
         secInput.value = currentLabClass ? currentLabClass.name : (currentQuiz?.class_section || '');
         if (totalMarksInput) totalMarksInput.value = '20';
         if (startDateInput) startDateInput.value = todayStr;
+        if (startTimeInput) startTimeInput.value = '09:00';
         if (endDateInput) endDateInput.value = nextWeekStr;
+        if (endTimeInput) endTimeInput.value = '23:59';
         descInput.value = '';
       } else {
         const lab = labsList.find(l => l.id === labId);
@@ -12220,7 +12236,9 @@ int main() {
         secInput.value = lab.class_section || '';
         if (totalMarksInput) totalMarksInput.value = (lab.total_marks !== undefined && lab.total_marks !== null) ? lab.total_marks : 20;
         if (startDateInput) startDateInput.value = lab.start_date || todayStr;
+        if (startTimeInput) startTimeInput.value = lab.start_time || '09:00';
         if (endDateInput) endDateInput.value = lab.end_date || nextWeekStr;
+        if (endTimeInput) endTimeInput.value = lab.end_time || '23:59';
         descInput.value = lab.description || '';
       }
 
@@ -12235,7 +12253,9 @@ int main() {
       const class_section = document.getElementById('labModalSection').value.trim();
       const total_marks = Math.max(1, parseInt(document.getElementById('labModalTotalMarks')?.value, 10) || 20);
       const start_date = (document.getElementById('labModalStartDate')?.value || '').trim();
+      const start_time = (document.getElementById('labModalStartTime')?.value || '00:00').trim();
       const end_date = (document.getElementById('labModalEndDate')?.value || '').trim();
+      const end_time = (document.getElementById('labModalEndTime')?.value || '23:59').trim();
       const description = document.getElementById('labModalDescription').value.trim();
 
       if (!lab_number || !title || !course_code) {
@@ -12243,11 +12263,11 @@ int main() {
         return;
       }
       if (!start_date || !end_date) {
-        alert('Please select both Submission Start Date and Submission End Date.');
+        alert('Please select both Submission Start Date and Submission Due Date.');
         return;
       }
-      if (end_date < start_date) {
-        alert('Submission End Date must be on or after the Start Date.');
+      if (`${end_date} ${end_time}` < `${start_date} ${start_time}`) {
+        alert('Submission Due Date & Time must be on or after the Start Date & Time.');
         return;
       }
 
@@ -12265,7 +12285,9 @@ int main() {
         class_section,
         total_marks,
         start_date,
+        start_time,
         end_date,
+        end_time,
         description,
         teacher_name: currentTeacher?.full_name || 'Course Instructor',
         teacher_username: currentTeacher?.username || '',
@@ -12729,8 +12751,8 @@ int main() {
               </div>
               <div class="lab-card-title">${escapeHtml(lab.title || 'Practical Lab')}</div>
               <div class="lab-card-footer" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-                <span>📝 ${qCount} ${qCount === 1 ? 'Task' : 'Tasks'} • ${lab.total_marks || 0} pts</span>
-                <span>⏱️ ${lab.duration_minutes || 60}m</span>
+                <span>📝 ${qCount} ${qCount === 1 ? 'Task' : 'Tasks'} • ${(lab.total_marks !== undefined && lab.total_marks !== null) ? lab.total_marks : 0} pts</span>
+                <span>${(lab.start_date && lab.end_date) ? `📅 ${escapeHtml(lab.start_date)}${lab.start_time ? ' ' + escapeHtml(lab.start_time) : ''} → ${escapeHtml(lab.end_date)}${lab.end_time ? ' ' + escapeHtml(lab.end_time) : ''}` : `⏱️ ${lab.duration_minutes || 60}m`}</span>
               </div>
               <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border-subtle); display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem;">
                 <span style="font-weight: 700; color: ${submittedCount > 0 ? '#10b981' : 'var(--text-muted)'}; background: ${submittedCount > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.08)'}; padding: 2px 7px; border-radius: 4px; border: 1px solid ${submittedCount > 0 ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-subtle)'};">
