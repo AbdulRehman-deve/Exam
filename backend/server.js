@@ -1779,9 +1779,6 @@ function syncQuestionToBankRecord(db, opts = {}) {
   const topic = detectTopicForBank(q, opts.fallback_topic);
   const cleanTitle = cleanQuestionTitle(String(q.title || '').trim()) ||
     (stmt.length > 60 ? (stmt.slice(0, 57) + '...') : stmt);
-  const parsedMarks = (q.marks !== undefined && q.marks !== null && q.marks !== '' && !isNaN(parseInt(q.marks, 10)))
-    ? Math.max(0, parseInt(q.marks, 10))
-    : 10;
   const sourceQId = (q.id !== undefined && q.id !== null) ? String(q.id) : '';
   const sourceId = opts.source_id ? String(opts.source_id) : '';
 
@@ -1828,7 +1825,6 @@ function syncQuestionToBankRecord(db, opts = {}) {
       title: cleanTitle || existing.title,
       type: normalizedType,
       statement: stmt,
-      marks: parsedMarks,
       starter_code: q.starter_code !== undefined ? q.starter_code : (existing.starter_code || ''),
       hints: String(q.hints || q.starter_text || existing.hints || '').trim(),
       options: Array.isArray(q.options) ? q.options : (existing.options || []),
@@ -1838,6 +1834,7 @@ function syncQuestionToBankRecord(db, opts = {}) {
       source_q_id: sourceQId || existing.source_q_id || '',
       updated_at: new Date().toISOString()
     };
+    delete updated.marks;
     const changed = JSON.stringify(existing) !== JSON.stringify(updated);
     db.question_bank[existingIdx] = updated;
     return changed;
@@ -1856,7 +1853,6 @@ function syncQuestionToBankRecord(db, opts = {}) {
     title: cleanTitle,
     type: normalizedType,
     statement: stmt,
-    marks: parsedMarks,
     starter_code: q.starter_code || '',
     hints: String(q.hints || q.starter_text || '').trim(),
     options: Array.isArray(q.options) ? q.options : [],
@@ -8611,9 +8607,6 @@ async function requestListener(req, res) {
       const existingIdx = db.question_bank.findIndex(q => q.id === qId);
       const classSection = resolveClassSectionForBank(payload.class_section || '', payload.course_code);
       const courseCode = normalizeBaseCourseCode(payload.course_code || 'CS-301', classSection);
-      const parsedMarks = (payload.marks !== undefined && payload.marks !== null && payload.marks !== '' && !isNaN(parseInt(payload.marks, 10)))
-        ? Math.max(0, parseInt(payload.marks, 10))
-        : 10;
 
       const item = stampTeacherOwnership({
         id: qId,
@@ -8628,7 +8621,6 @@ async function requestListener(req, res) {
         title: (payload.title || 'Practical Task').trim(),
         type: payload.type || 'coding',
         statement: (payload.statement || payload.question || '').trim(),
-        marks: parsedMarks,
         starter_code: payload.starter_code || '',
         options: payload.options || [],
         correct_index: parseInt(payload.correct_index, 10) || 0,
@@ -8646,7 +8638,9 @@ async function requestListener(req, res) {
       }
 
       if (existingIdx >= 0) {
-        db.question_bank[existingIdx] = { ...db.question_bank[existingIdx], ...item };
+        const mergedItem = { ...db.question_bank[existingIdx], ...item };
+        delete mergedItem.marks;
+        db.question_bank[existingIdx] = mergedItem;
       } else {
         db.question_bank.push(item);
       }

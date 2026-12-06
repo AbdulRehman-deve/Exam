@@ -2836,16 +2836,9 @@ int main() {
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="form-group">
-            <label for="qbEntryTitle">Question Title *</label>
-            <input type="text" id="qbEntryTitle" class="form-control" placeholder="e.g. In-Place Array Reversal" required />
-          </div>
-
-          <div class="form-group">
-            <label for="qbEntryMarks">Designated Marks (Points)</label>
-            <input type="number" id="qbEntryMarks" class="form-control" placeholder="10" min="0" max="100" />
-          </div>
+        <div class="form-group">
+          <label for="qbEntryTitle">Question Title *</label>
+          <input type="text" id="qbEntryTitle" class="form-control" placeholder="e.g. In-Place Array Reversal" required />
         </div>
 
         <div class="form-group">
@@ -14505,9 +14498,6 @@ int main() {
                           <span style="font-size: 0.74rem; background: rgba(99, 102, 241, 0.15); color: #818cf8; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
                             ${escapeHtml(q.course_code || currentLabSubject.code)} · ${escapeHtml(q.class_section || currentLabClass.name)}
                           </span>
-                          <span style="font-size: 0.74rem; color: var(--text-muted); background: var(--bg-card); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border-subtle);">
-                            🎯 ${q.marks !== undefined ? q.marks : 10} Points
-                          </span>
                           <span style="font-size: 0.72rem; color: var(--text-muted);">
                             ${sourceLabel}
                           </span>
@@ -15033,9 +15023,6 @@ int main() {
                           <span style="font-size: 0.74rem; background: rgba(99, 102, 241, 0.15); color: #818cf8; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
                             ${escapeHtml(q.course_code || 'CS-301')}${q.class_section ? ` · ${escapeHtml(q.class_section)}` : ''}
                           </span>
-                          <span style="font-size: 0.74rem; color: var(--text-muted); background: var(--bg-card); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border-subtle);">
-                            🎯 ${q.marks !== undefined ? q.marks : 10} Points
-                          </span>
                           <span style="font-size: 0.72rem; color: var(--text-muted);">
                             ${sourceLabel}
                           </span>
@@ -15190,8 +15177,6 @@ int main() {
       const topic = document.getElementById('qbEntryTopic').value.trim();
       const type = document.getElementById('qbEntryType').value;
       const title = document.getElementById('qbEntryTitle').value.trim();
-      const rawQbMarks = document.getElementById('qbEntryMarks').value;
-      const marks = (rawQbMarks !== '' && !isNaN(parseInt(rawQbMarks, 10))) ? Math.max(0, parseInt(rawQbMarks, 10)) : 10;
       const statement = document.getElementById('qbEntryStatement').value.trim();
       const hints = document.getElementById('qbEntryHints').value.trim();
       const starterCode = document.getElementById('qbEntryStarterCode').value;
@@ -15208,7 +15193,6 @@ int main() {
         topic: topic,
         type: type,
         title: title,
-        marks: marks,
         statement: statement,
         hints: hints,
         starter_code: starterCode,
@@ -15614,8 +15598,9 @@ int main() {
               ${qList.map(q => {
                 const isChecked = selectedImportQuestionIds.has(String(q.id));
                 const qType = q.type || 'coding';
-                const qMarks = (q.marks !== undefined && q.marks !== null) ? q.marks : 10;
                 const hasStarterCode = Boolean(q.starter_code && q.starter_code.trim());
+                const isQuizImport = currentImportTarget && currentImportTarget.type === 'quiz';
+                const defaultImportMarks = 5;
 
                 let typeBadge = '<span class="badge" style="background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan); font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(6, 182, 212, 0.25);">Coding</span>';
                 if (qType === 'mcq') {
@@ -15630,11 +15615,18 @@ int main() {
                       <input type="checkbox" id="qbImportItem_${q.id}" ${isChecked ? 'checked' : ''} style="cursor: pointer; width: 17px; height: 17px; accent-color: var(--primary-light); margin: 0;" onclick="event.stopPropagation(); toggleImportQuestionSelection('${q.id}', null, this.checked);" />
                     </div>
                     <div style="flex: 1; min-width: 0;">
-                      <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem;">
-                        ${typeBadge}
-                        <span class="qb-course-pill">${escapeHtml(q.course_code || 'CS-401')} · ${escapeHtml(q.class_section || 'BSAI-5B')}</span>
-                        <span class="qb-marks-pill"><strong>${qMarks} pts</strong></span>
-                        ${hasStarterCode ? '<span class="qb-starter-pill"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg> Code Included</span>' : ''}
+                      <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem; justify-content: space-between;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                          ${typeBadge}
+                          <span class="qb-course-pill">${escapeHtml(q.course_code || 'CS-401')} · ${escapeHtml(q.class_section || 'BSAI-5B')}</span>
+                          ${hasStarterCode ? '<span class="qb-starter-pill"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg> Code Included</span>' : ''}
+                        </div>
+                        ${isQuizImport ? `
+                          <label onclick="event.stopPropagation()" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 700; color: var(--primary-light); background: rgba(99, 102, 241, 0.1); padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(99, 102, 241, 0.25);">
+                            <span>Marks:</span>
+                            <input type="number" id="qbImportMarks_${q.id}" value="${defaultImportMarks}" min="1" max="100" onclick="event.stopPropagation()" oninput="updateImportSelectedCount()" style="width: 48px; padding: 2px 4px; font-size: 0.78rem; font-weight: 700; border: 1px solid var(--border-subtle); border-radius: 4px; background: var(--bg-card); color: var(--text-main); text-align: center;" />
+                          </label>
+                        ` : ''}
                       </div>
                       <div style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.3rem; line-height: 1.35;">
                         ${escapeHtml(cleanQuestionTitle(q.title) || `Task on ${q.topic}`)}
@@ -15864,19 +15856,18 @@ int main() {
       const selectAllCb = document.getElementById('qbImportSelectAll');
       const importBtn = document.getElementById('btnExecuteImportFromBank');
 
-      // Calculate total points for selected questions
+      const isQuizImport = currentImportTarget && currentImportTarget.type === 'quiz';
       let totalPoints = 0;
-      selectedImportQuestionIds.forEach(id => {
-        const q = questionBankData.find(x => String(x.id) === String(id));
-        if (q && q.marks !== undefined && q.marks !== null) {
-          totalPoints += Number(q.marks) || 0;
-        } else {
-          totalPoints += 10;
-        }
-      });
+      if (isQuizImport) {
+        selectedImportQuestionIds.forEach(id => {
+          const mEl = document.getElementById(`qbImportMarks_${id}`);
+          const mVal = mEl ? (parseInt(mEl.value, 10) || 5) : 5;
+          totalPoints += Math.max(1, mVal);
+        });
+      }
 
       const selCount = selectedImportQuestionIds.size;
-      const ptsBadge = selCount > 0 ? `<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 500;">(${totalPoints} pts)</span>` : '';
+      const ptsBadge = (isQuizImport && selCount > 0) ? `<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 500;">(${totalPoints} pts)</span>` : '';
 
       if (el) {
         el.innerHTML = `
@@ -15914,7 +15905,7 @@ int main() {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
-            Import ${selCount} Selected Question${selCount > 1 ? 's' : ''} (${totalPoints} pts)
+            Import ${selCount} Selected Question${selCount > 1 ? 's' : ''}${isQuizImport ? ` (${totalPoints} pts)` : ''}
           `;
           importBtn.style.opacity = '1';
           importBtn.style.pointerEvents = 'auto';
@@ -15964,7 +15955,7 @@ int main() {
               id: Date.now() + Math.floor(Math.random() * 9000 + 1000),
               title: cleanQuestionTitle(q.title) || `Task ${nextIdx}: ${q.topic}`,
               type: q.type === 'theory' ? 'theory' : (q.type === 'mcq' ? 'mcq' : 'coding'),
-              marks: (q.marks !== undefined && q.marks !== null) ? q.marks : 10,
+              marks: 0,
               statement: q.statement || '',
               hints: q.hints || '',
               starter_code: q.starter_code || '',
@@ -16003,10 +15994,12 @@ int main() {
           if (!currentQuiz.questions) currentQuiz.questions = [];
 
           questionsToImport.forEach(q => {
+            const mEl = document.getElementById(`qbImportMarks_${q.id}`);
+            const chosenMarks = mEl ? Math.max(1, parseInt(mEl.value, 10) || 5) : 5;
             currentQuiz.questions.push({
               id: Date.now() + Math.floor(Math.random() * 9000 + 1000),
               type: q.type || 'coding',
-              marks: (q.marks !== undefined && q.marks !== null) ? q.marks : 10,
+              marks: chosenMarks,
               question: cleanQuestionTitle(q.statement || q.title),
               starter_code: q.starter_code || '',
               starter_text: q.hints || '',
