@@ -9701,6 +9701,8 @@ int main() {
 
       // Reset state variables
       currentExamQuestionIndex = 0;
+      examToolStatesByQuestion = {};
+      activeExamTool = null;
       activeTargetCodingQuestionId = null;
       activeTargetCodingQuestionNum = null;
       screenLeaveTimestamp = null;
@@ -9712,32 +9714,36 @@ int main() {
       const totalMarks = (currentQuiz?.questions || []).reduce((sum, q) => sum + (parseInt(q.marks, 10) || 0), 0);
       document.getElementById('examTotalMarks').innerText = `Total Marks: ${totalMarks}`;
 
-      // Render Questions with Accordion
+      // Render Questions (Question 1 centered, no tool open by default)
       renderQuestions();
 
       // Show Exam Screen
       showScreen('screenExam');
 
-      // Initialize Default Office Productivity Tool (Microsoft Word)
-      try { selectExamTool('word'); } catch (e) { console.warn('Tool init warning:', e); }
+      // Keep Tools Pane closed on exam launch and show "Tools" label in navbar
+      try {
+        toggleToolsPane(false);
+        const navIconEl = document.getElementById('btnExamToolsIcon');
+        const navLabelEl = document.getElementById('btnExamToolsLabel');
+        if (navIconEl) navIconEl.innerText = '🛠️';
+        if (navLabelEl) navLabelEl.innerText = 'Tools';
+      } catch (e) {}
 
-      // Restore student-scoped Word draft & C++ gutter if resuming
+      // Ensure all tools start completely empty for a fresh question
       try {
         const wordDocEl = document.getElementById('wordEditorDoc');
-        const scopedWordKey = getScopedStudentStorageKey('exam_word', currentQuiz?.id || 'active');
-        const restoredWord = (currentQuiz && currentQuiz._restored_word_html) || localStorage.getItem(scopedWordKey);
-        if (wordDocEl && restoredWord && restoredWord.trim().length > 0) {
-          wordDocEl.innerHTML = restoredWord;
+        if (wordDocEl) {
+          wordDocEl.innerHTML = '';
           if (typeof updateWordStats === 'function') updateWordStats();
         }
         const cppEl = document.getElementById('devCppEditor');
         if (cppEl) {
-          const scopedCppKey = getScopedStudentStorageKey('exam_cpp', currentQuiz?.id || 'active');
-          const hasRestoredCpp = Boolean((currentQuiz && currentQuiz._restored_dev_cpp) || localStorage.getItem(scopedCppKey));
-          if (!hasRestoredCpp) cppEl.value = '';
+          cppEl.value = '';
           if (typeof updateExamDevCppGutter === 'function') updateExamDevCppGutter();
           if (typeof updateLineNumbers === 'function') updateLineNumbers();
         }
+        const termEl = document.getElementById('terminalOutput');
+        if (termEl) termEl.innerText = 'Dev-C++ 5.11 ready.';
       } catch (e) {}
 
       // Start or Resume Countdown Timer & Inactivity Watcher
@@ -9826,12 +9832,15 @@ int main() {
 
     // Select Tool from Dropdown or Switcher Tabs
     function selectExamTool(toolName) {
+      if (typeof saveCurrentQuestionToolState === 'function') saveCurrentQuestionToolState();
       activeExamTool = toolName;
       const dropdown = document.getElementById('examToolsDropdown');
       const chevron = document.getElementById('btnExamToolsChevron');
       if (dropdown) dropdown.style.display = 'none';
       if (chevron) chevron.style.transform = 'rotate(0deg)';
       if (typeof toggleToolsPane === 'function') toggleToolsPane(true);
+      const q = (currentQuiz?.questions || [])[currentExamQuestionIndex];
+      if (q && typeof loadQuestionToolState === 'function') loadQuestionToolState(q.id);
 
       ['ide', 'word', 'excel', 'powerpoint', 'visio'].forEach(t => {
         const tabBtn = document.getElementById(`tabTool_${t}`);
@@ -9904,6 +9913,10 @@ int main() {
           maxBtn.innerHTML = '⛶ Expand';
           maxBtn.title = 'Maximize Tool Workspace';
         }
+        const navIconEl = document.getElementById('btnExamToolsIcon');
+        const navLabelEl = document.getElementById('btnExamToolsLabel');
+        if (navIconEl) navIconEl.innerText = '🛠️';
+        if (navLabelEl) navLabelEl.innerText = 'Tools';
       } else {
         workspace.classList.remove('ide-collapsed');
       }
@@ -12220,6 +12233,66 @@ int main() {
     }
 
     let currentExamQuestionIndex = 0;
+    let examToolStatesByQuestion = {};
+
+    function saveCurrentQuestionToolState() {
+      const q = (currentQuiz?.questions || [])[currentExamQuestionIndex];
+      if (!q) return;
+      const qKey = String(q.id);
+      const cppEl = document.getElementById('devCppEditor');
+      const wordEl = document.getElementById('wordEditorDoc');
+      const prev = examToolStatesByQuestion[qKey] || {};
+      examToolStatesByQuestion[qKey] = {
+        ...prev,
+        ide: cppEl ? cppEl.value : (prev.ide || ''),
+        word: wordEl ? wordEl.innerHTML : (prev.word || '')
+      };
+    }
+
+    function loadQuestionToolState(qId) {
+      const qKey = String(qId);
+      const saved = examToolStatesByQuestion[qKey] || {};
+      const cppEl = document.getElementById('devCppEditor');
+      if (cppEl) {
+        const qObj = (currentQuiz?.questions || []).find(x => String(x.id) === qKey);
+        const fallbackAns = (qObj && qObj.type === 'coding' && studentAnswers[qId]) ? String(studentAnswers[qId]) : '';
+        cppEl.value = (saved.ide !== undefined) ? saved.ide : fallbackAns;
+        if (typeof updateExamDevCppGutter === 'function') updateExamDevCppGutter();
+        if (typeof updateLineNumbers === 'function') updateLineNumbers();
+      }
+      const wordEl = document.getElementById('wordEditorDoc');
+      if (wordEl) {
+        wordEl.innerHTML = (saved.word !== undefined) ? saved.word : '';
+        if (typeof updateWordStats === 'function') updateWordStats();
+      }
+      const termEl = document.getElementById('terminalOutput');
+      if (termEl) termEl.innerText = 'Dev-C++ 5.11 ready.';
+      if (typeof hideInlineTerminalStdin === 'function') hideInlineTerminalStdin('exam');
+    }
+
+    function autoInsertActiveToolIntoCurrentQuestion() {
+      const q = (currentQuiz?.questions || [])[currentExamQuestionIndex];
+      if (!q) return;
+      const qKey = String(q.id);
+      const cppEl = document.getElementById('devCppEditor');
+      const wordEl = document.getElementById('wordEditorDoc');
+      if (q.type === 'coding' && cppEl && cppEl.value.trim() !== '') {
+        const box = document.getElementById(`answer_coding_${q.id}`);
+        if (box) box.value = cppEl.value;
+        recordAnswer(q.id, cppEl.value);
+      } else if (q.type === 'theory') {
+        const wordText = wordEl ? wordEl.innerText.trim() : '';
+        const box = document.getElementById(`answer_theory_${q.id}`);
+        if (activeExamTool === 'word' && wordText) {
+          if (box) box.value = wordText;
+          recordAnswer(q.id, wordText);
+        } else if (activeExamTool === 'ide' && cppEl && cppEl.value.trim() !== '') {
+          if (box) box.value = cppEl.value;
+          recordAnswer(q.id, cppEl.value);
+        }
+      }
+      saveCurrentQuestionToolState();
+    }
 
     function updateExamQuestionNavBar() {
       const questions = currentQuiz?.questions || [];
@@ -12255,16 +12328,20 @@ int main() {
     }
 
     function goToPrevExamQuestion() {
+      saveCurrentQuestionToolState();
       syncActiveQuestionInputToMemory();
       if (currentExamQuestionIndex > 0) {
         currentExamQuestionIndex -= 1;
         renderQuestions();
+        const prevQ = (currentQuiz?.questions || [])[currentExamQuestionIndex];
+        if (prevQ) loadQuestionToolState(prevQ.id);
         const pane = document.getElementById('examPaperPane');
         if (pane) pane.scrollTo({ top: 0, behavior: 'smooth' });
       }
     }
 
     function saveAndGoToNextExamQuestion() {
+      autoInsertActiveToolIntoCurrentQuestion();
       syncActiveQuestionInputToMemory();
       if (typeof sendHeartbeatAndSave === 'function') {
         sendHeartbeatAndSave().catch(() => {});
@@ -12273,6 +12350,8 @@ int main() {
       if (currentExamQuestionIndex < questions.length - 1) {
         currentExamQuestionIndex += 1;
         renderQuestions();
+        const nextQ = questions[currentExamQuestionIndex];
+        if (nextQ) loadQuestionToolState(nextQ.id);
         const pane = document.getElementById('examPaperPane');
         if (pane) pane.scrollTo({ top: 0, behavior: 'smooth' });
         showFloatingExamToast(`💾 Saved! Moved to Question ${currentExamQuestionIndex + 1} of ${questions.length}.`, 'success');
