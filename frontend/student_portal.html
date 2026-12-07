@@ -3386,13 +3386,17 @@ Press any key to continue . . .</div>
 
       <!-- Modal Footer Action -->
       <div
-        style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; border-top: 1px solid var(--border-subtle); padding-top: 0.75rem;">
+        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; border-top: 1px solid var(--border-subtle); padding-top: 0.75rem;">
         <span id="labIdeStatusMsg"
           style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-code);">Ready</span>
-        <div style="display: flex; gap: 0.5rem;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="labDevCppSave()"
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <button type="button" id="btnLabPrevQuestion" class="btn btn-outline btn-sm" onclick="labIdePrevQuestion()"
+            style="padding: 6px 16px; font-weight: 600;">
+            ⬅️ Previous
+          </button>
+          <button type="button" id="btnLabSaveAndNext" class="btn btn-primary btn-sm" onclick="labIdeSaveAndNext()"
             style="padding: 6px 22px; font-weight: 600;">
-            💾 Save
+            💾 Save &amp; Next ➡️
           </button>
         </div>
       </div>
@@ -5162,7 +5166,7 @@ int main() {
             difficulty: 'faculty',
             difficulty_label: `🎯 ${(q.marks !== undefined && q.marks !== null) ? q.marks : 10} Marks`,
             marks: (q.marks !== undefined && q.marks !== null) ? q.marks : 10,
-            description: q.description || q.question || 'Dev-C++ practical implementation.',
+            description: q.description || q.statement || q.question || 'Dev-C++ practical implementation.',
             sample_input: q.sample_input || '',
             sample_output: q.sample_output || '',
             starter_code: q.starter_code || `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Task: ${cleanQuestionTitle(q.title) || 'Practical Task'}\n    return 0;\n}`
@@ -6317,9 +6321,78 @@ int main() {
       }
     }
 
+    function getLabWorkspaceQuestionsList() {
+      if (studentCurrentLab && Array.isArray(studentCurrentLab.questions) && studentCurrentLab.questions.length > 0) {
+        return studentCurrentLab.questions.map((q, idx) => {
+          const qId = q.id || `lab-${studentCurrentLab.id}-q${idx}`;
+          const indexed = allLabQuestions.find(item => String(item.id) === String(qId));
+          if (indexed) return indexed;
+          return {
+            id: qId,
+            lab_id: studentCurrentLab.id,
+            lab_number: studentCurrentLab.lab_number || 'Lab',
+            title: cleanQuestionTitle(q.title) || `Question ${idx + 1}`,
+            description: q.description || q.statement || q.question || 'Dev-C++ practical implementation.',
+            starter_code: q.starter_code || ''
+          };
+        });
+      }
+      return allLabQuestions || [];
+    }
+
+    function updateLabWorkspaceNavButtons(qIndex, totalCount) {
+      const prevBtn = document.getElementById('btnLabPrevQuestion');
+      const nextBtn = document.getElementById('btnLabSaveAndNext');
+      if (prevBtn) {
+        prevBtn.disabled = qIndex <= 0;
+        prevBtn.style.opacity = qIndex <= 0 ? '0.5' : '1';
+      }
+      if (nextBtn) {
+        const isLast = totalCount <= 1 || qIndex >= totalCount - 1;
+        nextBtn.innerHTML = isLast ? '💾 Save' : '💾 Save &amp; Next ➡️';
+      }
+    }
+
+    async function labIdePrevQuestion() {
+      const qList = getLabWorkspaceQuestionsList();
+      if (!qList.length || !activeLabForIde) return;
+      const curIdx = qList.findIndex(q => String(q.id) === String(activeLabForIde.id));
+      if (curIdx <= 0) return;
+
+      const editor = document.getElementById('labDevCppEditor');
+      if (editor) {
+        if (labAutoSaveDebounceTimer) clearTimeout(labAutoSaveDebounceTimer);
+        const code = editor.value;
+        try {
+          localStorage.setItem(getScopedStudentStorageKey('nigraan_lab_saved', activeLabForIde.id), code);
+        } catch (e) {}
+        await saveLabProgressToServer(code, { silent: true });
+      }
+      await openLabIdeModal(qList[curIdx - 1].id);
+    }
+
+    async function labIdeSaveAndNext() {
+      const qList = getLabWorkspaceQuestionsList();
+      if (!activeLabForIde) {
+        closeLabIdeModal();
+        return;
+      }
+      await labDevCppSave();
+      const curIdx = qList.findIndex(q => String(q.id) === String(activeLabForIde.id));
+      const isLast = qList.length <= 1 || curIdx < 0 || curIdx >= qList.length - 1;
+      if (isLast) {
+        closeLabIdeModal();
+      } else {
+        await openLabIdeModal(qList[curIdx + 1].id);
+      }
+    }
+
     // Open Interactive Lab Dev-C++ Modal
     async function openLabIdeModal(labId) {
-      const lab = allLabQuestions.find(l => l.id === labId) || allLabQuestions[0];
+      const qList = getLabWorkspaceQuestionsList();
+      let qIdx = qList.findIndex(l => String(l.id) === String(labId));
+      if (qIdx < 0) qIdx = 0;
+      const lab = qList[qIdx] || allLabQuestions.find(l => String(l.id) === String(labId)) || allLabQuestions[0];
       activeLabForIde = lab;
 
       const modal = document.getElementById('labIdeModal');
@@ -6329,8 +6402,11 @@ int main() {
       const term = document.getElementById('labTerminalOutput');
       const statusEl = document.getElementById('labIdeStatusMsg');
 
-      if (badge && lab) badge.innerText = `${lab.lab_number || 'Lab Task'}: ${lab.title}`;
-      if (promptEl && lab) promptEl.innerText = `${lab.description || 'Dev-C++ 5.11 Practice'}`;
+      const totalQ = qList.length || 1;
+      const displayIdx = (qIdx >= 0 ? qIdx : 0) + 1;
+      if (badge && lab) badge.innerText = `Question ${displayIdx} of ${totalQ}: ${lab.title}`;
+      if (promptEl && lab) promptEl.innerText = `${lab.description || lab.statement || lab.question || 'Dev-C++ 5.11 Practice'}`;
+      updateLabWorkspaceNavButtons(qIdx >= 0 ? qIdx : 0, totalQ);
 
       let savedCode = null;
       if (lab && lab.id) {
@@ -6343,7 +6419,7 @@ int main() {
       }
 
       if (editor) {
-        editor.value = savedCode ? savedCode : '';
+        editor.value = (typeof savedCode === 'string' && savedCode.length > 0) ? savedCode : '';
         editor.onpaste = handleLabIdePaste;
         editor.oncontextmenu = handleLabIdeContextMenu;
         editor.onkeydown = handleLabIdeKeydown;
@@ -6351,13 +6427,13 @@ int main() {
         syncLabGutterScroll();
       }
       if (statusEl) {
-        statusEl.innerText = savedCode
-          ? `Workspace restored with saved work: [${lab.title}]`
-          : `Workspace loaded: [${lab ? lab.title : 'C++ Workspace'}]`;
+        statusEl.innerText = (typeof savedCode === 'string' && savedCode.length > 0)
+          ? `Question ${displayIdx}/${totalQ} restored with saved code`
+          : `Question ${displayIdx}/${totalQ} ready (Blank Workspace)`;
       }
 
       if (term) {
-        term.innerText = `--------------------------------\nCompilation Results:\nDev-C++ 5.11 GCC 4.9.2 (64-bit Release) Workspace\nLoaded Lab: ${lab ? lab.title : 'main.cpp'}\nClick [⚡ Compile & Run (F11)] to test.\n--------------------------------`;
+        term.innerText = `--------------------------------\nCompilation Results:\nDev-C++ 5.11 GCC 4.9.2 (64-bit Release) Workspace\nLoaded Question ${displayIdx} of ${totalQ}: ${lab ? lab.title : 'main.cpp'}\nClick [⚡ Compile & Run (F11)] to test.\n--------------------------------`;
       }
 
       if (modal) modal.classList.add('active');
