@@ -16204,14 +16204,15 @@ int main() {
     }
 
     setInterval(() => {
+      if (document.hidden) return;
       const isSurv = document.getElementById('tabSurveillance')?.classList.contains('active');
       const isLiveNow = hasAnyLiveExamWindowNow();
-      const minIntervalMs = (isSurv && isLiveNow) ? 28000 : (isSurv ? 85000 : 115000);
+      const minIntervalMs = (isSurv && isLiveNow) ? 30000 : (isSurv ? 180000 : 300000);
       if (Date.now() - lastTeacherPollCompletedTs < minIntervalMs) return;
       fetchTeacherData(false);
     }, 30000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 45000)) {
+      if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 60000)) {
         fetchTeacherData(false);
       }
     });

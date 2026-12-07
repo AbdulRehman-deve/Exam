@@ -5,7 +5,7 @@
   "outputDirectory": "frontend",
   "functions": {
     "api/index.js": {
-      "excludeFiles": "{frontend/**,backend/uploads/**,mongodb_data/**,tests/**,scripts/**}"
+      "excludeFiles": "{frontend/**,backend/uploads/**,backend/backups/**,mongodb_data/**,tests/**,scripts/**,postman/**,docs/**,*.md}"
     }
   },
   "headers": [

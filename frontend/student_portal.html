@@ -6767,6 +6767,7 @@ int main() {
         if (document.hidden) return;
         if (!studentSession || !studentSession.student_id) return;
         const examScreen = document.getElementById('screenExam');
+        if (document.hidden) return;
         const isInExam = examScreen && examScreen.classList.contains('active');
         if (isInExam) return; // In-exam interval handles active exam telemetry
 
@@ -6794,7 +6795,7 @@ int main() {
         }).catch(() => {});
       };
       ping();
-      studentPortalHeartbeatInterval = setInterval(ping, 120000);
+      studentPortalHeartbeatInterval = setInterval(ping, 240000);
     }
 
     // Sign out of current student workstation session
@@ -9800,7 +9801,7 @@ int main() {
 
       // Auto-save & telemetry sync interval (every 45 seconds; localStorage still saves on every keystroke)
       if (autoSaveInterval) clearInterval(autoSaveInterval);
-      autoSaveInterval = setInterval(sendHeartbeatAndSave, 45000);
+      autoSaveInterval = setInterval(sendHeartbeatAndSave, 60000);
 
       // Attach unload/pagehide draft preservation so sudden close/refresh never loses work
       attachExamUnloadDraftSaver();

@@ -1277,7 +1277,7 @@ function writeDB(data, options = {}) {
       inMemoryDbCache = data;
     }
     const now = Date.now();
-    const shouldSkipDisk = Boolean(process.env.VERCEL && options.deferDiskWrite && (now - lastDiskWriteTs < 15000));
+    const shouldSkipDisk = Boolean(process.env.VERCEL && !options.forceDiskWrite && (now - lastDiskWriteTs < 60000));
     if (!shouldSkipDisk) {
       const serialized = process.env.VERCEL ? JSON.stringify(data) : JSON.stringify(data, null, 2);
       const written = new Set();
@@ -2615,8 +2615,10 @@ function sendJSON(res, statusCode, data, options = {}) {
     headers['Expires'] = '0';
   }
 
+  // On Vercel, Edge CDN handles Brotli/Gzip compression outside the serverless function;
+  // skipping in-process zlib.gzipSync saves significant Fluid Active CPU per invocation.
   const acceptEnc = String((req && req.headers && req.headers['accept-encoding']) || '');
-  if (acceptEnc.includes('gzip') && Buffer.byteLength(bodyStr) > 1024) {
+  if (!process.env.VERCEL && acceptEnc.includes('gzip') && Buffer.byteLength(bodyStr) > 1024) {
     try {
       const gz = zlib.gzipSync(bodyStr, { level: 6 });
       headers['Content-Encoding'] = 'gzip';
