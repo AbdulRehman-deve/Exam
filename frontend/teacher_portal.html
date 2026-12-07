@@ -14458,7 +14458,7 @@
         if (res.ok) {
           const data = await res.json();
           if (data.success) {
-            const count = data.total || (data.questions ? data.questions.length : 0);
+            const count = Array.isArray(data.questions) ? data.questions.length : (data.total || 0);
             const hubBadge = document.getElementById('classHubQBCount');
             if (hubBadge) hubBadge.innerText = `${count} ${count === 1 ? 'Question' : 'Questions'}`;
           }
@@ -14508,7 +14508,7 @@
 
       if (fetchFresh) {
         try {
-          const res = await fetch(`/api/question-bank?course_code=${encodeURIComponent(currentLabSubject.code)}&class_section=${encodeURIComponent(currentLabClass.name)}`);
+          const res = await fetch(`/api/question-bank?course_code=${encodeURIComponent(currentLabSubject.code)}&class_section=${encodeURIComponent(currentLabClass.name)}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
             if (data.success) {
@@ -14521,9 +14521,11 @@
         }
       }
 
-      // Update Sub-Tab badge
+      // Update Sub-Tab badge & outside Class Hub pill atomically from exact same list
       const subBadge = document.getElementById('classSubTabQBCount');
       if (subBadge) subBadge.innerText = classQbData.length;
+      const hubBadge = document.getElementById('classHubQBCount');
+      if (hubBadge) hubBadge.innerText = `${classQbData.length} ${classQbData.length === 1 ? 'Question' : 'Questions'}`;
 
       // Populate Topics dropdown with exact folder counts for this Class & Subject
       const topicSelect = document.getElementById('classQbFilterTopic');
