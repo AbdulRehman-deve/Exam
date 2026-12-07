@@ -13098,10 +13098,8 @@
       // Helper to strictly fetch submission belonging to the selected active lab ONLY
       const getStudentLabSubmission = (sId) => {
         if (!activeLab) return null;
-        return currentLabSubmissions.find(subm =>
-          String(subm.lab_id || '') === String(activeLab.id || '') &&
-          subm.student_id && subm.student_id.toUpperCase() === sId.toUpperCase()
-        ) || null;
+        const stObj = (currentClassStudents || []).find(st => String(st.student_id || '').toUpperCase() === String(sId || '').toUpperCase()) || { student_id: sId };
+        return findMatchingLabSubmission(activeLab.id, stObj);
       };
 
       // Normalize roster & sync all UI counters atomically from the exact same source list
@@ -14088,15 +14086,49 @@
       await executeRemoveStudents([studentId], true);
     }
 
-    function openStudentLabDossier(studentId) {
+    function findMatchingLabSubmission(labId, studentOrId) {
+      if (!labId) return null;
+      const st = (typeof studentOrId === 'object' && studentOrId) ? studentOrId : { student_id: studentOrId };
+      const targetId = String(st.student_id || '').trim().toUpperCase();
+      const targetRoll = String(st.roll_no || st.registration_number || st.student_id || '').trim().toUpperCase();
+      const targetEmail = String(st.email || '').trim().toLowerCase();
+      const targetNum = targetId.replace(/^[A-Z]+-?/, '');
+
+      const pool = [...(currentLabSubmissions || []), ...(typeof allLabSubmissions !== 'undefined' && Array.isArray(allLabSubmissions) ? allLabSubmissions : [])];
+      const labSubs = pool.filter(s => s && String(s.lab_id || '') === String(labId));
+
+      return (
+        labSubs.find(s => s.student_id && String(s.student_id).trim().toUpperCase() === targetId) ||
+        labSubs.find(s => s.student_roll && String(s.student_roll).trim().toUpperCase() === targetRoll) ||
+        (targetEmail ? labSubs.find(s => s.student_email && String(s.student_email).trim().toLowerCase() === targetEmail) : null) ||
+        (targetNum ? labSubs.find(s => {
+          const sId = String(s.student_id || '').trim().toUpperCase();
+          const sRoll = String(s.student_roll || '').trim().toUpperCase();
+          return sId.replace(/^[A-Z]+-?/, '') === targetNum || sRoll.replace(/^[A-Z]+-?/, '') === targetNum;
+        }) : null) ||
+        null
+      );
+    }
+
+    async function openStudentLabDossier(studentId) {
       const student = currentClassStudents.find(s => s.student_id === studentId);
       if (!student) return;
 
       const activeLab = labsList.find(l => l.id === activeLabId);
-      const sub = activeLab ? currentLabSubmissions.find(s =>
-        String(s.lab_id || '') === String(activeLab.id || '') &&
-        s.student_id && s.student_id.toUpperCase() === studentId.toUpperCase()
-      ) : null;
+      if (activeLab && activeLab.id) {
+        try {
+          const freshRes = await fetch(`/api/labs/submissions?lab_id=${encodeURIComponent(activeLab.id)}&t=${Date.now()}`, { cache: 'no-store' });
+          if (freshRes.ok) {
+            const freshData = await freshRes.json();
+            if (freshData && freshData.success && Array.isArray(freshData.submissions)) {
+              const otherSubs = (currentLabSubmissions || []).filter(s => String(s.lab_id || '') !== String(activeLab.id));
+              currentLabSubmissions = [...freshData.submissions, ...otherSubs];
+            }
+          }
+        } catch (e) {}
+      }
+
+      const sub = activeLab ? findMatchingLabSubmission(activeLab.id, student) : null;
 
       const nameEl = document.getElementById('dossierStudentName');
       const metaEl = document.getElementById('dossierLabMeta');
@@ -14144,7 +14176,7 @@
               No questions found for this lab module.
             </div>
           ` : questions.map((q, idx) => {
-          const qProg = qProgress[String(q.id)] || qProgress[q.id] || qProgress[String(idx + 1)] || qProgress[String(idx)];
+          const qProg = qProgress[String(q.id)] || qProgress[q.id] || (activeLab ? qProgress[`lab-${activeLab.id}-q${idx}`] : null) || qProgress[String(idx + 1)] || qProgress[String(idx)] || Object.values(qProgress).find(v => v && q.title && String(v.question_title || '').trim().toLowerCase() === String(q.title).trim().toLowerCase());
           const isSaved = !!qProg;
           const code = qProg?.code || '// Candidate has not saved solution for this task yet.';
           const savedTime = qProg?.saved_at || 'Not saved yet';
