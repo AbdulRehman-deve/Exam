@@ -16335,7 +16335,7 @@
       if (!currentTeacher) return false;
       const lastAct = getTeacherLastActivityTs();
       if (lastAct > 0 && (Date.now() - lastAct >= TEACHER_INACTIVITY_TIMEOUT_MS)) {
-        logoutTeacher('⏳ Logged out automatically after 1 hour of inactivity. Please sign in again.');
+        logoutTeacher();
         return true;
       }
       return false;
