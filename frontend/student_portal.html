@@ -9636,6 +9636,8 @@ int main() {
       });
       if (existingSub) {
         alert(`You have already completed and submitted this examination (${currentQuiz.title}). You can view your answers, grades, and download your official PDF dossier.`);
+        return;
+      }
       // Reset proctoring violations for this fresh assessment attempt
       studentViolationLogs = [];
       violationCount = 0;
@@ -13508,12 +13510,13 @@ int main() {
         // 1-Hour Inactivity Auto-Logout for Student Portal
         const STUDENT_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
         let lastStudentActivityMemTs = Date.now();
-        function recordStudentActivity(force = false) {
-          if (!studentSession) return;
-          const now = Date.now();
-          if (!force && (now - lastStudentActivityMemTs < 5000)) return;
-          lastStudentActivityMemTs = now;
-          try { localStorage.setItem('nigraan_student_last_activity', String(now)); } catch (_) {}
+        function getStudentLastActivityTs() {
+          let lastAct = lastStudentActivityMemTs;
+          try {
+            const stored = parseInt(localStorage.getItem('nigraan_student_last_activity') || '0', 10);
+            if (stored > lastAct) lastAct = stored;
+          } catch (_) {}
+          return lastAct;
         }
         function forceStudentInactivityLogout() {
           if (!studentSession) return;
@@ -13545,20 +13548,28 @@ int main() {
           }
         }
         function checkStudentInactivityTimeout() {
-          if (!studentSession) return;
-          let lastAct = lastStudentActivityMemTs;
-          try {
-            const stored = parseInt(localStorage.getItem('nigraan_student_last_activity') || '0', 10);
-            if (stored > lastAct) lastAct = stored;
-          } catch (_) {}
+          if (!studentSession) return false;
+          const lastAct = getStudentLastActivityTs();
           if (lastAct > 0 && (Date.now() - lastAct >= STUDENT_INACTIVITY_TIMEOUT_MS)) {
             forceStudentInactivityLogout();
+            return true;
           }
+          return false;
+        }
+        function recordStudentActivity(force = false) {
+          if (!studentSession) return;
+          // Check expiry BEFORE resetting timestamp so returning after 1h+ logs out instead of resetting the timer!
+          if (!force && checkStudentInactivityTimeout()) return;
+          const now = Date.now();
+          if (!force && (now - lastStudentActivityMemTs < 5000)) return;
+          lastStudentActivityMemTs = now;
+          try { localStorage.setItem('nigraan_student_last_activity', String(now)); } catch (_) {}
         }
         ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(evt => {
           document.addEventListener(evt, () => recordStudentActivity(false), { passive: true });
         });
-        setInterval(checkStudentInactivityTimeout, 30000);
+        setInterval(checkStudentInactivityTimeout, 15000);
+        window.addEventListener('focus', checkStudentInactivityTimeout);
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) checkStudentInactivityTimeout();
         });

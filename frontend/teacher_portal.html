@@ -16242,28 +16242,37 @@ int main() {
     // 1-Hour Inactivity Auto-Logout for Teacher Portal
     const TEACHER_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
     let lastTeacherActivityMemTs = Date.now();
-    function recordTeacherActivity(force = false) {
-      if (!currentTeacher) return;
-      const now = Date.now();
-      if (!force && (now - lastTeacherActivityMemTs < 5000)) return;
-      lastTeacherActivityMemTs = now;
-      try { localStorage.setItem('nigraan_teacher_last_activity', String(now)); } catch (_) {}
-    }
-    function checkTeacherInactivityTimeout() {
-      if (!currentTeacher) return;
+    function getTeacherLastActivityTs() {
       let lastAct = lastTeacherActivityMemTs;
       try {
         const stored = parseInt(localStorage.getItem('nigraan_teacher_last_activity') || '0', 10);
         if (stored > lastAct) lastAct = stored;
       } catch (_) {}
+      return lastAct;
+    }
+    function checkTeacherInactivityTimeout() {
+      if (!currentTeacher) return false;
+      const lastAct = getTeacherLastActivityTs();
       if (lastAct > 0 && (Date.now() - lastAct >= TEACHER_INACTIVITY_TIMEOUT_MS)) {
         logoutTeacher('⏳ Logged out automatically after 1 hour of inactivity. Please sign in again.');
+        return true;
       }
+      return false;
+    }
+    function recordTeacherActivity(force = false) {
+      if (!currentTeacher) return;
+      // Check expiry BEFORE resetting timestamp so returning after 1h+ logs out instead of resetting the timer!
+      if (!force && checkTeacherInactivityTimeout()) return;
+      const now = Date.now();
+      if (!force && (now - lastTeacherActivityMemTs < 5000)) return;
+      lastTeacherActivityMemTs = now;
+      try { localStorage.setItem('nigraan_teacher_last_activity', String(now)); } catch (_) {}
     }
     ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(evt => {
       document.addEventListener(evt, () => recordTeacherActivity(false), { passive: true });
     });
-    setInterval(checkTeacherInactivityTimeout, 30000);
+    setInterval(checkTeacherInactivityTimeout, 15000);
+    window.addEventListener('focus', checkTeacherInactivityTimeout);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) checkTeacherInactivityTimeout();
     });
