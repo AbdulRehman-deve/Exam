@@ -6596,7 +6596,8 @@ int main() {
           data = { success: false, message: 'Server responded with status ' + res.status };
         }
         if (data.success) {
-          showFloatingExamToast(`✅ "${lab.title}" successfully submitted to instructor!`, 'success');
+          closeLabIdeModal();
+          showFloatingExamToast(`🎉 Congratulations! Your lab "${lab.title}" has been submitted!`, 'success');
           const statusEl = document.getElementById('labIdeStatusMsg');
           if (statusEl) statusEl.innerText = `✅ Submitted at ${new Date().toLocaleTimeString()}`;
           if (data && data.submission) {
@@ -6615,7 +6616,13 @@ int main() {
             saveCachedStudentExamHistory(studentHistoryRecords, studentSubjectSummaries, null);
             syncStudentHistoryToServer(studentHistoryRecords);
           }
-          await loadStudentExamHistory(true);
+          loadStudentExamHistory(true).catch(() => {});
+          await nigraanAlert(
+            `Congratulations! Your lab "${lab.title}" has been successfully submitted and registered with your instructor.`,
+            '🎉 Lab Submitted',
+            '🎉',
+            'OK'
+          );
         } else {
           alert(data.message || 'Error submitting lab');
         }
