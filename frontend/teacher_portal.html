@@ -3334,6 +3334,26 @@ int main() {
       return true;
     }
 
+    function getExactScopedSubmissionsCount() {
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      if (!allClasses.length) return 0;
+      const teacherSubs = typeof getTeacherSubmissions === 'function' ? getTeacherSubmissions() : (submissionsList || []);
+      const teacherLabSubs = typeof getTeacherLabSubmissions === 'function' ? getTeacherLabSubmissions() : (allLabSubmissions || []);
+      const allCombinedSubs = [...teacherSubs, ...teacherLabSubs];
+      const classNamesSet = new Set(allClasses.map(c => (c.name || '').trim().toUpperCase()).filter(Boolean));
+      const seenIds = new Set();
+      let count = 0;
+      allCombinedSubs.forEach((s, idx) => {
+        const sec = (typeof getSubmissionSection === 'function' ? getSubmissionSection(s) : (s.section || s.class_section || '')).trim().toUpperCase();
+        if (!sec || !classNamesSet.has(sec)) return;
+        const uid = String(s.id || s._id || `${s.student_id || ''}_${s.quiz_id || s.lab_id || ''}_${idx}`);
+        if (seenIds.has(uid)) return;
+        seenIds.add(uid);
+        count++;
+      });
+      return count;
+    }
+
     function getTeacherSubmissions() {
       return (submissionsList || []).filter(s => isSubmissionInTeacherScope(s, false));
     }
@@ -5515,7 +5535,7 @@ int main() {
       if (statMarks) statMarks.innerText = `${totalMarks} pts`;
 
       const subBadge = document.getElementById('submissionsCountBadge');
-      if (subBadge) subBadge.innerText = allTeacherSubs.length;
+      if (subBadge) subBadge.innerText = getExactScopedSubmissionsCount();
 
       const labsBadge = document.getElementById('labsCountBadge');
       const teacherLabs = getTeacherLabs();
@@ -8414,6 +8434,8 @@ int main() {
         const totalConductedAssessments = perClassStats.reduce((acc, item) => acc + item.totalAssessments, 0);
         const classScopedSubs = perClassStats.flatMap(item => item.clsSubs);
         const overallMetrics = computeSubmissionMetrics(classScopedSubs, 50, maxMarksMap);
+        const subBadge = document.getElementById('submissionsCountBadge');
+        if (subBadge) subBadge.innerText = overallMetrics.total;
 
         analyticsEl.innerHTML = [
           renderSubKpiTile({
