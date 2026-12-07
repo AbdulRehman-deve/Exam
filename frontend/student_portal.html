@@ -9636,10 +9636,6 @@ int main() {
       });
       if (existingSub) {
         alert(`You have already completed and submitted this examination (${currentQuiz.title}). You can view your answers, grades, and download your official PDF dossier.`);
-        openStudentSubmissionModal(existingSub.id);
-        return;
-      }
-
       // Reset proctoring violations for this fresh assessment attempt
       studentViolationLogs = [];
       violationCount = 0;
