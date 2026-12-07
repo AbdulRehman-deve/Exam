@@ -6586,6 +6586,19 @@ int main() {
       return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     }
 
+    function getCurrentLocalScheduleDefaults(durationMins = 60) {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const todayYmd = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const startHm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const endDateObj = new Date(now.getTime() + (Math.max(20, parseInt(durationMins, 10) || 60) * 60000));
+      let endHm = `${pad(endDateObj.getHours())}:${pad(endDateObj.getMinutes())}`;
+      if (endDateObj.getDate() !== now.getDate()) {
+        endHm = '23:59';
+      }
+      return { todayYmd, startHm, endHm };
+    }
+
     function onExamScheduleChange() {
       const dInput = document.getElementById('examDate');
       const sInput = document.getElementById('examStartTime');
@@ -6594,6 +6607,9 @@ int main() {
       const dVal = (dInput?.value || '').trim();
       const sVal = (sInput?.value || '').trim();
       const eVal = (eInput?.value || '').trim();
+
+      const { todayYmd, startHm: nowHm } = getCurrentLocalScheduleDefaults(60);
+      if (dInput) dInput.min = todayYmd;
 
       const activeEl = document.activeElement;
 
@@ -6618,6 +6634,11 @@ int main() {
       const summaryIcon = document.getElementById('examScheduleIcon');
       const syncBtn = document.getElementById('btnSyncScheduleToDuration');
 
+      if (dInput) dInput.style.borderColor = '';
+      if (sInput) sInput.style.borderColor = '';
+      if (eInput) eInput.style.borderColor = '';
+      if (summaryBanner) summaryBanner.style.background = '';
+
       if (!sVal && !eVal && !dVal) {
         if (summaryBanner) summaryBanner.style.borderColor = 'rgba(99, 102, 241, 0.2)';
         if (summaryText) {
@@ -6625,6 +6646,37 @@ int main() {
           summaryText.innerText = 'No strict schedule set (Open-access testing window). Set Date & Times to enforce strict start/cutoff.';
         }
         if (summaryIcon) summaryIcon.innerText = '⏳';
+        if (syncBtn) syncBtn.style.display = 'none';
+        return;
+      }
+
+      const dateFormatted = dVal ? formatDatePretty(dVal) : 'Scheduled Date';
+      if (dVal && dVal < todayYmd) {
+        if (dInput) dInput.style.borderColor = '#ef4444';
+        if (summaryBanner) {
+          summaryBanner.style.borderColor = '#ef4444';
+          summaryBanner.style.background = 'rgba(239, 68, 68, 0.1)';
+        }
+        if (summaryIcon) summaryIcon.innerText = '⛔';
+        if (summaryText) {
+          summaryText.style.color = '#ef4444';
+          summaryText.innerHTML = `<strong>Previous Date Not Allowed:</strong> Selected date (${dateFormatted}) is in the past. Please choose today (${formatDatePretty(todayYmd)}) or a future date.`;
+        }
+        if (syncBtn) syncBtn.style.display = 'none';
+        return;
+      }
+
+      if (dVal === todayYmd && sVal && sVal < nowHm) {
+        if (sInput) sInput.style.borderColor = '#ef4444';
+        if (summaryBanner) {
+          summaryBanner.style.borderColor = '#ef4444';
+          summaryBanner.style.background = 'rgba(239, 68, 68, 0.1)';
+        }
+        if (summaryIcon) summaryIcon.innerText = '⛔';
+        if (summaryText) {
+          summaryText.style.color = '#ef4444';
+          summaryText.innerHTML = `<strong>Past Start Time Not Allowed:</strong> Start Time (${formatTime12(sVal)}) cannot be earlier than current time (${formatTime12(nowHm)}).`;
+        }
         if (syncBtn) syncBtn.style.display = 'none';
         return;
       }
@@ -6638,13 +6690,16 @@ int main() {
 
         const sFormatted = formatTime12(sVal);
         const eFormatted = formatTime12(eVal);
-        const dateFormatted = dVal ? formatDatePretty(dVal) : 'Scheduled Date';
 
         if (diff <= 0) {
-          if (summaryBanner) summaryBanner.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+          if (eInput) eInput.style.borderColor = '#ef4444';
+          if (summaryBanner) {
+            summaryBanner.style.borderColor = '#ef4444';
+            summaryBanner.style.background = 'rgba(239, 68, 68, 0.1)';
+          }
           if (summaryIcon) summaryIcon.innerText = '⚠️';
           if (summaryText) {
-            summaryText.style.color = 'var(--danger)';
+            summaryText.style.color = '#ef4444';
             summaryText.innerHTML = `<strong>Invalid Schedule:</strong> End Time (${eFormatted}) must be strictly after Start Time (${sFormatted}).`;
           }
           if (syncBtn) syncBtn.style.display = 'none';
@@ -6818,6 +6873,20 @@ int main() {
       const examDate = (document.getElementById('examDate')?.value || '').trim();
       const examStartTime = (document.getElementById('examStartTime')?.value || '').trim();
       const examEndTime = (document.getElementById('examEndTime')?.value || '').trim();
+
+      const { todayYmd: curYmd, startHm: curHm } = getCurrentLocalScheduleDefaults(duration);
+      if (examDate && examDate < curYmd) {
+        onExamScheduleChange();
+        alert(`Previous date (${examDate}) is not allowed! Please select today (${curYmd}) or a future date.`);
+        document.getElementById('examDate')?.focus();
+        return;
+      }
+      if (examDate === curYmd && examStartTime && examStartTime < curHm) {
+        onExamScheduleChange();
+        alert(`Past start time (${formatTime12(examStartTime)}) is not allowed! Start Time cannot be earlier than current time (${formatTime12(curHm)}).`);
+        document.getElementById('examStartTime')?.focus();
+        return;
+      }
 
       if (examStartTime && examEndTime) {
         const [sh, sm] = examStartTime.split(':').map(Number);
@@ -7931,6 +8000,8 @@ int main() {
       const subjCode = currentExamSubject ? currentExamSubject.code : 'CS-201';
       const subjName = currentExamSubject ? currentExamSubject.name : 'Course';
 
+      const schedDefaults = getCurrentLocalScheduleDefaults(60);
+
       currentQuiz = {
         id: `QUIZ-${Date.now().toString().slice(-6)}`,
         title: `${subjCode}: ${subjName} Assessment`,
@@ -7943,9 +8014,9 @@ int main() {
         duration_minutes: 60,
         access_code: Math.floor(100000 + Math.random() * 900000).toString(),
         instructions: 'Strict anti-cheat mode enabled. Tab-switching is recorded. Single-device login enforced.',
-        exam_date: '',
-        start_time: '',
-        end_time: '',
+        exam_date: schedDefaults.todayYmd,
+        start_time: schedDefaults.startHm,
+        end_time: schedDefaults.endHm,
         utc_offset_minutes: -new Date().getTimezoneOffset(),
         questions: []
       };
