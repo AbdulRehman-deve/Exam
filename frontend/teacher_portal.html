@@ -13402,6 +13402,23 @@ int main() {
 
     let classRosterCountsList = [];
 
+    function switchRosterClassSection(className, classId = '') {
+      if (!className) return;
+      const targetUpper = String(className).trim().toUpperCase();
+      const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
+      const matched = allClasses.find(c =>
+        (classId && String(c.id || '').trim() === String(classId).trim()) ||
+        (c && String(c.name || '').trim().toUpperCase() === targetUpper)
+      );
+      currentLabClass = matched || {
+        id: classId || `CLS-${targetUpper.replace(/\s+/g, '-')}`,
+        name: className,
+        session: (currentLabClass && currentLabClass.session) || 'Fall'
+      };
+      renderClassWiseCountsBar();
+      loadClassStudents(true);
+    }
+
     function renderClassWiseCountsBar() {
       const bar = document.getElementById('rosterClassWiseCountsBar');
       if (!bar) return;
@@ -13443,8 +13460,8 @@ int main() {
           return `
             <button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-outline'}"
               style="padding: 2px 10px; font-size: 0.74rem; border-radius: 999px; font-weight: 700;"
-              onclick="openEnrollStudentModal('${escapeHtml(item.class_name)}')"
-              title="Click to enroll a student into ${escapeHtml(item.class_name)}">
+              onclick="switchRosterClassSection('${escapeHtml(item.class_name)}', '${escapeHtml(item.class_id || '')}')"
+              title="Click to view enrolled students of ${escapeHtml(item.class_name)}">
               🎓 ${escapeHtml(item.class_name)}: ${item.count}
             </button>
           `;
