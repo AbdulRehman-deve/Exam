@@ -8789,9 +8789,11 @@ async function requestListener(req, res) {
       allEnrollments.forEach(enr => {
         // Candidates unlocking via Exam Access Key must NEVER show up in teacher enrolled class rosters
         if (enr.enrolled_via === 'EXAM_ACCESS_KEY') return;
-        const matchesClass = (classId && enr.class_id === classId) ||
-          (className && ((enr.class_name && enr.class_name.toLowerCase() === className.toLowerCase()) ||
-                         (enr.section && enr.section.toLowerCase() === className.toLowerCase())));
+        const enrName = String(enr.class_name || enr.section || '').trim().toLowerCase();
+        const reqName = className.toLowerCase();
+        const matchesClass = reqName
+          ? (enrName ? enrName === reqName : Boolean(classId && enr.class_id === classId))
+          : Boolean(classId && enr.class_id === classId);
         if (matchesClass && enr.student_id && !isExcluded(enr.student_id)) {
           const sKey = enr.student_id.toUpperCase();
           const stdRecord = allStudents.find(s => (s.student_id || '').toUpperCase() === sKey);

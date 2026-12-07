@@ -12812,6 +12812,8 @@ int main() {
     async function loadClassStudents(resetPage = false, forceSync = false) {
       if (!currentLabClass) return;
 
+      const requestedClassName = String(currentLabClass.name || '').trim();
+      const requestedClassId = String(currentLabClass.id || '').trim();
       const reqStartTs = Date.now();
       const mySeq = ++latestClassRosterReqSeq;
       const excludedIds = getLocalExcludedStudentIds();
@@ -12825,15 +12827,16 @@ int main() {
 
       try {
         const [resStudents, resSubs] = await Promise.all([
-          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(currentLabClass.name)}&class_id=${encodeURIComponent(currentLabClass.id || '')}${exQuery}${forceSync ? '&sync=1' : ''}&t=${reqStartTs}`, { cache: 'no-store' }),
-          fetch(`/api/labs/submissions?class_section=${encodeURIComponent(currentLabClass.name)}&t=${reqStartTs}`, { cache: 'no-store' })
+          fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(requestedClassName)}&class_id=${encodeURIComponent(requestedClassId)}${exQuery}${forceSync ? '&sync=1' : ''}&t=${reqStartTs}`, { cache: 'no-store' }),
+          fetch(`/api/labs/submissions?class_section=${encodeURIComponent(requestedClassName)}&t=${reqStartTs}`, { cache: 'no-store' })
         ]);
 
         const dataStudents = await resStudents.json();
         const dataSubs = await resSubs.json();
 
-        // Ignore stale or out-of-order responses that started before a newer request or enroll/remove mutation
+        // Ignore stale or out-of-order responses that started before a newer request or enroll/remove/switch mutation
         if (mySeq !== latestClassRosterReqSeq || reqStartTs < lastStudentRosterMutationTs) return;
+        if (String(currentLabClass?.name || '').trim().toUpperCase() !== requestedClassName.toUpperCase()) return;
 
         if (dataStudents.success) {
           if (Array.isArray(dataStudents.class_summary) && typeof classRosterCountsList !== 'undefined') {
@@ -12843,7 +12846,11 @@ int main() {
               classRosterCountsList = dataStudents.class_summary;
             }
           }
-          currentClassStudents = normalizeClassRosterStudents(dataStudents.students || []);
+          const strictStudents = (dataStudents.students || []).filter(st => {
+            const stSec = String(st.section || st.class_section || '').trim().toUpperCase();
+            return !stSec || stSec === requestedClassName.toUpperCase();
+          });
+          currentClassStudents = normalizeClassRosterStudents(strictStudents);
           syncClassStudentsCountBadges(currentClassStudents);
           if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
         }
@@ -13407,16 +13414,21 @@ int main() {
       const targetUpper = String(className).trim().toUpperCase();
       const allClasses = typeof getAllDistinctClasses === 'function' ? getAllDistinctClasses() : [];
       const matched = allClasses.find(c =>
-        (classId && String(c.id || '').trim() === String(classId).trim()) ||
-        (c && String(c.name || '').trim().toUpperCase() === targetUpper)
+        (c && String(c.name || '').trim().toUpperCase() === targetUpper) ||
+        (classId && String(c.id || '').trim() === String(classId).trim() && String(c.name || '').trim().toUpperCase() === targetUpper)
       );
       currentLabClass = matched || {
         id: classId || `CLS-${targetUpper.replace(/\s+/g, '-')}`,
         name: className,
         session: (currentLabClass && currentLabClass.session) || 'Fall'
       };
+      // Clear previous section's students immediately so counts/rows never bleed across sections
+      currentClassStudents = [];
+      selectedRosterStudentIds.clear();
+      syncClassStudentsCountBadges([]);
       renderClassWiseCountsBar();
-      loadClassStudents(true);
+      renderClassStudents();
+      loadClassStudents(true, true);
     }
 
     function renderClassWiseCountsBar() {
@@ -13442,8 +13454,16 @@ int main() {
       });
       if (currentLabClass && currentLabClass.name) {
         const curUpper = currentLabClass.name.trim().toUpperCase();
-        const existing = countMap.get(curUpper) || { class_name: currentLabClass.name, class_id: currentLabClass.id };
-        existing.count = Array.isArray(currentClassStudents) ? currentClassStudents.length : (existing.count || 0);
+        const existing = countMap.get(curUpper) || { class_name: currentLabClass.name, class_id: currentLabClass.id, count: 0 };
+        const matchingCurCount = Array.isArray(currentClassStudents)
+          ? currentClassStudents.filter(st => {
+              const sSec = String(st.section || st.class_section || '').trim().toUpperCase();
+              return !sSec || sSec === curUpper;
+            }).length
+          : 0;
+        if (matchingCurCount > 0 || !countMap.has(curUpper)) {
+          existing.count = matchingCurCount;
+        }
         countMap.set(curUpper, existing);
       }
 
