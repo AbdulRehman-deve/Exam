@@ -2838,6 +2838,36 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- MODAL: USE QUESTION BANK ITEM IN LAB                                      -->
+  <!-- ========================================================================= -->
+  <div id="modalUseQuestionInLab" class="modal-overlay">
+    <div class="modal-content" style="max-width: 540px;">
+      <div class="modal-header">
+        <h3 class="modal-title">🧪 Add Question to Lab</h3>
+        <button class="close-modal" onclick="closeModal('modalUseQuestionInLab')">&times;</button>
+      </div>
+
+      <form id="useInLabForm" onsubmit="event.preventDefault(); confirmUseQuestionInLab();">
+        <div id="useInLabQuestionPreview"
+          style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.75rem 0.9rem; margin-bottom: 1rem;">
+          <div id="useInLabQuestionTitle" style="font-weight: 700; font-size: 0.92rem; color: var(--text-main);"></div>
+          <div id="useInLabQuestionStmt" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; max-height: 80px; overflow-y: auto; white-space: pre-wrap;"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="useInLabSelect" id="useInLabSelectLabel">Select Lab *</label>
+          <select id="useInLabSelect" class="form-control" required></select>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalUseQuestionInLab')">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnConfirmUseInLab">✅ OK / Add to Lab</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- MODAL: IMPORT FROM QUESTION BANK INTO LAB / QUIZ                          -->
   <!-- ========================================================================= -->
   <div id="modalImportFromBank" class="modal-overlay">
@@ -14866,6 +14896,8 @@
       }
     }
 
+    let pendingUseInLabQuestion = null;
+
     async function openUseQuestionInLabModal(qId) {
       if (!currentLabSubject || !currentLabClass) return;
       const q = classQbData.find(item => item.id === qId) || questionBankData.find(item => item.id === qId);
@@ -14884,28 +14916,46 @@
         return;
       }
 
-      let labPrompt = `Select the lab in ${currentLabClass.name} to add this question into:\n\n`;
-      classLabs.forEach((l, idx) => {
-        labPrompt += `${idx + 1}. ${l.lab_number || 'Lab'}: ${l.title || 'Untitled'}\n`;
-      });
-      labPrompt += `\nEnter Lab Number (1 to ${classLabs.length}):`;
+      pendingUseInLabQuestion = q;
+      const titleEl = document.getElementById('useInLabQuestionTitle');
+      const stmtEl = document.getElementById('useInLabQuestionStmt');
+      const labelEl = document.getElementById('useInLabSelectLabel');
+      const selectEl = document.getElementById('useInLabSelect');
 
-      const choice = prompt(labPrompt, '1');
-      if (!choice) return;
+      if (titleEl) titleEl.innerText = cleanQuestionTitle(q.title) || 'Practical Task';
+      if (stmtEl) stmtEl.innerText = q.statement || '';
+      if (labelEl) labelEl.innerText = `Select Lab in ${currentLabClass.name} *`;
+      if (selectEl) {
+        selectEl.innerHTML = classLabs.map((l, idx) =>
+          `<option value="${escapeHtml(l.id)}">${escapeHtml(l.lab_number || `Lab ${idx + 1}`)}: ${escapeHtml(l.title || 'Untitled')}</option>`
+        ).join('');
+      }
 
-      const chosenIdx = parseInt(choice.trim(), 10) - 1;
-      if (isNaN(chosenIdx) || chosenIdx < 0 || chosenIdx >= classLabs.length) {
-        alert('Invalid selection.');
+      openModal('modalUseQuestionInLab');
+    }
+
+    async function confirmUseQuestionInLab() {
+      const q = pendingUseInLabQuestion;
+      const selectEl = document.getElementById('useInLabSelect');
+      const targetLabId = selectEl ? selectEl.value : '';
+      const targetLab = labsList.find(l => String(l.id) === String(targetLabId));
+      if (!q || !targetLab) {
+        alert('Please select a lab.');
         return;
       }
 
-      const targetLab = classLabs[chosenIdx];
+      const btn = document.getElementById('btnConfirmUseInLab');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Adding...';
+      }
+
       const newQuestion = {
         id: Date.now(),
         title: cleanQuestionTitle(q.title) || 'Practical Task',
         type: q.type || 'coding',
         statement: q.statement || '',
-        marks: q.marks !== undefined ? q.marks : 10,
+        marks: 0,
         hints: q.hints || '',
         starter_code: q.starter_code || '',
         options: q.options || [],
@@ -14925,13 +14975,20 @@
         if (data.success) {
           const lIdx = labsList.findIndex(l => l.id === targetLab.id);
           if (lIdx >= 0) labsList[lIdx] = data.lab;
-          showToast(`✅ Question "${q.title}" added to ${targetLab.lab_number}!`);
+          closeModal('modalUseQuestionInLab');
+          pendingUseInLabQuestion = null;
+          showToast(`✅ Question "${cleanQuestionTitle(q.title)}" added to ${targetLab.lab_number}!`);
           renderLabsSection();
         } else {
           alert(data.message || 'Error adding question to lab');
         }
       } catch (err) {
         alert('Network error adding question to lab: ' + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = '✅ OK / Add to Lab';
+        }
       }
     }
 
