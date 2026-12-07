@@ -1191,12 +1191,6 @@
                 <button class="status-tab" id="subBtnStatus_graded" onclick="setSubStudentStatusFilter('graded')">
                   ✅ Graded (<span id="subStatusCount_graded">0</span>)
                 </button>
-                <button class="status-tab" id="subBtnStatus_pending" onclick="setSubStudentStatusFilter('pending')">
-                  ⏳ Pending Review (<span id="subStatusCount_pending">0</span>)
-                </button>
-                <button class="status-tab" id="subBtnStatus_auto" onclick="setSubStudentStatusFilter('auto')">
-                  ⚡ Auto-Submitted (<span id="subStatusCount_auto">0</span>)
-                </button>
               </div>
             </div>
 
@@ -1838,19 +1832,6 @@
           <label for="theoryStarter">Starter Hint / Candidate Guidelines</label>
           <textarea id="theoryStarter" class="form-control" rows="2"
             placeholder="e.g. In C++, explain the difference between..."></textarea>
-        </div>
-
-        <!-- Coding Starter Section -->
-        <div id="codingGroup" style="display: none;" class="form-group">
-          <label for="codingStarter">Dev-C++ Starter Template Code</label>
-          <textarea id="codingStarter" class="form-control" rows="6"
-            style="font-family: var(--font-code); font-size: 0.85rem;">#include &lt;iostream&gt;
-using namespace std;
-
-int main() {
-    // Write your code here
-    return 0;
-}</textarea>
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
@@ -7041,7 +7022,8 @@ int main() {
       const mcqGroup = document.getElementById('mcqOptionsGroup');
       if (mcqGroup) mcqGroup.style.display = 'none';
       document.getElementById('theoryGroup').style.display = type === 'theory' ? 'block' : 'none';
-      document.getElementById('codingGroup').style.display = type === 'coding' ? 'block' : 'none';
+      const codingGroup = document.getElementById('codingGroup');
+      if (codingGroup) codingGroup.style.display = type === 'coding' ? 'block' : 'none';
     }
 
     function openAddQuestionModal() {
@@ -7137,7 +7119,7 @@ int main() {
           newQ.correct_index = correctIndex;
         }
       } else if (type === 'coding') {
-        newQ.starter_code = document.getElementById('codingStarter').value;
+        newQ.starter_code = document.getElementById('codingStarter')?.value || '';
       } else if (type === 'theory') {
         newQ.starter_text = document.getElementById('theoryStarter').value.trim();
       }
