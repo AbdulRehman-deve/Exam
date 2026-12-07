@@ -6817,6 +6817,7 @@ int main() {
           }
           try {
             localStorage.removeItem('nigraan_student_session');
+            localStorage.removeItem('nigraan_student_last_activity');
             sessionStorage.removeItem('nigraan_student_session');
           } catch(e){}
           studentSession = null;
@@ -13508,13 +13509,82 @@ int main() {
         updateLabDevCppGutter();
         updateExamDevCppGutter();
 
-        // Auto-restore student session if previously authenticated
+        // 1-Hour Inactivity Auto-Logout for Student Portal
+        const STUDENT_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+        let lastStudentActivityMemTs = Date.now();
+        function recordStudentActivity(force = false) {
+          if (!studentSession) return;
+          const now = Date.now();
+          if (!force && (now - lastStudentActivityMemTs < 5000)) return;
+          lastStudentActivityMemTs = now;
+          try { localStorage.setItem('nigraan_student_last_activity', String(now)); } catch (_) {}
+        }
+        function forceStudentInactivityLogout() {
+          if (!studentSession) return;
+          if (studentPortalHeartbeatInterval) clearInterval(studentPortalHeartbeatInterval);
+          if (studentSession && studentSession.student_id) {
+            try {
+              fetch('/api/student/logout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  student_id: studentSession.student_id,
+                  session_token: studentSession.session_token
+                })
+              }).catch(() => {});
+            } catch (e) {}
+          }
+          try {
+            localStorage.removeItem('nigraan_student_session');
+            localStorage.removeItem('nigraan_student_last_activity');
+            sessionStorage.removeItem('nigraan_student_session');
+          } catch (e) {}
+          studentSession = null;
+          currentQuiz = null;
+          try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); } catch (_) {}
+          showScreen('screenLogin');
+          cancelOtpStep();
+          if (typeof showFloatingExamToast === 'function') {
+            showFloatingExamToast('⏳ Logged out after 1 hour of inactivity. Please log in again.', 'warning');
+          }
+        }
+        function checkStudentInactivityTimeout() {
+          if (!studentSession) return;
+          let lastAct = lastStudentActivityMemTs;
+          try {
+            const stored = parseInt(localStorage.getItem('nigraan_student_last_activity') || '0', 10);
+            if (stored > lastAct) lastAct = stored;
+          } catch (_) {}
+          if (lastAct > 0 && (Date.now() - lastAct >= STUDENT_INACTIVITY_TIMEOUT_MS)) {
+            forceStudentInactivityLogout();
+          }
+        }
+        ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(evt => {
+          document.addEventListener(evt, () => recordStudentActivity(false), { passive: true });
+        });
+        setInterval(checkStudentInactivityTimeout, 30000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) checkStudentInactivityTimeout();
+        });
+
+        // Auto-restore student session if previously authenticated (unless inactive for 1+ hour)
         const savedSession = localStorage.getItem('nigraan_student_session');
-        if (savedSession) {
+        const lastStuAct = parseInt(localStorage.getItem('nigraan_student_last_activity') || '0', 10);
+        if (savedSession && lastStuAct > 0 && (Date.now() - lastStuAct >= STUDENT_INACTIVITY_TIMEOUT_MS)) {
+          try {
+            localStorage.removeItem('nigraan_student_session');
+            localStorage.removeItem('nigraan_student_last_activity');
+            sessionStorage.removeItem('nigraan_student_session');
+          } catch (_) {}
+          if (typeof showFloatingExamToast === 'function') {
+            showFloatingExamToast('⏳ Session expired after 1 hour of inactivity. Please log in again.', 'warning');
+          }
+        } else if (savedSession) {
           try {
             const parsed = JSON.parse(savedSession);
             if (parsed && (parsed.student_id || parsed.id)) {
               studentSession = parsed;
+              recordStudentActivity(true);
               await initCandidateDashboard();
               showScreen('screenBriefing');
               startStudentPortalHeartbeat();

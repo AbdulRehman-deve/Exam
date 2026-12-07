@@ -3461,9 +3461,18 @@ int main() {
         authForm.__nigraanBound = true;
       }
 
+      let expiredByInactivity = false;
       try {
         const saved = localStorage.getItem('nigraan_teacher') || localStorage.getItem('eduguard_teacher');
-        if (saved) {
+        const lastAct = parseInt(localStorage.getItem('nigraan_teacher_last_activity') || '0', 10);
+        if (saved && lastAct > 0 && (Date.now() - lastAct >= 60 * 60 * 1000)) {
+          expiredByInactivity = true;
+          localStorage.removeItem('nigraan_teacher');
+          localStorage.removeItem('eduguard_teacher');
+          localStorage.removeItem('nigraan_teacher_auth_token');
+          localStorage.removeItem('nigraan_teacher_last_activity');
+          currentTeacher = null;
+        } else if (saved) {
           currentTeacher = JSON.parse(saved);
           if (currentTeacher && (currentTeacher.email || currentTeacher.username)) {
             const emailKey = (currentTeacher.email || currentTeacher.username).toLowerCase();
@@ -3481,9 +3490,17 @@ int main() {
       }
 
       if (currentTeacher && (currentTeacher.username || currentTeacher.email)) {
+        if (typeof recordTeacherActivity === 'function') recordTeacherActivity(true);
         showTeacherDashboard();
       } else {
         showTeacherAuthGate('login');
+        if (expiredByInactivity) {
+          const alertBox = document.getElementById('teacherAuthAlert');
+          if (alertBox) {
+            alertBox.className = 'auth-alert info';
+            alertBox.innerText = '⏳ Session expired after 1 hour of inactivity. Please sign in again.';
+          }
+        }
         try {
           const regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
           const keys = Object.keys(regTeachers);
@@ -4393,10 +4410,11 @@ int main() {
       }
     }
 
-    function logoutTeacher() {
+    function logoutTeacher(reasonMessage = '') {
       localStorage.removeItem('nigraan_teacher');
       localStorage.removeItem('eduguard_teacher');
       localStorage.removeItem('nigraan_teacher_auth_token');
+      localStorage.removeItem('nigraan_teacher_last_activity');
       currentTeacher = null;
       currentQuiz = null;
       currentExamClass = null;
@@ -4424,11 +4442,11 @@ int main() {
       const alertBox = document.getElementById('teacherAuthAlert');
       if (alertBox) {
         alertBox.className = 'auth-alert info';
-        alertBox.innerText = 'ℹ️ You have signed out of your faculty account. Please sign in to continue.';
+        alertBox.innerText = reasonMessage || 'ℹ️ You have signed out of your faculty account. Please sign in to continue.';
       }
       const form = document.getElementById('teacherAuthForm');
       if (form) form.reset();
-      showToast('Signed out of Faculty Portal');
+      showToast(reasonMessage ? 'Session expired due to inactivity' : 'Signed out of Faculty Portal');
     }
 
     function getInitials(name) {
@@ -16219,6 +16237,35 @@ int main() {
       if (!document.hidden && currentTeacher && (Date.now() - lastTeacherPollCompletedTs >= 45000)) {
         fetchTeacherData(false);
       }
+    });
+
+    // 1-Hour Inactivity Auto-Logout for Teacher Portal
+    const TEACHER_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+    let lastTeacherActivityMemTs = Date.now();
+    function recordTeacherActivity(force = false) {
+      if (!currentTeacher) return;
+      const now = Date.now();
+      if (!force && (now - lastTeacherActivityMemTs < 5000)) return;
+      lastTeacherActivityMemTs = now;
+      try { localStorage.setItem('nigraan_teacher_last_activity', String(now)); } catch (_) {}
+    }
+    function checkTeacherInactivityTimeout() {
+      if (!currentTeacher) return;
+      let lastAct = lastTeacherActivityMemTs;
+      try {
+        const stored = parseInt(localStorage.getItem('nigraan_teacher_last_activity') || '0', 10);
+        if (stored > lastAct) lastAct = stored;
+      } catch (_) {}
+      if (lastAct > 0 && (Date.now() - lastAct >= TEACHER_INACTIVITY_TIMEOUT_MS)) {
+        logoutTeacher('⏳ Logged out automatically after 1 hour of inactivity. Please sign in again.');
+      }
+    }
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(evt => {
+      document.addEventListener(evt, () => recordTeacherActivity(false), { passive: true });
+    });
+    setInterval(checkTeacherInactivityTimeout, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkTeacherInactivityTimeout();
     });
 
     // Initial load: Initialize Teacher Session (shows auth gate if not logged in)
