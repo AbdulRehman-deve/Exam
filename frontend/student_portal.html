@@ -811,7 +811,11 @@
 
         <!-- Top Metrics Row (Statistical Cards) -->
         <div class="history-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
-          <div class="history-stat-card">
+          <div class="history-stat-card active" id="statCardHistoryTotal" role="button" tabindex="0"
+            onclick="onHistoryStatCardClick('all')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onHistoryStatCardClick('all');}"
+            title="Show all completed Quizzes & Lab Evaluations"
+            style="cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease; border: 1.5px solid var(--primary-light);">
             <div class="stat-card-icon" style="color: var(--primary-light);">📑</div>
             <div>
               <div class="stat-card-val" id="statHistoryTotal">0</div>
@@ -819,7 +823,11 @@
             </div>
           </div>
 
-          <div class="history-stat-card">
+          <div class="history-stat-card" id="statCardHistoryQuizzes" role="button" tabindex="0"
+            onclick="onHistoryStatCardClick('quiz')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onHistoryStatCardClick('quiz');}"
+            title="Filter to show Quizzes & Exams"
+            style="cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;">
             <div class="stat-card-icon" style="color: var(--accent-cyan);">📝</div>
             <div>
               <div class="stat-card-val" id="statHistoryQuizzes">0</div>
@@ -827,7 +835,11 @@
             </div>
           </div>
 
-          <div class="history-stat-card">
+          <div class="history-stat-card" id="statCardHistoryLabs" role="button" tabindex="0"
+            onclick="onHistoryStatCardClick('lab')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onHistoryStatCardClick('lab');}"
+            title="Filter to show Lab Evaluations"
+            style="cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;">
             <div class="stat-card-icon" style="color: #38bdf8;">💻</div>
             <div>
               <div class="stat-card-val" id="statHistoryLabs">0</div>
@@ -8375,6 +8387,30 @@ int main() {
       }
     }
 
+    function syncHistoryStatCardHighlight(type) {
+      const map = {
+        all: 'statCardHistoryTotal',
+        quiz: 'statCardHistoryQuizzes',
+        lab: 'statCardHistoryLabs'
+      };
+      Object.entries(map).forEach(([key, id]) => {
+        const card = document.getElementById(id);
+        if (!card) return;
+        const isActive = key === type;
+        card.classList.toggle('active', isActive);
+        card.style.border = isActive ? '1.5px solid var(--primary-light)' : '';
+        card.style.boxShadow = isActive ? '0 0 0 3px rgba(99, 102, 241, 0.15)' : '';
+      });
+    }
+
+    function onHistoryStatCardClick(type) {
+      setHistoryTypeFilter(type);
+      const anchor = document.getElementById('historyRecordsAnchor');
+      if (anchor) {
+        anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
     // Set Assessment Type Filter
     function setHistoryTypeFilter(type) {
       activeHistoryTypeFilter = type || 'all';
@@ -8382,6 +8418,7 @@ int main() {
         const btn = document.getElementById(`btnHistType_${t}`);
         if (btn) btn.classList.toggle('active', t === activeHistoryTypeFilter);
       });
+      syncHistoryStatCardHighlight(activeHistoryTypeFilter);
       filterAndRenderHistoryRecords();
     }
 
