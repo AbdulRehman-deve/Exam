@@ -2375,12 +2375,6 @@ int main() {
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="labModalDescription">Lab Objectives, Guidelines & Viva Rubric</label>
-          <textarea id="labModalDescription" class="form-control" rows="3"
-            placeholder="Specify practical lab objectives, compiler requirements (Dev-C++ / GCC), or viva criteria..."></textarea>
-        </div>
-
         <div
           style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle);">
           <button type="button" class="btn btn-outline" onclick="closeModal('labModal')">Cancel</button>
@@ -2417,12 +2411,6 @@ int main() {
               <option value="theory">📖 Theory / Viva Discussion Prompt</option>
             </select>
           </div>
-        </div>
-
-        <div class="form-group">
-          <label for="labQModalHints">Hints, Rubric or Viva Criteria</label>
-          <input type="text" id="labQModalHints" class="form-control"
-            placeholder="e.g. Verify destructor lifecycle; ensure zero memory leaks" />
         </div>
 
         <div class="form-group">
@@ -2858,18 +2846,7 @@ int main() {
           <textarea id="qbEntryStatement" class="form-control" rows="4" placeholder="Detail the problem statement, requirements, constraints, edge cases..." required></textarea>
         </div>
 
-        <div class="form-group">
-          <label for="qbEntryHints">Hints, Rubric or Viva Criteria</label>
-          <input type="text" id="qbEntryHints" class="form-control" placeholder="e.g. In-place two-pointer algorithm; O(1) space" />
-        </div>
-
         <!-- MCQ Options Group Removed -->
-
-        <!-- Coding Starter Template -->
-        <div id="qbEntryCodingGroup" class="form-group" style="display: block;">
-          <label for="qbEntryStarterCode">Dev-C++ Starter Boilerplate Code (Optional)</label>
-          <textarea id="qbEntryStarterCode" class="form-control" rows="4" style="font-family: var(--font-code); font-size: 0.85rem;" placeholder="Optional starter code..."></textarea>
-        </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
           <button type="button" class="btn btn-outline" onclick="closeModal('modalQuestionBankEntry')">Cancel</button>
@@ -12312,7 +12289,7 @@ int main() {
         if (startTimeInput) startTimeInput.value = '09:00';
         if (endDateInput) endDateInput.value = nextWeekStr;
         if (endTimeInput) endTimeInput.value = '23:59';
-        descInput.value = '';
+        if (descInput) descInput.value = '';
       } else {
         const lab = labsList.find(l => l.id === labId);
         if (!lab) return;
@@ -12328,7 +12305,7 @@ int main() {
         if (startTimeInput) startTimeInput.value = lab.start_time || '09:00';
         if (endDateInput) endDateInput.value = lab.end_date || nextWeekStr;
         if (endTimeInput) endTimeInput.value = lab.end_time || '23:59';
-        descInput.value = lab.description || '';
+        if (descInput) descInput.value = lab.description || '';
       }
 
       openModal('labModal');
@@ -12345,7 +12322,7 @@ int main() {
       const start_time = (document.getElementById('labModalStartTime')?.value || '00:00').trim();
       const end_date = (document.getElementById('labModalEndDate')?.value || '').trim();
       const end_time = (document.getElementById('labModalEndTime')?.value || '23:59').trim();
-      const description = document.getElementById('labModalDescription').value.trim();
+      const description = (document.getElementById('labModalDescription')?.value || '').trim();
 
       if (!lab_number || !title || !course_code) {
         alert('Please fill in Lab Number, Title, and Course Code.');
@@ -12482,7 +12459,7 @@ int main() {
         titleInput.value = `Task ${(lab.questions?.length || 0) + 1}`;
         typeSelect.value = 'coding';
         if (marksInput) marksInput.value = '';
-        hintsInput.value = '';
+        if (hintsInput) hintsInput.value = '';
         stmtInput.value = '';
         if (starterInput) starterInput.value = '';
 
@@ -12499,7 +12476,7 @@ int main() {
         titleInput.value = cleanQuestionTitle(q.title) || '';
         typeSelect.value = (q.type === 'mcq') ? 'theory' : (q.type || 'coding');
         if (marksInput) marksInput.value = (q.marks !== undefined && q.marks !== null) ? q.marks : '';
-        hintsInput.value = q.hints || '';
+        if (hintsInput) hintsInput.value = q.hints || '';
         stmtInput.value = q.statement || '';
         if (starterInput) starterInput.value = q.starter_code || '';
 
@@ -12521,7 +12498,7 @@ int main() {
       const type = document.getElementById('labQModalType').value;
       const rawMarks = (document.getElementById('labQModalMarks')?.value || '').trim();
       const marks = (rawMarks !== '' && !isNaN(parseInt(rawMarks, 10))) ? Math.max(0, parseInt(rawMarks, 10)) : 0;
-      const hints = document.getElementById('labQModalHints').value.trim();
+      const hints = (document.getElementById('labQModalHints')?.value || '').trim();
       const statement = document.getElementById('labQModalStatement').value.trim();
       const starterEl = document.getElementById('labQCodingStarter');
       const starter_code = starterEl ? starterEl.value : '';
@@ -15326,8 +15303,8 @@ int main() {
       const type = document.getElementById('qbEntryType').value;
       const title = document.getElementById('qbEntryTitle').value.trim();
       const statement = document.getElementById('qbEntryStatement').value.trim();
-      const hints = document.getElementById('qbEntryHints').value.trim();
-      const starterCode = document.getElementById('qbEntryStarterCode').value;
+      const hints = (document.getElementById('qbEntryHints')?.value || '').trim();
+      const starterCode = document.getElementById('qbEntryStarterCode')?.value || '';
 
       if (!course || !classSec || !topic || !title || !statement) {
         alert('Please fill out all required fields (Course, Class, Topic, Title, and Problem Statement).');
