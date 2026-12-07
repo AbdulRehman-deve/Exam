@@ -12875,9 +12875,14 @@ int main() {
 
     function normalizeClassRosterStudents(students) {
       const exSet = new Set(getLocalExcludedStudentIds());
+      const activeClassUpper = (currentLabClass && currentLabClass.name) ? String(currentLabClass.name).trim().toUpperCase() : '';
       const uniqueMap = new Map();
       (Array.isArray(students) ? students : []).forEach(s => {
         if (!s || !s.student_id) return;
+        if (activeClassUpper) {
+          const sSec = String(s.section || s.class_section || '').trim().toUpperCase();
+          if (sSec && sSec !== activeClassUpper) return;
+        }
         const sKey = String(s.student_id).trim().toUpperCase();
         if (!sKey || exSet.has(sKey)) return;
         if (!uniqueMap.has(sKey)) {
@@ -13556,14 +13561,17 @@ int main() {
       }
 
       const items = Array.from(countMap.values()).sort((a, b) => a.class_name.localeCompare(b.class_name));
-      if (items.length === 0) {
+      const curNameUpper = (currentLabClass?.name || '').trim().toUpperCase();
+      const visibleItems = curNameUpper
+        ? items.filter(item => item.class_name.trim().toUpperCase() === curNameUpper)
+        : items;
+      if (visibleItems.length === 0) {
         bar.innerHTML = `<span style="font-size: 0.76rem; color: var(--text-muted);">No class sections configured yet. Click Enroll Student to add a section.</span>`;
         return;
       }
 
-      const curNameUpper = (currentLabClass?.name || '').trim().toUpperCase();
       bar.innerHTML = `<span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">📂 Class-Wise Students:</span>` +
-        items.map(item => {
+        visibleItems.map(item => {
           const isCur = item.class_name.trim().toUpperCase() === curNameUpper;
           return `
             <button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-outline'}"
