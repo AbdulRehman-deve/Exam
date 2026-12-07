@@ -26,12 +26,12 @@ function check(desc, condition) {
 console.log('[TEACHER PORTAL PDF EXPORT]');
 check('downloadTeacherReviewedSubmissionPDF function is defined', teacherHtml.includes('async function downloadTeacherReviewedSubmissionPDF()'));
 check('Teacher PDF wrapper uses top: 0, left: 0 (No offscreen -9999px bug)', 
-  teacherHtml.includes("wrapper.style.cssText = 'position: absolute; top: 0; left: 0; width: 794px; min-width: 794px; max-width: 794px; z-index: 999990;"));
+  teacherHtml.includes("wrapper.style.cssText = 'position: absolute; top: 0; left: 0; width: 720px; min-width: 720px; max-width: 720px; z-index: 999990;"));
 check('Teacher PDF captures scroll position and calls window.scrollTo(0, 0)', 
   teacherHtml.includes('window.scrollTo(0, 0);') && teacherHtml.includes('prevScrollY = window.pageYOffset'));
 check('Teacher PDF html2canvas explicitly defines scrollX: 0, scrollY: 0, x: 0, y: 0',
-  teacherHtml.includes('scrollX: 0,\n              scrollY: 0,\n              x: 0,\n              y: 0,\n              windowWidth: 794') ||
-  (teacherHtml.includes('scrollX: 0') && teacherHtml.includes('scrollY: 0') && teacherHtml.includes('windowWidth: 794')));
+  teacherHtml.includes('scrollX: 0,\n              scrollY: 0,\n              x: 0,\n              y: 0,\n              width: 720,\n              windowWidth: 720') ||
+  (teacherHtml.includes('scrollX: 0') && teacherHtml.includes('scrollY: 0') && teacherHtml.includes('windowWidth: 720')));
 check('Teacher PDF includes candidate name, roll no, email, section, dept fallbacks',
   teacherHtml.includes('cleanName') && teacherHtml.includes('cleanRoll') && teacherHtml.includes('cleanEmail') && teacherHtml.includes('cleanSec') && teacherHtml.includes('cleanDept'));
 check('Teacher PDF includes questions breakdown & scoring table',
@@ -45,11 +45,11 @@ check('Teacher PDF restores user scroll position in finally block',
 console.log('\n[STUDENT PORTAL PDF EXPORT]');
 check('downloadCurrentDossierPDF function is defined', studentHtml.includes('async function downloadCurrentDossierPDF('));
 check('Student PDF wrapper uses top: 0, left: 0 (No offscreen -9999px bug)',
-  studentHtml.includes("wrapper.style.cssText = 'position: absolute; top: 0; left: 0; width: 794px; min-width: 794px; max-width: 794px; z-index: 999990;"));
+  studentHtml.includes("wrapper.style.cssText = 'position: absolute; top: 0; left: 0; width: 720px; min-width: 720px; max-width: 720px; z-index: 999990;"));
 check('Student PDF captures scroll position and calls window.scrollTo(0, 0)',
   studentHtml.includes('window.scrollTo(0, 0);') && studentHtml.includes('prevScrollY = window.pageYOffset'));
 check('Student PDF html2canvas explicitly defines scrollX: 0, scrollY: 0, x: 0, y: 0',
-  studentHtml.includes('scrollX: 0') && studentHtml.includes('scrollY: 0') && studentHtml.includes('windowWidth: 794'));
+  studentHtml.includes('scrollX: 0') && studentHtml.includes('scrollY: 0') && studentHtml.includes('windowWidth: 720'));
 check('Student PDF includes candidate name, roll no, email, section, dept fallbacks',
   studentHtml.includes('cleanName') && studentHtml.includes('cleanRoll') && studentHtml.includes('cleanEmail') && studentHtml.includes('cleanSec') && studentHtml.includes('cleanDepartment'));
 check('Student PDF includes questions breakdown & scoring table',
