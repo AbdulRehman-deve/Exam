@@ -831,19 +831,19 @@
             <div class="stat-card-icon" style="color: var(--accent-cyan);">📝</div>
             <div>
               <div class="stat-card-val" id="statHistoryQuizzes">0</div>
-              <div class="stat-card-lbl">Quizzes &amp; Exams</div>
+              <div class="stat-card-lbl">Quiz &amp; Lab Evaluation</div>
             </div>
           </div>
 
           <div class="history-stat-card" id="statCardHistoryLabs" role="button" tabindex="0"
             onclick="onHistoryStatCardClick('lab')"
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onHistoryStatCardClick('lab');}"
-            title="Filter to show Lab Evaluations"
+            title="Filter to show Lab Practice"
             style="cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;">
             <div class="stat-card-icon" style="color: #38bdf8;">💻</div>
             <div>
               <div class="stat-card-val" id="statHistoryLabs">0</div>
-              <div class="stat-card-lbl">Lab Evaluations</div>
+              <div class="stat-card-lbl">Lab Practice</div>
             </div>
           </div>
         </div>
@@ -887,10 +887,10 @@
                 All Types
               </button>
               <button type="button" class="history-type-pill" id="btnHistType_quiz" onclick="setHistoryTypeFilter('quiz')">
-                📝 Quizzes
+                📝 Quiz &amp; Lab Evaluation
               </button>
               <button type="button" class="history-type-pill" id="btnHistType_lab" onclick="setHistoryTypeFilter('lab')">
-                💻 Lab Evaluations
+                💻 Lab Practice
               </button>
             </div>
 
@@ -8031,19 +8031,20 @@ int main() {
             existingLocal.forEach(locRec => {
               if (!locRec) return;
               const cleanIdStr = (v) => (v || '').toString().trim().toUpperCase().replace(/[\s\-_]/g, '');
-              const locQId = String(locRec.quiz_id || '').trim();
+              const locQId = String(locRec.quiz_id || locRec.lab_id || '').trim();
               const locSid = cleanIdStr(locRec.student_id);
 
               const existsOnServer = mergedRecords.some(sr => {
                 if (sr.id && locRec.id && String(sr.id) === String(locRec.id)) return true;
-                const sameQuiz = locQId && String(sr.quiz_id || '').trim() === locQId;
+                const srQId = String(sr.quiz_id || sr.lab_id || '').trim();
+                const sameQuiz = locQId && srQId === locQId;
                 const sameStudent = locSid && cleanIdStr(sr.student_id) === locSid;
                 const sameTime = sr.submitted_at && locRec.submitted_at && String(sr.submitted_at) === String(locRec.submitted_at);
                 const sameCode = sr.access_code && locRec.access_code && String(sr.access_code).trim().toUpperCase() === String(locRec.access_code).trim().toUpperCase();
-                return sameQuiz && sameStudent && (sameTime || sameCode);
+                return sameQuiz && sameStudent && (sameTime || sameCode || locRec.assessment_type === 'lab');
               });
 
-              if (!existsOnServer) {
+              if (!existsOnServer && locRec._justSubmittedLocal) {
                 mergedRecords.unshift(locRec);
                 needsSyncBack = true;
               }
@@ -8134,6 +8135,8 @@ int main() {
       if (totalEl) totalEl.innerText = totalCount;
       if (quizEl) quizEl.innerText = quizCount;
       if (labEl) labEl.innerText = labCount;
+      const navHistoryBadge = document.getElementById('historyBadgeCount');
+      if (navHistoryBadge) navHistoryBadge.innerText = totalCount;
 
       if (avgEl) {
         if (stats && stats.average_score_pct !== null && stats.average_score_pct !== undefined) {
@@ -8207,7 +8210,7 @@ int main() {
                 <span class="history-metric-val">${totalQuizzesAll}</span>
               </div>
               <div class="history-metric-box">
-                <span class="history-metric-lbl">💻 Lab Evaluations</span>
+                <span class="history-metric-lbl">💻 Lab Practice</span>
                 <span class="history-metric-val">${totalLabsAll}</span>
               </div>
             </div>
@@ -8270,7 +8273,7 @@ int main() {
                   </span>
                 </div>
                 <div class="history-metric-box">
-                  <span class="history-metric-lbl">💻 Lab Evaluations</span>
+                  <span class="history-metric-lbl">💻 Lab Practice</span>
                   <span class="history-metric-val">
                     ${subj.student_labs_completed} <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/ ${subj.total_labs_conducted} Conducted</span>
                   </span>
@@ -8590,8 +8593,8 @@ int main() {
               </div>
               <div class="history-active-banner-meta">
                 <span class="history-subj-kpi-pill">📚 ${studentSubjectSummaries.length} Course Subjects</span>
-                <span class="history-subj-kpi-pill">📝 ${quizzesInFilter} Quizzes</span>
-                <span class="history-subj-kpi-pill">💻 ${labsInFilter} Lab Evaluations</span>
+                <span class="history-subj-kpi-pill">📝 ${quizzesInFilter} Quiz &amp; Lab Evaluation</span>
+                <span class="history-subj-kpi-pill">💻 ${labsInFilter} Lab Practice</span>
               </div>
             </div>
             <div style="font-size: 0.78rem; color: var(--text-muted);">
