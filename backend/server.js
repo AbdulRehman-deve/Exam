@@ -4356,7 +4356,7 @@ async function requestListener(req, res) {
           email: targetEmail,
           expires_at: expiresAt
         };
-        writeDB(db);
+        await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
 
         // Dispatch password reset email
         const emailResult = await sendEmail({
@@ -4440,7 +4440,7 @@ async function requestListener(req, res) {
 
       if (new Date() > new Date(record.expires_at)) {
         delete db.password_resets[normEmail];
-        writeDB(db);
+        await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
         return sendJSON(res, 400, { success: false, message: "Password reset code has expired. Please request a new one." });
       }
 
@@ -4626,7 +4626,7 @@ async function requestListener(req, res) {
 
       const db = readDB();
       db.smtp_config = newConfig;
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
 
       console.log(`✅ Real SMTP Connected & Verified: ${newConfig.host}:${newConfig.port} as ${newConfig.user}`);
 
@@ -5178,7 +5178,7 @@ async function requestListener(req, res) {
         const maxAttempts = record.max_attempts || 5;
         if (record.attempts >= maxAttempts) {
           if (db.otps) delete db.otps[normEmail];
-          writeDB(db);
+          await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
           return sendJSON(res, 429, {
             success: false,
             error_code: 'TOO_MANY_ATTEMPTS',
@@ -5189,7 +5189,7 @@ async function requestListener(req, res) {
         // Check expiration
         if (Date.now() > new Date(record.expires_at).getTime()) {
           if (db.otps) delete db.otps[normEmail];
-          writeDB(db);
+          await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
           return sendJSON(res, 400, {
             success: false,
             error_code: 'OTP_EXPIRED',
@@ -5210,14 +5210,14 @@ async function requestListener(req, res) {
           const remainingAttempts = maxAttempts - record.attempts;
           if (remainingAttempts <= 0) {
             if (db.otps) delete db.otps[normEmail];
-            writeDB(db);
+            await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
             return sendJSON(res, 400, {
               success: false,
               error_code: 'TOO_MANY_ATTEMPTS',
               message: "Incorrect verification code. Maximum attempts exceeded. This code has been invalidated. Please request a new code."
             });
           }
-          writeDB(db);
+          await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
           return sendJSON(res, 400, {
             success: false,
             error_code: 'INVALID_OTP',
@@ -7524,6 +7524,9 @@ async function requestListener(req, res) {
           class_name: matchedClass.name,
           section: matchedClass.name,
           join_code: matchedClass.join_code,
+          teacher_name: matchedSubject.teacher_name || matchedClass.teacher_name || '',
+          teacher_email: matchedSubject.teacher_email || '',
+          teacher_username: matchedSubject.teacher_username || '',
           enrolled_via: 'TEAM_CODE',
           joined_at: new Date().toISOString()
         };
@@ -7600,7 +7603,7 @@ async function requestListener(req, res) {
         });
       }
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
 
       return sendJSON(res, 200, {
         success: true,
@@ -7621,18 +7624,22 @@ async function requestListener(req, res) {
   if (req.method === 'GET' && (pathname === '/api/students/enrolled-classes' || pathname === '/api/labs/enrolled-classes')) {
     try {
       const studentId = (parsedUrl.searchParams.get('student_id') || '').trim().toUpperCase();
+      const studentEmailParam = (parsedUrl.searchParams.get('email') || '').trim().toLowerCase();
       const db = readDB();
       const allSubjects = db.lab_subjects || [];
       const allEnrollments = db.student_enrollments || [];
       const allStudents = db.students || [];
+      const allTeachers = db.teachers || [];
 
       // Find explicit lab/class enrollments for this student (exclude exam-key-only entries and removed tombstones)
       const delStudentsSet = new Set((db.deleted_students || []).map(x => String(x || '').trim().toUpperCase()));
       const classExclusions = db.class_exclusions || [];
-      const userEnrollments = delStudentsSet.has(studentId) ? [] : allEnrollments.filter(e =>
-        (e.student_id || '').toUpperCase() === studentId &&
-        e.enrolled_via !== 'EXAM_ACCESS_KEY'
-      );
+      const userEnrollments = delStudentsSet.has(studentId) ? [] : allEnrollments.filter(e => {
+        if (e.enrolled_via === 'EXAM_ACCESS_KEY') return false;
+        const eId = (e.student_id || '').trim().toUpperCase();
+        const eEmail = (e.email || '').trim().toLowerCase();
+        return (studentId && eId === studentId) || (studentEmailParam && eEmail && eEmail === studentEmailParam);
+      });
 
       // Build filtered subjects list strictly from explicit enrollments
       let enrolledSubjects = [];
@@ -7676,8 +7683,14 @@ async function requestListener(req, res) {
             const dedupeKey = String(subj.id || `${subj.code || ''}::${sTeacherEmail || sTeacherUser}`).toUpperCase();
             if (!seenSubjKeys.has(dedupeKey)) {
               seenSubjKeys.add(dedupeKey);
+              const matchedTeacher = allTeachers.find(t =>
+                (sTeacherEmail && String(t.email || '').trim().toLowerCase() === sTeacherEmail) ||
+                (sTeacherUser && String(t.username || '').trim().toLowerCase() === sTeacherUser)
+              );
+              const resolvedTeacherName = subj.teacher_name || (matchedTeacher && (matchedTeacher.full_name || matchedTeacher.name)) || '';
               enrolledSubjects.push({
                 ...subj,
+                teacher_name: resolvedTeacherName,
                 classes: enrolledClasses
               });
             }
@@ -9307,7 +9320,7 @@ async function requestListener(req, res) {
         }
       }
 
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
       return sendJSON(res, 200, { success: true, message: "Notification(s) marked as read." });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
@@ -9671,7 +9684,7 @@ async function requestListener(req, res) {
       }
 
       db.submissions = [];
-      writeDB(db);
+      await flushWriteDB(db, { collections: ['student_enrollments', 'students', 'labs', 'notifications'] });
 
       try {
         const pool = pgDb.getPool ? pgDb.getPool() : null;

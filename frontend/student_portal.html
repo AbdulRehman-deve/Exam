@@ -4918,6 +4918,7 @@ int main() {
       try {
         const studentId = getActiveStudentId();
         const studentName = getActiveStudentName();
+        const studentEmail = (studentSession && studentSession.email) || '';
 
         const res = await fetch('/api/students/join-class', {
           method: 'POST',
@@ -4925,6 +4926,7 @@ int main() {
           body: JSON.stringify({
             student_id: studentId,
             student_name: studentName,
+            email: studentEmail,
             join_code: code
           })
         });
@@ -4961,9 +4963,9 @@ int main() {
 
           showFloatingExamToast(`🎉 Successfully joined ${data.subject?.code || ''} (${data.class?.name || ''})!`, 'success');
 
-          // Refresh notifications & enrolled labs
+          // Refresh notifications & enrolled labs (force fresh fetch from server)
           await loadStudentNotifications();
-          await initStudentHierarchicalLabs();
+          await initStudentHierarchicalLabs(true);
 
           setTimeout(() => {
             closeJoinClassModal();
@@ -5047,12 +5049,13 @@ int main() {
       if (labsFetchInFlight) return await labsFetchInFlight;
 
       const studentId = getActiveStudentId();
+      const studentEmail = (studentSession && studentSession.email) || '';
       labsFetchInFlight = (async () => {
         try {
           const [subjRes, labsRes, enrollRes] = await Promise.all([
-            fetch('/api/lab-subjects').catch(() => null),
-            fetch('/api/labs').catch(() => null),
-            fetch(`/api/students/enrolled-classes?student_id=${encodeURIComponent(studentId)}`).catch(() => null)
+            fetch(`/api/lab-subjects?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+            fetch(`/api/labs?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+            fetch(`/api/students/enrolled-classes?student_id=${encodeURIComponent(studentId)}&email=${encodeURIComponent(studentEmail)}&t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
           ]);
 
           if (subjRes && subjRes.ok) {
@@ -5322,26 +5325,37 @@ int main() {
           l.subject_id === subj.subject_id
         ).length || 2;
         const classNames = classes.map(c => escapeHtml(c.name)).join(', ');
-        const primaryCode = classes[0]?.join_code || `${subj.code.replace(/[^a-zA-Z0-9]/g, '')}-${classes[0]?.name || '1A'}`;
+        const primaryClass = classes[0] || {};
+        const primaryCode = primaryClass.join_code || `${subj.code.replace(/[^a-zA-Z0-9]/g, '')}-${primaryClass.name || '1A'}`;
+        const instructorName = subj.teacher_name || primaryClass.teacher_name || subj.instructor_name || subj.teacher_email || 'Course Instructor';
+        const classMeta = [primaryClass.session, primaryClass.semester].filter(Boolean).join(' • ');
 
         return `
           <div class="student-subject-card" onclick="studentSelectSubject('${escapeHtml(sKey)}')">
             <div>
               <div class="student-subject-top">
                 <div class="student-subject-icon">${escapeHtml(subj.icon || '📚')}</div>
-                <div style="display: flex; gap: 6px; align-items: center;">
+                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
                   <span class="student-subject-code">${escapeHtml(subj.code)}</span>
+                  ${classNames ? `<span class="brand-badge" style="background: rgba(99, 102, 241, 0.15); color: var(--primary-light); font-size: 0.68rem; padding: 2px 8px; border-radius: 4px; font-weight: 700;">🎓 ${classNames}</span>` : ''}
                   <span class="brand-badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; font-size: 0.65rem; padding: 2px 7px; border-radius: 4px; font-weight: 700;">🟢 ENROLLED</span>
                 </div>
               </div>
-              <div class="student-subject-title">${escapeHtml(subj.name)}</div>
-              <div class="student-subject-dept">🏛️ ${escapeHtml(subj.department || 'Computer Science')}</div>
+              <div class="student-subject-title">${escapeHtml(subj.name)}${classNames ? ` — ${classNames}` : ''}</div>
+              <div class="student-subject-dept">🏛️ ${escapeHtml(subj.department || 'Computer Science')}${classMeta ? ` • ${escapeHtml(classMeta)}` : ''}</div>
               <p class="student-subject-desc">${escapeHtml(subj.description || 'Hands-on practical programming coursework.')}</p>
 
-              <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; margin: 10px 0; font-size: 0.78rem;">
-                <div style="color: var(--text-muted); font-size: 0.7rem; margin-bottom: 2px;">Enrolled Section:</div>
-                <div style="font-weight: 700; color: var(--primary-light); display: flex; justify-content: space-between; align-items: center;">
-                  <span>👥 ${classNames || 'All Sections'}</span>
+              <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 9px 12px; margin: 10px 0; font-size: 0.78rem; display: flex; flex-direction: column; gap: 5px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <span style="color: var(--text-muted); font-size: 0.72rem;">Enrolled Class:</span>
+                  <span style="font-weight: 700; color: var(--primary-light);">👥 ${classNames || 'All Sections'}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <span style="color: var(--text-muted); font-size: 0.72rem;">Class Instructor:</span>
+                  <span style="font-weight: 700; color: var(--text-main);">👨‍🏫 ${escapeHtml(instructorName)}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                  <span style="color: var(--text-muted); font-size: 0.72rem;">Class Code:</span>
                   <span style="font-family: var(--font-code); font-size: 0.72rem; color: var(--text-muted);">🔑 ${escapeHtml(primaryCode)}</span>
                 </div>
               </div>
