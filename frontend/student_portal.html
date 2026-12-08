@@ -3339,10 +3339,9 @@ Press any key to continue . . .</div>
           <div style="font-size: 1.5rem;">💻</div>
           <div>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <h3
+              <h3 id="labIdeHeaderTitle"
                 style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 700; margin: 0; color: var(--text-main);">
-                Dev-C++ 5.11 Lab Workspace</h3>
-              <span id="labIdeTitleBadge" class="lab-badge easy">Lab 01</span>
+                Question 1</h3>
             </div>
             <div id="labIdeQuestionPrompt" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">
               Active File: [lab_solution.cpp] &bull; GCC 4.9.2 (64-bit Release)
@@ -3356,17 +3355,8 @@ Press any key to continue . . .</div>
 
       <!-- Dev-C++ Toolbar -->
       <div class="ide-toolbar" style="margin-bottom: 0.75rem;">
-        <button type="button" class="ide-tool-btn" id="btnLabDevCppSave" onclick="labDevCppSave()"
-          title="Save Source Code (Ctrl+S)">💾 Save (Ctrl+S)</button>
-        <button type="button" class="ide-tool-btn" onclick="labDevCppCopy()" title="Copy Code to Clipboard">📋 Copy
-          Code</button>
-        <button type="button" class="ide-tool-btn" onclick="labDevCppCompile()" title="Compile (F9)">⚙️ Compile
-          (F9)</button>
-        <button type="button" class="ide-tool-btn run" onclick="labDevCppRun()" title="Run (F10)">▶️ Run (F10)</button>
         <button type="button" class="ide-tool-btn" onclick="labDevCppCompileAndRun()" title="Compile & Run (F11)">⚡
           Compile & Run (F11)</button>
-        <button type="button" class="ide-tool-btn" onclick="labDevCppClearTerminal()" title="Clear Output">🧹
-          Clear</button>
       </div>
 
       <!-- Editor Area -->
@@ -6409,14 +6399,14 @@ int main() {
 
       const modal = document.getElementById('labIdeModal');
       const editor = document.getElementById('labDevCppEditor');
-      const badge = document.getElementById('labIdeTitleBadge');
+      const headerTitle = document.getElementById('labIdeHeaderTitle');
       const promptEl = document.getElementById('labIdeQuestionPrompt');
       const term = document.getElementById('labTerminalOutput');
       const statusEl = document.getElementById('labIdeStatusMsg');
 
       const totalQ = qList.length || 1;
       const displayIdx = (qIdx >= 0 ? qIdx : 0) + 1;
-      if (badge && lab) badge.innerText = `Question ${displayIdx} of ${totalQ}: ${lab.title}`;
+      if (headerTitle) headerTitle.innerText = `Question ${displayIdx} of ${totalQ}`;
       if (promptEl && lab) promptEl.innerText = `${lab.description || lab.statement || lab.question || 'Dev-C++ 5.11 Practice'}`;
       updateLabWorkspaceNavButtons(qIdx >= 0 ? qIdx : 0, totalQ);
 
