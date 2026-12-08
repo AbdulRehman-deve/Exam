@@ -7409,96 +7409,14 @@ int main() {
         0
       ).getTime();
 
-      try {
-        const pRes = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, { cache: 'no-store' });
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          if (pData.success && pData.student) {
-            const srv = pData.student;
-            const isFallback = Boolean(pData.is_fallback || srv.is_fallback);
-            const srvSecTs = new Date(srv.section_updated_at || srv.updated_at || 0).getTime();
-            let needsServerRepair = false;
-
-            if (srv.avatar || srv.profile_picture) {
-              studentSession.avatar = srv.avatar || srv.profile_picture;
-              studentSession.profile_picture = studentSession.avatar;
-            }
-
-            if (isFallback) {
-              // Serverless container didn't have the student record: keep saved local section/dept/name and re-sync server
-              if (cachedLocalSection) {
-                studentSession.section = cachedLocalSection;
-                studentSession.class_section = cachedLocalSection;
-                needsServerRepair = true;
-              }
-              if (!studentSession.department && cachedRec && cachedRec.department) {
-                studentSession.department = cachedRec.department;
-              }
-            } else {
-              const srvSection = (srv.section || '').trim();
-              if (srvSection && (!cachedLocalSection || srvSecTs >= localSecTs)) {
-                studentSession.section = srvSection;
-                studentSession.class_section = srvSection;
-                studentSession.section_updated_at = srv.section_updated_at || srv.updated_at || studentSession.section_updated_at;
-                studentSession.updated_at = srv.updated_at || studentSession.updated_at;
-              } else if (cachedLocalSection && localSecTs > srvSecTs) {
-                studentSession.section = cachedLocalSection;
-                studentSession.class_section = cachedLocalSection;
-                if (srvSection !== cachedLocalSection) needsServerRepair = true;
-              }
-
-              if (srv.department && (!studentSession.department || srvSecTs >= localSecTs)) {
-                studentSession.department = srv.department;
-              }
-              if (srv.full_name && srv.full_name !== 'Student' && (!studentSession.student_name || srvSecTs >= localSecTs)) {
-                studentSession.student_name = srv.full_name;
-              }
-            }
-
-            const srvPhone = (pData.student.phone && pData.student.phone !== 'N/A') ? pData.student.phone : (pData.student.phone_number || '');
-            if (srvPhone) {
-              studentSession.phone = srvPhone;
-              studentSession.phone_number = srvPhone;
-            } else if (cachedLocalPhone) {
-              studentSession.phone = cachedLocalPhone;
-              studentSession.phone_number = cachedLocalPhone;
-              needsServerRepair = true;
-            }
-
-            if (needsServerRepair && studentSession.student_id) {
-              fetch('/api/student/profile/update', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  student_id: studentSession.student_id,
-                  full_name: studentSession.student_name || srv.full_name || 'Student',
-                  email: studentSession.email || srv.email,
-                  section: studentSession.section || cachedLocalSection || '',
-                  department: studentSession.department || 'Computer Science',
-                  phone: studentSession.phone || cachedLocalPhone || '',
-                  phone_number: studentSession.phone || cachedLocalPhone || ''
-                })
-              }).catch(() => {});
-            }
-            persistStudentSessionLocally();
-          }
-        }
-      } catch (err) { }
-
-      // Candidate Initials Avatar & Saved Photo
-      const name = studentSession.student_name || 'Candidate';
-      const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
-
-      const savedAvatar = studentSession.avatar || localStorage.getItem(`student_avatar_${studentSession.student_id}`) || "";
-      if (savedAvatar) {
-        studentSession.avatar = savedAvatar;
-      }
-      updateAvatarDisplays(studentSession.avatar, initials);
-
-      // Populate Navbar & Hero Profile Banner
+      // Immediately render cached header/avatar & reset exam gate without blocking on network
+      const initName = studentSession.student_name || 'Candidate';
+      const initInitials = initName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
+      const initAvatar = studentSession.avatar || localStorage.getItem(`student_avatar_${studentSession.student_id}`) || '';
+      if (initAvatar) studentSession.avatar = initAvatar;
+      updateAvatarDisplays(studentSession.avatar, initInitials);
       applyStudentProfileToUI();
 
-      // Reset access key input & alert
       const input = document.getElementById('examAccessKeyInput');
       if (input) input.value = '';
       const alertBox = document.getElementById('accessKeyAlert');
@@ -7506,8 +7424,6 @@ int main() {
         alertBox.style.display = 'none';
         alertBox.innerText = '';
       }
-
-      // Initial state: locked unless already unlocked
       if (currentQuiz && currentQuiz.access_code) {
         renderUnlockedQuiz(currentQuiz);
       } else {
@@ -7517,16 +7433,96 @@ int main() {
         if (lockedState) lockedState.style.display = 'block';
         if (unlockedState) unlockedState.style.display = 'none';
       }
+      switchBriefingTab('gate');
 
-      // Concurrently load student past exam history, lab questions & notifications
+      const syncProfilePromise = (async () => {
+        try {
+          const pRes = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, { cache: 'no-store' });
+          if (pRes.ok) {
+            const pData = await pRes.json();
+            if (pData.success && pData.student) {
+              const srv = pData.student;
+              const isFallback = Boolean(pData.is_fallback || srv.is_fallback);
+              const srvSecTs = new Date(srv.section_updated_at || srv.updated_at || 0).getTime();
+              let needsServerRepair = false;
+
+              if (srv.avatar || srv.profile_picture) {
+                studentSession.avatar = srv.avatar || srv.profile_picture;
+                studentSession.profile_picture = studentSession.avatar;
+              }
+
+              if (isFallback) {
+                if (cachedLocalSection) {
+                  studentSession.section = cachedLocalSection;
+                  studentSession.class_section = cachedLocalSection;
+                  needsServerRepair = true;
+                }
+                if (!studentSession.department && cachedRec && cachedRec.department) {
+                  studentSession.department = cachedRec.department;
+                }
+              } else {
+                const srvSection = (srv.section || '').trim();
+                if (srvSection && (!cachedLocalSection || srvSecTs >= localSecTs)) {
+                  studentSession.section = srvSection;
+                  studentSession.class_section = srvSection;
+                  studentSession.section_updated_at = srv.section_updated_at || srv.updated_at || studentSession.section_updated_at;
+                  studentSession.updated_at = srv.updated_at || studentSession.updated_at;
+                } else if (cachedLocalSection && localSecTs > srvSecTs) {
+                  studentSession.section = cachedLocalSection;
+                  studentSession.class_section = cachedLocalSection;
+                  if (srvSection !== cachedLocalSection) needsServerRepair = true;
+                }
+
+                if (srv.department && (!studentSession.department || srvSecTs >= localSecTs)) {
+                  studentSession.department = srv.department;
+                }
+                if (srv.full_name && srv.full_name !== 'Student' && (!studentSession.student_name || srvSecTs >= localSecTs)) {
+                  studentSession.student_name = srv.full_name;
+                }
+              }
+
+              const srvPhone = (pData.student.phone && pData.student.phone !== 'N/A') ? pData.student.phone : (pData.student.phone_number || '');
+              if (srvPhone) {
+                studentSession.phone = srvPhone;
+                studentSession.phone_number = srvPhone;
+              } else if (cachedLocalPhone) {
+                studentSession.phone = cachedLocalPhone;
+                studentSession.phone_number = cachedLocalPhone;
+                needsServerRepair = true;
+              }
+
+              if (needsServerRepair && studentSession.student_id) {
+                fetch('/api/student/profile/update', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    student_id: studentSession.student_id,
+                    full_name: studentSession.student_name || srv.full_name || 'Student',
+                    email: studentSession.email || srv.email,
+                    section: studentSession.section || cachedLocalSection || '',
+                    department: studentSession.department || 'Computer Science',
+                    phone: studentSession.phone || cachedLocalPhone || '',
+                    phone_number: studentSession.phone || cachedLocalPhone || ''
+                  })
+                }).catch(() => {});
+              }
+              persistStudentSessionLocally();
+              const refreshedName = studentSession.student_name || 'Candidate';
+              const refreshedInit = refreshedName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'ST';
+              updateAvatarDisplays(studentSession.avatar, refreshedInit);
+              applyStudentProfileToUI();
+            }
+          }
+        } catch (err) { }
+      })();
+
+      // Concurrently load profile, past exam history, lab questions & notifications in parallel
       await Promise.all([
-        loadStudentExamHistory(),
-        loadLabsQuestions(),
+        syncProfilePromise,
+        loadStudentExamHistory(true),
+        loadLabsQuestions(true),
         loadStudentNotifications()
       ]);
-
-      // Set default tab to 'gate'
-      switchBriefingTab('gate');
     }
 
     // Quick fill helper (if needed)
@@ -7981,20 +7977,9 @@ int main() {
       const email = studentSession.email;
       const badgeCount = document.getElementById('historyBadgeCount');
 
-      // 1. Immediately render cached data if available (instant 0ms response, no UI flash or badge count resetting to 0)
+      // Do not flash stale localStorage records before fresh server fetch (prevents wrong-count flicker);
+      // cached data is still used as offline/error fallback if network fails.
       const cached = loadCachedStudentExamHistory();
-      if ((!studentHistoryRecords || studentHistoryRecords.length === 0) && cached.history && cached.history.length > 0) {
-        studentHistoryRecords = cached.history;
-        studentSubjectSummaries = (cached.summaries && cached.summaries.length > 0)
-          ? cached.summaries
-          : synthesizeSubjectSummariesFromRecords(studentHistoryRecords);
-        if (badgeCount) badgeCount.innerText = studentHistoryRecords.length;
-        renderHistoryStats(cached.stats, studentHistoryRecords);
-        renderHistorySubjectCards(studentSubjectSummaries);
-        renderGateSubjectCards(studentSubjectSummaries);
-        renderHistorySubjectFilterChips(studentSubjectSummaries);
-        filterAndRenderHistoryRecords();
-      }
 
       historyFetchInFlight = (async () => {
         try {

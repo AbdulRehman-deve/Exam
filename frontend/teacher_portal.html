@@ -12930,6 +12930,22 @@
         badge.innerText = `${currentLabSubject.code} • ${currentLabClass.name} (${sessIcon} ${currentLabClass.session || 'Fall'})`;
       }
 
+      // Instant 0ms pre-render from already-loaded in-memory studentsList & allLabSubmissions
+      if (Array.isArray(studentsList) && studentsList.length > 0 && reqStartTs - lastStudentRosterMutationTs >= 2000) {
+        const memStudents = studentsList.filter(st => {
+          const stSec = String(st.section || st.class_section || '').trim().toUpperCase();
+          return stSec === requestedClassName.toUpperCase();
+        });
+        currentClassStudents = normalizeClassRosterStudents(memStudents);
+        syncClassStudentsCountBadges(currentClassStudents);
+        if (typeof renderClassWiseCountsBar === 'function') renderClassWiseCountsBar();
+        if (Array.isArray(allLabSubmissions)) {
+          currentLabSubmissions = allLabSubmissions.filter(s => !s.class_section || String(s.class_section).trim().toUpperCase() === requestedClassName.toUpperCase());
+          updateLabsRosterBadges();
+        }
+        renderClassStudents();
+      }
+
       try {
         const [resStudents, resSubs] = await Promise.all([
           fetch(`/api/lab-classes/students?class_name=${encodeURIComponent(requestedClassName)}&class_id=${encodeURIComponent(requestedClassId)}${exQuery}${forceSync ? '&sync=1' : ''}&t=${reqStartTs}`, { cache: 'no-store' }),
@@ -14539,6 +14555,19 @@
       }
 
       if (fetchFresh) {
+        // Instant 0ms pre-render from preloaded questionBankData if available
+        if (Array.isArray(questionBankData) && questionBankData.length > 0) {
+          const normSubj = String(currentLabSubject.code || '').trim().toUpperCase();
+          const normCls = String(currentLabClass.name || '').trim().toUpperCase();
+          const memFiltered = questionBankData.filter(q =>
+            (!q.course_code || String(q.course_code).trim().toUpperCase().startsWith(normSubj)) &&
+            (!q.class_section || String(q.class_section).trim().toUpperCase() === normCls)
+          );
+          if (memFiltered.length > 0) {
+            classQbData = memFiltered;
+            renderClassQuestionBank(false);
+          }
+        }
         try {
           const res = await fetch(`/api/question-bank?course_code=${encodeURIComponent(currentLabSubject.code)}&class_section=${encodeURIComponent(currentLabClass.name)}&t=${Date.now()}`, { cache: 'no-store' });
           if (res.ok) {
