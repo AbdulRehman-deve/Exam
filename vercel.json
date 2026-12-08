@@ -34,10 +34,6 @@
           "value": "strict-origin-when-cross-origin"
         },
         {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
           "key": "Permissions-Policy",
           "value": "geolocation=(), payment=(), usb=()"
         }

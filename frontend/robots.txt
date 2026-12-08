@@ -1,5 +1,15 @@
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: AdsBot-Google
+Allow: /
+
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /api/
 
 User-agent: GPTBot
 Disallow: /
