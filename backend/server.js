@@ -667,7 +667,13 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
   const colSet = Array.isArray(targetCollections) && targetCollections.length > 0
     ? new Set(targetCollections)
     : null;
-  const shouldSync = (name) => !colSet || colSet.has(name);
+  const SYSTEM_STATE_ALIASES = ['system_state', 'student_enrollments', 'classes', 'notifications', 'class_exclusions', 'deleted_students', 'excluded_classes', 'excluded_subjects', 'excluded_quizzes', 'excluded_labs', 'excluded_question_bank'];
+  const shouldSync = (name) => {
+    if (!colSet) return true;
+    if (colSet.has(name)) return true;
+    if (name === 'system_state') return SYSTEM_STATE_ALIASES.some(k => colSet.has(k));
+    return false;
+  };
 
   if (isSyncingMongo) {
     pendingMongoSync = true;
@@ -7641,11 +7647,26 @@ async function requestListener(req, res) {
         return (studentId && eId === studentId) || (studentEmailParam && eEmail && eEmail === studentEmailParam);
       });
 
-      // Build filtered subjects list strictly from explicit enrollments
+      const studentRecord = delStudentsSet.has(studentId) ? null : allStudents.find(s => {
+        const sId = (s.student_id || '').trim().toUpperCase();
+        const sEmail = (s.email || '').trim().toLowerCase();
+        return (studentId && sId === studentId) || (studentEmailParam && sEmail && sEmail === studentEmailParam);
+      });
+      const studentSectionUpper = (studentRecord && studentRecord.section && studentRecord.enrolled_via !== 'EXAM_ACCESS_KEY')
+        ? String(studentRecord.section).trim().toUpperCase()
+        : '';
+      const assignedLabSections = new Set();
+      (db.labs || []).forEach(l => {
+        if (Array.isArray(l.assigned_students) && l.assigned_students.some(id => String(id || '').trim().toUpperCase() === studentId)) {
+          if (l.class_section) assignedLabSections.add(String(l.class_section).trim().toUpperCase());
+        }
+      });
+
+      // Build filtered subjects list strictly from explicit enrollments (with resilient student section / assigned lab fallback)
       let enrolledSubjects = [];
       const seenSubjKeys = new Set();
 
-      if (userEnrollments.length > 0) {
+      if (userEnrollments.length > 0 || studentSectionUpper || assignedLabSections.size > 0) {
         allSubjects.forEach(subj => {
           if (Array.isArray(subj.classes)) {
             subj.classes.forEach(c => {
@@ -7665,7 +7686,7 @@ async function requestListener(req, res) {
             );
             if (isExcluded) return false;
 
-            return userEnrollments.some(e => {
+            const explicitMatch = userEnrollments.some(e => {
               const eTeacherEmail = String(e.teacher_email || '').trim().toLowerCase();
               const eTeacherUser = String(e.teacher_username || '').trim().toLowerCase();
               if (eTeacherEmail && sTeacherEmail && eTeacherEmail !== sTeacherEmail) return false;
@@ -7677,6 +7698,13 @@ async function requestListener(req, res) {
               }
               return e.class_id === cls.id || (e.class_name && e.class_name.trim().toUpperCase() === cNameUpper);
             });
+            if (explicitMatch) return true;
+
+            if (userEnrollments.length === 0) {
+              if (studentSectionUpper && cNameUpper === studentSectionUpper) return true;
+              if (assignedLabSections.has(cNameUpper)) return true;
+            }
+            return false;
           });
 
           if (enrolledClasses.length > 0) {
