@@ -6567,12 +6567,26 @@ int main() {
       const nowKey = `${todayYmd} ${nowHm}`;
       const sTime = lab.start_time || '00:00';
       const eTime = lab.end_time || '23:59';
-      if (lab.start_date && nowKey < `${lab.start_date} ${sTime}`) {
-        showFloatingExamToast(`⏳ Lab submissions open on ${lab.start_date} at ${sTime}.`, 'danger');
+      const startDate = lab.start_date || '';
+      const endDate = lab.end_date || lab.due_date || '';
+      if (startDate && nowKey < `${startDate} ${sTime}`) {
+        showFloatingExamToast(`⏳ Lab submissions open on ${startDate} at ${sTime}.`, 'danger');
+        await nigraanAlert(
+          `You cannot submit "${lab.title}" yet. Submissions open on ${startDate} at ${sTime}.`,
+          '⏳ Submissions Not Open Yet',
+          '⏳',
+          'OK'
+        );
         return;
       }
-      if (lab.end_date && nowKey > `${lab.end_date} ${eTime}`) {
-        showFloatingExamToast(`🔒 Submission deadline (${lab.end_date} ${eTime}) has passed. Lab submissions are closed.`, 'danger');
+      if (endDate && nowKey > `${endDate} ${eTime}`) {
+        showFloatingExamToast(`🔒 Submission deadline (${endDate} ${eTime}) has passed. Lab submissions are closed.`, 'danger');
+        await nigraanAlert(
+          `You cannot submit "${lab.title}" because the due date / deadline (${endDate} ${eTime}) has already passed.`,
+          '🔒 Deadline Passed',
+          '🔒',
+          'OK'
+        );
         return;
       }
 
