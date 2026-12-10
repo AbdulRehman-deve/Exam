@@ -798,7 +798,22 @@ async function autoStoreToMongoDB(data, targetCollections = null) {
       }
     }
 
-    // 9. System State (classes, per-teacher exclusions, notifications)
+    // 9. Dedicated Student Enrollments collection (per-record upsert so concurrent instances never overwrite enrollments)
+    if ((shouldSync('student_enrollments') || shouldSync('system_state')) && Array.isArray(data.student_enrollments)) {
+      data.student_enrollments.forEach(enr => {
+        if (!enr || !enr.id) return;
+        const clean = stripMongoId(enr);
+        syncTasks.push(
+          db.collection('enrollments').updateOne(
+            { id: clean.id },
+            { $set: clean },
+            { upsert: true }
+          ).catch(() => {})
+        );
+      });
+    }
+
+    // 10. System State (classes, per-teacher exclusions, notifications)
     if (shouldSync('system_state')) {
       syncTasks.push(db.collection('system_state').updateOne(
         { key: 'nigraan_meta' },
@@ -865,7 +880,7 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
   activeCloudHydratePromise = (async () => {
     try {
       const mdb = await getMongoDb();
-      let quizzes = [], labs = [], labSubjects = [], submissions = [], labSubmissions = [], students = [], teachers = [], questionBanks = [], classesList = [], activeSessionsList = [], sysMeta = null;
+      let quizzes = [], labs = [], labSubjects = [], submissions = [], labSubmissions = [], students = [], teachers = [], questionBanks = [], enrollmentsDocs = [], classesList = [], activeSessionsList = [], sysMeta = null;
       let loadedFromSource = false;
       let hasAuthoritativeActiveBlobList = false;
       const activeBlobPaths = new Set();
@@ -886,7 +901,7 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
             ]);
           }
         } else {
-          [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, activeSessionsList, sysMeta] = await Promise.all([
+          [quizzes, labs, labSubjects, submissions, labSubmissions, students, teachers, questionBanks, enrollmentsDocs, activeSessionsList, sysMeta] = await Promise.all([
             mdb.collection('quizzes').find({}).toArray().catch(() => []),
             mdb.collection('labs').find({}).toArray().catch(() => []),
             mdb.collection('lab_subjects').find({}).toArray().catch(() => []),
@@ -895,6 +910,7 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
             mdb.collection('students').find({}).toArray().catch(() => []),
             mdb.collection('teachers').find({}).toArray().catch(() => []),
             mdb.collection('questionbanks').find({}).toArray().catch(() => []),
+            mdb.collection('enrollments').find({}).toArray().catch(() => []),
             mdb.collection('active_sessions').find({}).toArray().catch(() => []),
             mdb.collection('system_state').findOne({ key: 'nigraan_meta' }).catch(() => null)
           ]);
@@ -1031,13 +1047,28 @@ async function ensureMongoHydrated(forceRefresh = false, options = {}) {
         if (Array.isArray(sysMeta.class_exclusions)) {
           localData.class_exclusions = [...sysMeta.class_exclusions];
         }
-        if (Array.isArray(sysMeta.student_enrollments)) {
-          localData.student_enrollments = [...sysMeta.student_enrollments];
+        const incomingEnrs = [
+          ...(Array.isArray(sysMeta.student_enrollments) ? sysMeta.student_enrollments : []),
+          ...(Array.isArray(enrollmentsDocs) ? enrollmentsDocs : [])
+        ];
+        if (incomingEnrs.length > 0) {
+          localData.student_enrollments = mergeByKey(
+            localData.student_enrollments,
+            incomingEnrs,
+            e => String(e.id || `${e.student_id || ''}_${e.subject_id || ''}_${e.class_id || e.class_name || ''}`).toUpperCase()
+          );
         }
         localData.notifications = mergeByKey(localData.notifications, sysMeta.notifications || [], n => String(n.id || ''));
         localData.student_read_notifications = { ...(localData.student_read_notifications || {}), ...(sysMeta.student_read_notifications || {}) };
       }
 
+      if (!sysMeta && Array.isArray(enrollmentsDocs) && enrollmentsDocs.length > 0) {
+        localData.student_enrollments = mergeByKey(
+          localData.student_enrollments,
+          enrollmentsDocs,
+          e => String(e.id || `${e.student_id || ''}_${e.subject_id || ''}_${e.class_id || e.class_name || ''}`).toUpperCase()
+        );
+      }
       if (quizzes.length > 0) localData.quizzes = mergeByKey(localData.quizzes, quizzes, q => String(q.id || ''));
       if (labs.length > 0) localData.labs = mergeByKey(localData.labs, labs, l => String(l.id || ''));
       if (labSubjects.length > 0) localData.lab_subjects = mergeByKey(localData.lab_subjects, labSubjects, buildSubjectMergeKey);
