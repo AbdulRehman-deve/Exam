@@ -3504,13 +3504,6 @@
         showTeacherDashboard();
       } else {
         showTeacherAuthGate('login');
-        if (expiredByInactivity) {
-          const alertBox = document.getElementById('teacherAuthAlert');
-          if (alertBox) {
-            alertBox.className = 'auth-alert info';
-            alertBox.innerText = '⏳ Session expired after 1 hour of inactivity. Please sign in again.';
-          }
-        }
         try {
           const regTeachers = JSON.parse(localStorage.getItem('nigraan_registered_teachers') || '{}');
           const keys = Object.keys(regTeachers);
