@@ -1103,8 +1103,8 @@
             </div>
           </div>
 
-          <!-- Questions Grid for this Lab -->
-          <div class="labs-grid" id="studentLabQuestionsGrid">
+          <!-- Questions List for this Lab -->
+          <div id="studentLabQuestionsGrid" style="display: flex; flex-direction: column; gap: 0.9rem;">
             <!-- Dynamically populated via renderStudentLabQuestions() -->
           </div>
         </div>
@@ -5620,28 +5620,54 @@ int main() {
 
       container.innerHTML = questions.map((q, idx) => {
         const qId = q.id || `lab-${studentCurrentLab.id}-q${idx}`;
-        const starterCode = q.starter_code || `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Solution for Task ${idx + 1}\n    cout << "Hello World" << endl;\n    return 0;\n}`;
-        const marks = (q.marks !== undefined && q.marks !== null && q.marks !== '') ? q.marks : null;
-        const qTitle = cleanQuestionTitle(q.title) || `Practical Task 0${idx + 1}`;
+        const qTitle = cleanQuestionTitle(q.title) || `Question ${idx + 1}`;
+        const fullStatement = (q.statement || q.description || q.question || 'Practical problem implementation.').trim();
+        const qTypeLabel = (q.type === 'theory' || q.type === 'mcq') ? '📖 Theory / Viva' : '💻 Dev-C++ Coding';
+        let hasSavedCode = false;
+        try {
+          const savedDraft = localStorage.getItem(getScopedStudentStorageKey('nigraan_lab_saved', qId));
+          hasSavedCode = typeof savedDraft === 'string' && savedDraft.trim().length > 0;
+        } catch (e) {}
 
         return `
-          <div class="lab-question-card">
-            <div>
-              <div class="lab-card-top">
-                <span class="lab-badge medium">${escapeHtml(studentCurrentLab.lab_number || 'Lab')}: Task ${idx + 1}</span>
+          <div class="card" style="padding: 1.15rem 1.35rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); display: flex; flex-direction: column; gap: 0.7rem;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="lab-badge medium" style="font-size: 0.74rem; padding: 3px 10px;">Question ${idx + 1} of ${questions.length}</span>
+                <span class="brand-badge" style="font-size: 0.72rem; padding: 3px 9px; border-radius: 6px; background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border-subtle);">${qTypeLabel}</span>
+                ${hasSavedCode
+                  ? `<span style="font-size: 0.72rem; font-weight: 700; color: #10b981; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); padding: 2px 9px; border-radius: 999px;">✅ Saved</span>`
+                  : `<span style="font-size: 0.72rem; font-weight: 600; color: var(--text-muted); background: var(--bg-surface); border: 1px solid var(--border-subtle); padding: 2px 9px; border-radius: 999px;">⚪ Not Started</span>`
+                }
               </div>
-              <h4 class="lab-card-title">${escapeHtml(qTitle)}</h4>
-              <p class="lab-card-desc">${escapeHtml(q.description || q.question || 'Practical problem implementation.')}</p>
+              <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="openLabIdeModal('${escapeHtml(qId)}')">
+                  💻 Open in Dev-C++ Workspace
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="copyLabCodeToClipboard('${escapeHtml(qId)}')">
+                  📋 Copy
+                </button>
+              </div>
             </div>
 
-            <div class="lab-card-actions">
-              <button type="button" class="btn btn-primary btn-sm" style="flex: 1; justify-content: center;" onclick="openLabIdeModal('${escapeHtml(qId)}')">
-                💻 Open in Dev-C++ Workspace
-              </button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="copyLabCodeToClipboard('${escapeHtml(qId)}')">
-                📋 Copy
-              </button>
+            <div>
+              <h4 style="margin: 0 0 0.35rem 0; font-size: 1.02rem; font-weight: 700; color: var(--text-main); line-height: 1.4;">
+                ${escapeHtml(qTitle)}
+              </h4>
+              <div style="font-size: 0.88rem; color: var(--text-secondary); line-height: 1.6; white-space: pre-wrap;">${escapeHtml(fullStatement)}</div>
             </div>
+
+            ${q.hints ? `
+              <div style="font-size: 0.8rem; color: var(--text-muted); background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 6px 10px;">
+                💡 <strong>Hint / Rubric:</strong> ${escapeHtml(q.hints)}
+              </div>
+            ` : ''}
+            ${(q.sample_input || q.sample_output) ? `
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.6rem; font-size: 0.78rem; font-family: var(--font-code);">
+                ${q.sample_input ? `<div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 6px 10px;"><strong style="color: var(--text-muted); display: block; margin-bottom: 2px;">Sample Input:</strong><span style="white-space: pre-wrap; color: var(--text-main);">${escapeHtml(q.sample_input)}</span></div>` : ''}
+                ${q.sample_output ? `<div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 6px 10px;"><strong style="color: var(--text-muted); display: block; margin-bottom: 2px;">Sample Output:</strong><span style="white-space: pre-wrap; color: var(--text-main);">${escapeHtml(q.sample_output)}</span></div>` : ''}
+              </div>
+            ` : ''}
           </div>
         `;
       }).join('');
