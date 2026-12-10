@@ -11146,20 +11146,6 @@
                   <div class="metric-lbl">Students</div>
                 </div>
               </div>
-
-              <div class="class-join-code-row" onclick="event.stopPropagation()">
-                <div class="join-code-info">
-                  <span class="join-code-lbl">JOIN CODE</span>
-                  <span class="join-code-val">${escapeHtml(primaryJoinCode)}</span>
-                </div>
-                <button type="button" class="btn-copy-code" onclick="copyClassJoinCode('${escapeHtml(primaryJoinCode)}')" title="Copy Code for Students">
-                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                  Copy
-                </button>
-              </div>
             </div>
 
             <div class="class-card-actions" onclick="event.stopPropagation()">
@@ -11269,6 +11255,14 @@
           (!q.course_code || q.course_code.toUpperCase() === subject.code.toUpperCase()) &&
           (!currentLabClass || !q.class_section || q.class_section.toUpperCase() === currentLabClass.name.toUpperCase())
         ).length;
+        const matchedClassObj = (subject.classes || []).find(c =>
+          currentLabClass && String(c.name || '').trim().toUpperCase() === currentLabClass.name.trim().toUpperCase()
+        );
+        const cleanSubjCode = String(subject.code || 'SUBJ').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+        const cleanClsName = String(currentLabClass?.name || matchedClassObj?.name || 'CLS').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+        const subjectJoinCode = (matchedClassObj && matchedClassObj.join_code)
+          ? matchedClassObj.join_code
+          : `${cleanSubjCode}-${cleanClsName}`;
 
         return `
           <div class="subject-card" onclick="selectClassSubject('${escapeHtml(sKey)}')">
@@ -11286,6 +11280,19 @@
                 <span class="subject-stat-item">🧪 <strong>${labsForThisClassSubj.length}</strong> ${labsForThisClassSubj.length === 1 ? 'Lab' : 'Labs'}</span>
                 <span style="opacity: 0.4;">•</span>
                 <span class="subject-stat-item">📚 <strong>${qbCount}</strong> Question Bank</span>
+              </div>
+              <div class="class-join-code-row" style="margin-top: 0.75rem;" onclick="event.stopPropagation()">
+                <div class="join-code-info">
+                  <span class="join-code-lbl">JOIN CODE</span>
+                  <span class="join-code-val">${escapeHtml(subjectJoinCode)}</span>
+                </div>
+                <button type="button" class="btn-copy-code" onclick="copyClassJoinCode('${escapeHtml(subjectJoinCode)}')" title="Copy Subject Join Code for Students">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  Copy
+                </button>
               </div>
             </div>
 

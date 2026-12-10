@@ -7474,9 +7474,7 @@ async function requestListener(req, res) {
 
           if (
             clsJoinCode === cleanCode ||
-            altCode === cleanCode ||
-            (cls.name && cls.name.replace(/[\s\-_]/g, '').toUpperCase() === cleanCode) ||
-            (cls.id && cls.id.replace(/[\s\-_]/g, '').toUpperCase() === cleanCode)
+            altCode === cleanCode
           ) {
             matchedSubject = subj;
             matchedClass = cls;
@@ -7577,14 +7575,13 @@ async function requestListener(req, res) {
         db.active_sessions[studentId].class_id = matchedClass.id;
       }
 
-      // Ensure student is added to assigned_students of all labs for this class
+      // Ensure student is added to assigned_students only of labs matching BOTH this class AND subject
       if (Array.isArray(db.labs)) {
+        const subjCodeUpper = String(matchedSubject.code || '').trim().toUpperCase();
         db.labs.forEach(lab => {
-          if (
-            (lab.class_section && lab.class_section.toUpperCase() === matchedClassName) ||
-            (lab.class_id && lab.class_id === matchedClass.id) ||
-            (lab.course_code && lab.course_code.toUpperCase() === matchedSubject.code.toUpperCase())
-          ) {
+          const matchesClass = (lab.class_section && lab.class_section.toUpperCase() === matchedClassName) || (lab.class_id && lab.class_id === matchedClass.id);
+          const matchesSubject = (lab.course_code && lab.course_code.toUpperCase() === subjCodeUpper) || (lab.subject_id && String(lab.subject_id) === String(matchedSubject.id));
+          if (matchesClass && matchesSubject) {
             if (!Array.isArray(lab.assigned_students)) lab.assigned_students = [];
             if (!lab.assigned_students.includes(studentId)) {
               lab.assigned_students.push(studentId);
