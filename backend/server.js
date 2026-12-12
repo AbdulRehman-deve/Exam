@@ -2675,22 +2675,28 @@ function sendJSON(res, statusCode, data, options = {}) {
 // ============================================================================
 const BLOCKED_SCANNER_PATH_REGEX = /(\/\.(env|git|svn|htaccess|htpasswd|aws)|\/wp-(login|admin|content|includes)|\/xmlrpc\.php|\/phpinfo|\/phpmyadmin|\/cgi-bin\/|\/vendor\/phpunit|\/eval-stdin\.php)/i;
 const BLOCKED_AI_SCRAPER_UA_REGEX = /(ai_scraper|gptbot|claudebot|claude-web|bytespider|ccbot|anthropic-ai|perplexitybot|amazonbot|omgilibot)/i;
-const AUTH_RATE_LIMIT_PATHS = new Set([
-  '/api/auth/request-otp',
-  '/api/otp/request',
-  '/api/auth/verify-otp',
-  '/api/auth/forgot-password',
-  '/api/auth/reset-password',
-  '/api/teacher/request-otp',
-  '/api/auth/teacher-request-otp',
-  '/api/teacher/login',
-  '/api/auth/teacher-login',
-  '/api/student/register',
-  '/api/teacher/register'
-]);
+const AUTH_RATE_LIMIT_RULES = {
+  // Login endpoints: 10 attempts per 5 minutes
+  '/api/teacher/login':            { category: 'LOGIN',          max: 10, windowMs: 5 * 60 * 1000 },
+  '/api/auth/teacher-login':       { category: 'LOGIN',          max: 10, windowMs: 5 * 60 * 1000 },
+  // OTP endpoints: 5 requests / 8 verifications per 5 minutes
+  '/api/auth/request-otp':         { category: 'OTP_REQUEST',    max: 5,  windowMs: 5 * 60 * 1000 },
+  '/api/otp/request':              { category: 'OTP_REQUEST',    max: 5,  windowMs: 5 * 60 * 1000 },
+  '/api/teacher/request-otp':      { category: 'OTP_REQUEST',    max: 5,  windowMs: 5 * 60 * 1000 },
+  '/api/auth/teacher-request-otp': { category: 'OTP_REQUEST',    max: 5,  windowMs: 5 * 60 * 1000 },
+  '/api/auth/verify-otp':          { category: 'OTP_VERIFY',     max: 8,  windowMs: 5 * 60 * 1000 },
+  '/api/otp/verify':               { category: 'OTP_VERIFY',     max: 8,  windowMs: 5 * 60 * 1000 },
+  // Signup / Registration endpoints: 5 requests per 10 minutes
+  '/api/student/register':         { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
+  '/api/students/register':        { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
+  '/api/teacher/register':         { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
+  '/api/auth/teacher-register':    { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
+  '/api/teacher/check-registered': { category: 'SIGNUP',         max: 10, windowMs: 10 * 60 * 1000 },
+  // Password Reset endpoints: 5 requests per 15 minutes
+  '/api/auth/forgot-password':     { category: 'PASSWORD_RESET', max: 5,  windowMs: 15 * 60 * 1000 },
+  '/api/auth/reset-password':      { category: 'PASSWORD_RESET', max: 5,  windowMs: 15 * 60 * 1000 }
+};
 const authRateLimitBuckets = new Map();
-const AUTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const AUTH_RATE_LIMIT_MAX_REQ = 30;
 
 // Single-flight deduplication locks prevent duplicate emails on concurrent double-submits
 const inFlightTeacherOtpRequests = new Map();
@@ -2721,15 +2727,16 @@ function getClientIp(req) {
 }
 
 function checkAuthRateLimit(req, pathname) {
-  if (req.method !== 'POST' || !AUTH_RATE_LIMIT_PATHS.has(pathname)) {
+  const rule = req.method === 'POST' ? AUTH_RATE_LIMIT_RULES[pathname] : null;
+  if (!rule) {
     return { allowed: true };
   }
   const now = Date.now();
   const ip = getClientIp(req);
-  const bucketKey = `${ip}::${pathname}`;
+  const bucketKey = `${ip}::${rule.category}`;
   let entry = authRateLimitBuckets.get(bucketKey);
   if (!entry || now >= entry.resetAt) {
-    entry = { count: 1, resetAt: now + AUTH_RATE_LIMIT_WINDOW_MS };
+    entry = { count: 1, resetAt: now + rule.windowMs };
     authRateLimitBuckets.set(bucketKey, entry);
   } else {
     entry.count += 1;
@@ -2742,11 +2749,13 @@ function checkAuthRateLimit(req, pathname) {
     }
   }
 
-  if (entry.count > AUTH_RATE_LIMIT_MAX_REQ) {
+  const remaining = Math.max(0, rule.max - entry.count);
+  const resetSec = Math.ceil(entry.resetAt / 1000);
+  if (entry.count > rule.max) {
     const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-    return { allowed: false, retryAfter };
+    return { allowed: false, retryAfter, limit: rule.max, remaining: 0, resetSec, category: rule.category };
   }
-  return { allowed: true };
+  return { allowed: true, limit: rule.max, remaining, resetSec, category: rule.category };
 }
 
 async function requestListener(req, res) {
@@ -2838,13 +2847,19 @@ async function requestListener(req, res) {
     return sendJSON(res, 403, { success: false, error_code: 'BLOCKED_SCRAPER', message: 'Forbidden: Automated scrapers are not permitted on this examination portal.' });
   }
   const rateCheck = checkAuthRateLimit(req, pathname);
+  if (rateCheck.limit !== undefined) {
+    res.setHeader('X-RateLimit-Limit', String(rateCheck.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
+    res.setHeader('X-RateLimit-Reset', String(rateCheck.resetSec));
+  }
   if (!rateCheck.allowed) {
     res.setHeader('Retry-After', String(rateCheck.retryAfter));
     return sendJSON(res, 429, {
       success: false,
       error_code: 'RATE_LIMIT_EXCEEDED',
+      rate_limit_category: rateCheck.category,
       retry_after_seconds: rateCheck.retryAfter,
-      message: `Too many authentication requests from this network. Please wait ${rateCheck.retryAfter} second(s) and try again.`
+      message: `Too many ${String(rateCheck.category || 'auth').toLowerCase().replace('_', ' ')} requests from this network. Please wait ${rateCheck.retryAfter} second(s) and try again.`
     });
   }
 
