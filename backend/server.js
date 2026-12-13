@@ -10220,6 +10220,7 @@ async function requestListener(req, res) {
 }
 
 const app = express();
+app.disable('x-powered-by');
 
 app.use(async (req, res, next) => {
   try {
