@@ -12,3 +12,5 @@ mongodb_data/
 
 .vercel
 .env*
+
+dist/

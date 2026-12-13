@@ -4189,6 +4189,9 @@ Press any key to continue . . .</div>
         if (data.success) {
           sessionStorage.removeItem('nigraan_otp_token');
           localStorage.removeItem('nigraan_otp_token');
+          if (data.token) {
+            try { localStorage.setItem('nigraan_student_auth_token', data.token); } catch (_) {}
+          }
           studentSession = data.session || {};
           const srvStudent = data.student || {};
           const srvPhone = (srvStudent.phone && srvStudent.phone !== 'N/A')
@@ -7500,7 +7503,11 @@ int main() {
 
       const syncProfilePromise = (async () => {
         try {
-          const pRes = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, { cache: 'no-store' });
+          const stuToken = localStorage.getItem('nigraan_student_auth_token');
+          const pRes = await fetch(`/api/student/profile?student_id=${encodeURIComponent(studentSession.student_id)}&email=${encodeURIComponent(studentSession.email || '')}&t=${Date.now()}`, {
+            cache: 'no-store',
+            headers: stuToken ? { 'Authorization': `Bearer ${stuToken}` } : {}
+          });
           if (pRes.ok) {
             const pData = await pRes.json();
             if (pData.success && pData.student) {
@@ -13711,6 +13718,7 @@ int main() {
           }
           try {
             localStorage.removeItem('nigraan_student_session');
+            localStorage.removeItem('nigraan_student_auth_token');
             localStorage.removeItem('nigraan_student_last_activity');
             sessionStorage.removeItem('nigraan_student_session');
           } catch (e) {}

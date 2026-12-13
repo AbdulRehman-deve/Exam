@@ -1,11 +1,11 @@
 {
   "version": 2,
-  "framework": null,
-  "buildCommand": "",
-  "outputDirectory": "frontend",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "excludeFiles": "{frontend/**,backend/uploads/**,backend/backups/**,mongodb_data/**,tests/**,scripts/**,postman/**,docs/**,*.md}"
+      "excludeFiles": "{frontend/**,dist/**,backend/uploads/**,backend/backups/**,mongodb_data/**,tests/**,scripts/**,postman/**,docs/**,*.md}"
     }
   },
   "headers": [
@@ -54,35 +54,7 @@
       "destination": "/api?__upload_path=$1"
     },
     {
-      "source": "/student",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/student-portal",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/student_portal",
-      "destination": "/student_portal.html"
-    },
-    {
-      "source": "/teacher",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/teacher-portal",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/teacher_portal",
-      "destination": "/teacher_portal.html"
-    },
-    {
-      "source": "/frontend/(.*)",
-      "destination": "/$1"
-    },
-    {
-      "source": "/",
+      "source": "/((?!api/|uploads/|assets/|.*\\.).*)",
       "destination": "/index.html"
     }
   ]

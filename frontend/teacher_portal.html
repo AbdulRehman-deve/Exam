@@ -4904,11 +4904,34 @@
       await fetchTeacherProfile();
     }
 
+    function getTeacherAuthHeaders() {
+      const token = localStorage.getItem('nigraan_teacher_auth_token');
+      return token ? { 'Authorization': `Bearer ${token}` } : {};
+    }
+
+    async function fetchAuthenticatedAuthProfile() {
+      const token = localStorage.getItem('nigraan_teacher_auth_token');
+      if (!token) return null;
+      const res = await fetch('/api/auth/profile', {
+        headers: { 'Authorization': `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      if (res.status === 401) {
+        localStorage.removeItem('nigraan_teacher_auth_token');
+        return null;
+      }
+      if (!res.ok) return null;
+      return await res.json();
+    }
+
     async function fetchTeacherProfile() {
       try {
         const email = currentTeacher?.email || '';
         const username = currentTeacher?.username || '';
-        const res = await fetch(`/api/teacher/profile?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetch(`/api/teacher/profile?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: getTeacherAuthHeaders()
+        });
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.teacher) {
