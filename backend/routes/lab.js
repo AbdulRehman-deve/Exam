@@ -7,6 +7,7 @@ const Lab = require('../models/Lab');
 const LabSubmission = require('../models/LabSubmission');
 const Student = require('../models/Student');
 const Notification = require('../models/Notification');
+const { escapeRegExp, validateString } = require('../utils/security');
 
 // Helper to format lab object so both .id and .lab_id exist
 function formatLab(doc) {
@@ -21,11 +22,18 @@ function formatLab(doc) {
 router.get('/', async (req, res) => {
   try {
     const filter = {};
-    if (req.query.subject_id)   filter.subject_id   = req.query.subject_id;
-    if (req.query.class_id)     filter.class_id     = req.query.class_id;
-    if (req.query.teacher_name) filter.teacher_name = req.query.teacher_name;
-    if (req.query.course_code)  filter.course_code  = req.query.course_code;
-    if (req.query.class_section)filter.class_section= new RegExp('^' + req.query.class_section + '$', 'i');
+    for (const key of ['subject_id', 'class_id', 'teacher_name', 'course_code']) {
+      if (req.query[key] !== undefined) {
+        const check = validateString(req.query[key], key, { required: false, maxLen: 120 });
+        if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+        if (check.value) filter[key] = check.value;
+      }
+    }
+    if (req.query.class_section !== undefined) {
+      const secCheck = validateString(req.query.class_section, 'class_section', { required: false, maxLen: 80 });
+      if (!secCheck.ok) return res.status(400).json({ success: false, error_code: secCheck.error_code, message: secCheck.message });
+      if (secCheck.value) filter.class_section = new RegExp('^' + escapeRegExp(secCheck.value) + '$', 'i');
+    }
 
     const labs = await Lab.find(filter).sort({ created_at: -1, lab_number: 1 });
     return res.json({

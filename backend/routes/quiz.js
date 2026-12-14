@@ -5,13 +5,18 @@ const express = require('express');
 const router = express.Router();
 const Quiz = require('../models/Quiz');
 const ActiveSession = require('../models/ActiveSession');
+const { escapeRegExp, validateString } = require('../utils/security');
 
 // GET /api/quizzes
 router.get('/', async (req, res) => {
   try {
     const query = {};
-    if (req.query.access_code) {
-      query.access_code = { $regex: new RegExp(`^${req.query.access_code.trim()}$`, 'i') };
+    if (req.query.access_code !== undefined) {
+      const check = validateString(req.query.access_code, 'access_code', { required: false, maxLen: 40 });
+      if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+      if (check.value) {
+        query.access_code = { $regex: new RegExp(`^${escapeRegExp(check.value)}$`, 'i') };
+      }
     }
     const quizzes = await Quiz.find(query);
     return res.json({ success: true, quizzes });
@@ -31,10 +36,11 @@ router.get('/:id', async (req, res) => {
 router.post('/verify-access-code', async (req, res) => {
   try {
     const { access_code, student_id, client_tz_offset_minutes } = req.body;
-    const code = String(access_code || '').trim().toUpperCase();
-    if (!code) return res.status(400).json({ success: false, message: 'Please enter an exam access key.' });
+    const codeCheck = validateString(access_code, 'access_code', { required: true, maxLen: 40 });
+    if (!codeCheck.ok) return res.status(400).json({ success: false, error_code: codeCheck.error_code, message: codeCheck.message });
+    const code = codeCheck.value.toUpperCase();
 
-    const quiz = await Quiz.findOne({ access_code: { $regex: new RegExp(`^${code}$`, 'i') } });
+    const quiz = await Quiz.findOne({ access_code: { $regex: new RegExp(`^${escapeRegExp(code)}$`, 'i') } });
     if (!quiz) return res.status(404).json({ success: false, message: `Access key "${code}" not found.` });
 
     const totalMarks = (quiz.questions || []).reduce((s, q) => s + (q.marks || 0), 0);

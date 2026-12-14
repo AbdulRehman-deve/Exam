@@ -462,13 +462,37 @@ router.post('/', async (req, res) => {
 // PUT /api/students/:student_id
 router.put('/:student_id', async (req, res) => {
   try {
+    const { pickAllowedFields, validateString, validateEmail, hasDangerousKeys } = require('../utils/security');
+    if (hasDangerousKeys(req.body)) {
+      return res.status(400).json({ success: false, error_code: 'NOSQL_OPERATOR_REJECTED', message: 'Invalid update payload.' });
+    }
+    if (req.body && (req.body.role !== undefined || req.body.permissions !== undefined || req.body.passwordHash !== undefined || req.body.isAdmin !== undefined)) {
+      return res.status(403).json({ success: false, error_code: 'PROTECTED_FIELD_MODIFICATION', message: 'Protected fields (role, permissions, passwordHash) cannot be modified here.' });
+    }
     const normId = req.params.student_id.trim().toUpperCase();
+    const allowed = pickAllowedFields(req.body, ['full_name', 'email', 'department', 'section']);
     const update = {};
-    if (req.body.full_name) update.full_name = req.body.full_name.trim();
-    if (req.body.email) update.email = req.body.email.trim().toLowerCase();
-    if (req.body.department) update.department = req.body.department.trim();
-    if (req.body.section) update.section = req.body.section.trim();
-    const student = await Student.findOneAndUpdate({ student_id: normId }, update, { new: true });
+    if (allowed.full_name !== undefined) {
+      const check = validateString(allowed.full_name, 'full_name', { required: true, maxLen: 120 });
+      if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+      update.full_name = check.value;
+    }
+    if (allowed.email !== undefined) {
+      const check = validateEmail(allowed.email);
+      if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+      update.email = check.value;
+    }
+    if (allowed.department !== undefined) {
+      const check = validateString(allowed.department, 'department', { required: false, maxLen: 120 });
+      if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+      update.department = check.value;
+    }
+    if (allowed.section !== undefined) {
+      const check = validateString(allowed.section, 'section', { required: false, maxLen: 60 });
+      if (!check.ok) return res.status(400).json({ success: false, error_code: check.error_code, message: check.message });
+      update.section = check.value;
+    }
+    const student = await Student.findOneAndUpdate({ student_id: normId }, { $set: update }, { new: true }).select('-password -passwordHash');
     if (!student) return res.status(404).json({ success: false, message: 'Student not found.' });
     return res.json({ success: true, student });
   } catch (err) { return res.status(500).json({ success: false, message: err.message }); }

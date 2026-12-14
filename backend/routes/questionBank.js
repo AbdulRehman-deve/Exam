@@ -7,6 +7,7 @@ const QuestionBank = require('../models/QuestionBank');
 const Topic = require('../models/Topic');
 const Lab = require('../models/Lab');
 const Quiz = require('../models/Quiz');
+const { escapeRegExp, validateString, parsePagination } = require('../utils/security');
 
 // ── Canonical Topic Taxonomy ─────────────────────────────────────────────────
 const CANONICAL_TOPICS = [
@@ -105,7 +106,7 @@ router.get('/', async (req, res) => {
       // Fallback if text index is still building or search term is short
       if (filter.$text) {
         delete filter.$text;
-        const qRegex = new RegExp(search.trim(), 'i');
+        const qRegex = new RegExp(escapeRegExp(search.trim().slice(0, 120)), 'i');
         filter.$or = [
           { title: qRegex },
           { statement: qRegex },

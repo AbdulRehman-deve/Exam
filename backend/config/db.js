@@ -3,6 +3,9 @@
 // ============================================================================
 const mongoose = require('mongoose');
 
+// Enable Mongoose sanitizeFilter to strip $-prefixed query operators from user-supplied filters
+mongoose.set('sanitizeFilter', true);
+
 let isConnected = false;
 
 async function connectDB() {

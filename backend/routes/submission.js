@@ -127,8 +127,19 @@ router.post('/submit', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const query = {};
-    if (req.query.student_id) query.student_id = { $regex: new RegExp(`^${req.query.student_id.trim()}$`, 'i') };
-    if (req.query.quiz_id) query.quiz_id = req.query.quiz_id.trim();
+    if (req.query.student_id !== undefined) {
+      if (typeof req.query.student_id !== 'string') {
+        return res.status(400).json({ success: false, error_code: 'INVALID_INPUT_TYPE', message: 'student_id must be a string.' });
+      }
+      const escapedId = req.query.student_id.trim().replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      if (escapedId) query.student_id = { $regex: new RegExp(`^${escapedId}$`, 'i') };
+    }
+    if (req.query.quiz_id !== undefined) {
+      if (typeof req.query.quiz_id !== 'string') {
+        return res.status(400).json({ success: false, error_code: 'INVALID_INPUT_TYPE', message: 'quiz_id must be a string.' });
+      }
+      if (req.query.quiz_id.trim()) query.quiz_id = req.query.quiz_id.trim();
+    }
 
     const submissions = await Submission.find(query).sort({ submitted_at: -1 });
     return res.json({ success: true, count: submissions.length, submissions });

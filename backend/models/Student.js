@@ -15,12 +15,20 @@ const studentSchema = new mongoose.Schema({
   mac_address:         { type: String, uppercase: true, trim: true, default: '' },
   ip_address:          { type: String, trim: true, default: '' },
   class_id:            { type: String },
-  password:            { type: String },
+  passwordHash:        { type: String, select: false },
+  password:            { type: String, select: false },
   otp_hash:            { type: String },
   otp_expires:         { type: Date },
   otp_attempts:        { type: Number, default: 0 },
-  otp_resend_at:       { type: Date },
-  last_login:          { type: Date },
+  otp_resend_at:        { type: Date },
+  last_login:           { type: Date },
+  failedLoginAttempts:  { type: Number, default: 0 },
+  lockUntil:            { type: Date, default: null },
+  lastFailedLoginAt:    { type: Date, default: null },
+  twoFactorEnabled:     { type: Boolean, default: false },
+  twoFactorSecret:      { type: String, select: false, default: null },
+  twoFactorBackupCodes: { type: [String], select: false, default: [] },
+  knownDevices:         { type: [String], default: [] },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
 module.exports = mongoose.model('Student', studentSchema);

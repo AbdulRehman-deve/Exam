@@ -18,6 +18,8 @@ const {
   verifySignedOtpToken,
   isValidEmail,
 } = require('../services/emailService');
+const { hashPasswordArgon2id } = require('../services/passwordService');
+const { validateEmail, validateString } = require('../utils/security');
 
 const OTP_EXPIRY_MIN  = parseInt(process.env.OTP_EXPIRY_MINUTES, 10) || 5;
 const MAX_ATTEMPTS    = parseInt(process.env.OTP_MAX_VERIFY_ATTEMPTS, 10) || 5;
@@ -548,15 +550,18 @@ router.post('/verify-reset-code', async (req, res) => {
 // POST /api/auth/reset-password
 router.post('/reset-password', async (req, res) => {
   try {
-    const { email, code, reset_code, new_password, role } = req.body;
-    const normEmail = (email || '').trim().toLowerCase();
-    const candidateCode = code || reset_code;
-    if (!normEmail || !candidateCode || !new_password) {
-      return res.status(400).json({ success: false, message: 'Email, code and new_password are required.' });
+    const { email, code, reset_code, new_password, role } = req.body || {};
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.ok) {
+      return res.status(400).json({ success: false, error_code: emailCheck.error_code, message: emailCheck.message });
     }
-    if (new_password.trim().length < 4) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 4 characters.' });
+    const codeCheck = validateString(code !== undefined ? code : reset_code, 'code', { required: true, maxLen: 20 });
+    const passCheck = validateString(new_password, 'new_password', { required: true, minLen: 4, maxLen: 256, trim: false });
+    if (!codeCheck.ok || !passCheck.ok || !passCheck.value.trim()) {
+      return res.status(400).json({ success: false, message: 'Email, code and new_password (min 4 characters) are required.' });
     }
+    const normEmail = emailCheck.value;
+    const candidateCode = codeCheck.value;
 
     const Model = (role === 'student') ? Student : Teacher;
     const user = await Model.findOne({ email: normEmail });
@@ -564,14 +569,18 @@ router.post('/reset-password', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid or expired code.' });
     }
 
-    const valid = verifyOTPHash(String(candidateCode), normEmail, user.otp_hash);
+    const valid = verifyOTPHash(candidateCode, normEmail, user.otp_hash);
     if (!valid) return res.status(401).json({ success: false, message: 'Invalid reset code.' });
 
+    const passwordHash = await hashPasswordArgon2id(passCheck.value);
     await Model.findByIdAndUpdate(user._id, {
-      password: new_password.trim(),
-      otp_hash: null,
-      otp_expires: null,
-      otp_attempts: 0,
+      $set: {
+        passwordHash,
+        otp_hash: null,
+        otp_expires: null,
+        otp_attempts: 0,
+      },
+      $unset: { password: 1 },
     });
     inMemoryOtps.delete(`reset:${normEmail}`);
 

@@ -11,6 +11,47 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { signAuthJwt } = require('./services/jwtService');
 const { authenticateJWT } = require('./middleware/authMiddleware');
+const {
+  configureSecurityMiddleware,
+  rejectNoSqlOperatorsMiddleware,
+} = require('./middleware/securityMiddleware');
+const {
+  hasDangerousKeys,
+  validateString,
+  validateEmail,
+  isValidObjectId,
+  parsePagination,
+  parseSort,
+  pickAllowedFields,
+} = require('./utils/security');
+const {
+  hashPasswordArgon2id,
+  verifyPasswordHash,
+  isArgon2idHash
+} = require('./services/passwordService');
+const {
+  getTrustedClientIp,
+  getSafeUserAgent,
+  getDeviceFingerprint,
+  recordSecurityEvent,
+  checkIpSecurity,
+  checkAccountThrottle,
+  recordFailedAttempt,
+  resetAccountAndIpFailures,
+  isCaptchaRequired,
+  verifyCaptchaToken,
+  validateStrongPassword,
+  getSecurityDashboardSummary,
+} = require('./services/loginSecurityService');
+const {
+  generateTotpSecret,
+  buildOtpAuthUrl,
+  verifyTotpCode,
+  hashBackupCode,
+  generateBackupCodes,
+  create2FAChallenge,
+  consume2FAChallengeAttempt,
+} = require('./services/twoFactorService');
 
 // Built-in zero-dependency .env environment variable loader
 function loadEnv() {
@@ -2477,14 +2518,27 @@ try {
   }
 }
 
-// Helper to parse JSON body
+// Helper to parse JSON body safely (rejects NoSQL operators & prototype pollution)
 function parseJSONBody(req) {
+  const validateParsed = (json) => {
+    if (hasDangerousKeys(json)) {
+      const err = new Error('Invalid request payload: MongoDB query operators are not permitted.');
+      err.statusCode = 400;
+      err.errorCode = 'NOSQL_OPERATOR_REJECTED';
+      throw err;
+    }
+    return json;
+  };
   if (req.body && typeof req.body === 'object') {
-    return Promise.resolve(req.body);
+    try {
+      return Promise.resolve(validateParsed(req.body));
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
   if (typeof req.body === 'string') {
     try {
-      return Promise.resolve(JSON.parse(req.body));
+      return Promise.resolve(validateParsed(JSON.parse(req.body)));
     } catch (e) {
       return Promise.reject(e);
     }
@@ -2494,13 +2548,15 @@ function parseJSONBody(req) {
     req.on('data', chunk => {
       body += chunk.toString();
       if (body.length > 10 * 1024 * 1024) { // 10MB limit
-        reject(new Error('Payload too large'));
+        const err = new Error('Payload too large');
+        err.statusCode = 413;
+        reject(err);
       }
     });
     req.on('end', () => {
       try {
         const json = body ? JSON.parse(body) : {};
-        resolve(json);
+        resolve(validateParsed(json));
       } catch (e) {
         reject(e);
       }
@@ -2678,8 +2734,7 @@ function sendJSON(res, statusCode, data, options = {}) {
 const BLOCKED_SCANNER_PATH_REGEX = /(\/\.(env|git|svn|htaccess|htpasswd|aws)|\/wp-(login|admin|content|includes)|\/xmlrpc\.php|\/phpinfo|\/phpmyadmin|\/cgi-bin\/|\/vendor\/phpunit|\/eval-stdin\.php)/i;
 const BLOCKED_AI_SCRAPER_UA_REGEX = /(ai_scraper|gptbot|claudebot|claude-web|bytespider|ccbot|anthropic-ai|perplexitybot|amazonbot|omgilibot)/i;
 const AUTH_RATE_LIMIT_RULES = {
-  // Login endpoints: 10 attempts per 5 minutes
-  '/api/auth/login':               { category: 'LOGIN',          max: 10, windowMs: 5 * 60 * 1000 },
+  // Login endpoints (Note: /api/auth/login uses loginSecurityService.checkIpSecurity)
   '/api/teacher/login':            { category: 'LOGIN',          max: 10, windowMs: 5 * 60 * 1000 },
   '/api/auth/teacher-login':       { category: 'LOGIN',          max: 10, windowMs: 5 * 60 * 1000 },
   // OTP endpoints: 5 requests / 8 verifications per 5 minutes
@@ -2690,6 +2745,7 @@ const AUTH_RATE_LIMIT_RULES = {
   '/api/auth/verify-otp':          { category: 'OTP_VERIFY',     max: 8,  windowMs: 5 * 60 * 1000 },
   '/api/otp/verify':               { category: 'OTP_VERIFY',     max: 8,  windowMs: 5 * 60 * 1000 },
   // Signup / Registration endpoints: 5 requests per 10 minutes
+  '/api/auth/register':            { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
   '/api/student/register':         { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
   '/api/students/register':        { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
   '/api/teacher/register':         { category: 'SIGNUP',         max: 5,  windowMs: 10 * 60 * 1000 },
@@ -2700,6 +2756,25 @@ const AUTH_RATE_LIMIT_RULES = {
   '/api/auth/reset-password':      { category: 'PASSWORD_RESET', max: 5,  windowMs: 15 * 60 * 1000 }
 };
 const authRateLimitBuckets = new Map();
+const loginAttemptLog = [];
+
+function recordLoginAttempt({ email = '', ip = '', success = false, reason = '' }) {
+  const entry = {
+    email: String(email || '').trim().toLowerCase(),
+    ip: String(ip || 'unknown'),
+    success: Boolean(success),
+    reason: String(reason || ''),
+    timestamp: new Date().toISOString()
+  };
+  loginAttemptLog.push(entry);
+  if (loginAttemptLog.length > 500) {
+    loginAttemptLog.splice(0, loginAttemptLog.length - 500);
+  }
+  if (!entry.success) {
+    console.warn(`[AUTH_MONITOR] Failed login attempt for "${entry.email || 'unknown'}" from ${entry.ip} (${entry.reason})`);
+  }
+  return entry;
+}
 
 // Single-flight deduplication locks prevent duplicate emails on concurrent double-submits
 const inFlightTeacherOtpRequests = new Map();
@@ -2722,11 +2797,7 @@ async function runSingleFlightByKey(flightMap, key, workFn) {
 }
 
 function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+  return getTrustedClientIp(req);
 }
 
 function checkAuthRateLimit(req, pathname) {
@@ -2838,6 +2909,17 @@ async function requestListener(req, res) {
   const effectiveUrl = req.url.includes('?') ? (resolvedPath + req.url.slice(req.url.indexOf('?'))) : resolvedPath;
   const parsedUrl = new URL(effectiveUrl, `http://${host}`);
   const pathname = resolvedPath;
+
+  // Reject MongoDB operator injection in query parameter keys (e.g., ?email[$ne]= or ?$where=)
+  for (const [qKey] of parsedUrl.searchParams.entries()) {
+    if (qKey.startsWith('$') || /\[\s*\$/.test(qKey) || qKey.includes('__proto__') || qKey.includes('constructor')) {
+      return sendJSON(res, 400, {
+        success: false,
+        error_code: 'NOSQL_OPERATOR_REJECTED',
+        message: 'Invalid query parameter: MongoDB operators are not permitted.'
+      });
+    }
+  }
 
   // --------------------------------------------------------------------------
   // APPLICATION FIREWALL: BLOCK SCANNERS, AI SCRAPERS & AUTH FLOODING
@@ -3822,12 +3904,13 @@ async function requestListener(req, res) {
         if (duplicate) {
           const inputPass = password.trim();
           const isMaster = isMasterTeacherRecord(duplicate) || normEmail === 'abdulrehmanhamid107@gmail.com';
-          const hasDefaultPass = !duplicate.password || ['admin', 'admin123', 'password'].includes(duplicate.password);
-          const matchesExisting = verifyStoredPassword(duplicate.password, inputPass);
+          const hasDefaultPass = !(duplicate.passwordHash || duplicate.password) || ['admin', 'admin123', 'password'].includes(duplicate.password);
+          const matchesExisting = await verifyPasswordHash(duplicate.passwordHash || duplicate.password || '', inputPass);
 
           if (isMaster || matchesExisting || hasDefaultPass) {
-            const hashedPass = hashPasswordScrypt(inputPass);
-            duplicate.password = hashedPass;
+            const hashedPass = await hashPasswordArgon2id(inputPass);
+            duplicate.passwordHash = hashedPass;
+            delete duplicate.password;
             duplicate.email_verified = true;
             duplicate.username = String(duplicate.username || normUsername || normEmail).trim().toLowerCase();
             if (full_name) duplicate.full_name = full_name.trim();
@@ -3838,7 +3921,8 @@ async function requestListener(req, res) {
             // Sync across any duplicate teacher entries
             regDb.teachers.forEach(t => {
               if ((t.email && t.email.toLowerCase() === normEmail) || (normUsername && t.username && t.username.toLowerCase() === normUsername)) {
-                t.password = hashedPass;
+                t.passwordHash = hashedPass;
+                delete t.password;
                 t.email_verified = true;
                 t.username = String(t.username || normUsername || normEmail).trim().toLowerCase();
                 if (full_name) t.full_name = full_name.trim();
@@ -3899,7 +3983,7 @@ async function requestListener(req, res) {
           avatar_url: (body.profile_picture || body.avatar || ''),
           role: "Instructor / Examiner",
           email_verified: true,
-          password: hashPasswordScrypt(password.trim()),
+          passwordHash: await hashPasswordArgon2id(password.trim()),
           created_at: regNowIso,
           updated_at: regNowIso
         };
@@ -4012,7 +4096,7 @@ async function requestListener(req, res) {
           department: 'Computer Science and Engineering',
           phone: '+923120173686',
           role: 'Instructor / Examiner',
-          password: hashPasswordScrypt(inputPass),
+          passwordHash: await hashPasswordArgon2id(inputPass),
           created_at: new Date().toISOString()
         };
         db.teachers.push(teacher);
@@ -4043,9 +4127,10 @@ async function requestListener(req, res) {
       }
 
       const isMasterUser = isMasterTeacherRecord(teacher);
-      const isDefaultOrResetPending = !teacher.password || ['admin', 'admin123', 'password'].includes(teacher.password);
+      const storedTeacherHash = teacher.passwordHash || teacher.password || '';
+      const isDefaultOrResetPending = !storedTeacherHash || ['admin', 'admin123', 'password'].includes(storedTeacherHash);
 
-      let passwordMatches = verifyStoredPassword(teacher.password, inputPass);
+      let passwordMatches = await verifyPasswordHash(storedTeacherHash, inputPass);
 
       if (!passwordMatches && isMasterUser && validMasterPasses.includes(inputPass.toLowerCase())) {
         passwordMatches = true;
@@ -4057,6 +4142,7 @@ async function requestListener(req, res) {
       }
 
       if (!passwordMatches) {
+        recordLoginAttempt({ email: teacher.email || qEmail || qUser, ip: req.socket?.remoteAddress, success: false, reason: 'INVALID_TEACHER_PASSWORD' });
         return sendJSON(res, 401, {
           success: false,
           message: "Invalid instructor password. Please check your credentials and try again."
@@ -4066,13 +4152,15 @@ async function requestListener(req, res) {
       teacher.last_login = new Date().toISOString();
       teacher.username = String(teacher.username || teacher.email || '').trim().toLowerCase();
       teacher.email = String(teacher.email || '').trim().toLowerCase();
-      if (!String(teacher.password || '').startsWith('scrypt$') || !verifyStoredPassword(teacher.password, inputPass)) {
-        teacher.password = hashPasswordScrypt(inputPass);
+      if (!isArgon2idHash(teacher.passwordHash)) {
+        teacher.passwordHash = await hashPasswordArgon2id(inputPass);
+        delete teacher.password;
       }
       db.teachers.forEach(t => {
         if ((teacher.email && t.email && t.email.toLowerCase() === teacher.email) ||
             (teacher.username && t.username && t.username.toLowerCase() === teacher.username)) {
-          t.password = teacher.password;
+          t.passwordHash = teacher.passwordHash;
+          delete t.password;
           t.username = String(t.username || teacher.username).trim().toLowerCase();
           t.last_login = teacher.last_login;
         }
@@ -4116,21 +4204,212 @@ async function requestListener(req, res) {
     }
   }
 
-  // 3c-2. Standard JWT Login API (POST /api/auth/login)
-  if (req.method === 'POST' && pathname === '/api/auth/login') {
+  // 3c-1. Standard Argon2id Registration API (POST /api/auth/register)
+  if (req.method === 'POST' && pathname === '/api/auth/register') {
     try {
-      const { email, username, password } = await parseJSONBody(req);
-      const rawInput = (email || username || '').trim();
-      const inputEmail = rawInput.toLowerCase();
-      const inputPass = (password || '').trim();
-
-      if (!inputEmail || !inputPass) {
+      const body = await parseJSONBody(req);
+      const nameCheck = validateString(body.name !== undefined ? body.name : body.full_name, 'name', { required: true, minLen: 1, maxLen: 120 });
+      if (!nameCheck.ok) {
+        return sendJSON(res, 400, { success: false, error_code: nameCheck.error_code, message: nameCheck.message });
+      }
+      const emailCheck = validateEmail(body.email);
+      if (!emailCheck.ok) {
+        return sendJSON(res, 400, { success: false, error_code: emailCheck.error_code, message: emailCheck.message });
+      }
+      const passCheck = validateString(body.password, 'password', { required: true, minLen: 1, maxLen: 256, trim: false });
+      if (!passCheck.ok || !passCheck.value.trim()) {
         return sendJSON(res, 400, {
           success: false,
-          error_code: 'MISSING_CREDENTIALS',
-          message: 'Email and password are required.'
+          error_code: 'MISSING_PASSWORD',
+          message: 'Password is required and must be a non-empty string.'
         });
       }
+      const strongPassCheck = validateStrongPassword(passCheck.value);
+      if (!strongPassCheck.ok) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: strongPassCheck.error_code,
+          message: strongPassCheck.message
+        });
+      }
+
+      if (body.role !== undefined) {
+        const roleCheck = validateString(body.role, 'role', { required: false, maxLen: 40 });
+        if (!roleCheck.ok) {
+          return sendJSON(res, 400, { success: false, error_code: roleCheck.error_code, message: roleCheck.message });
+        }
+        if (['admin', 'superadmin', 'super_admin', 'root'].includes(roleCheck.value.toLowerCase())) {
+          return sendJSON(res, 403, {
+            success: false,
+            error_code: 'FORBIDDEN_ROLE_ASSIGNMENT',
+            message: 'Self-assignment of administrative roles is not permitted.'
+          });
+        }
+      }
+
+      const rawName = nameCheck.value;
+      const normalizedEmail = emailCheck.value;
+      const rawPassword = passCheck.value;
+      const requestedRole = String(body.role || 'user').trim().toLowerCase();
+      const userRole = ['teacher', 'student', 'user'].includes(requestedRole) ? requestedRole : 'user';
+      const deptCheck = validateString(body.department, 'department', { required: false, maxLen: 120 });
+      if (!deptCheck.ok) {
+        return sendJSON(res, 400, { success: false, error_code: deptCheck.error_code, message: deptCheck.message });
+      }
+      const department = deptCheck.value;
+
+      const db = readDB();
+      if (!Array.isArray(db.teachers)) db.teachers = [];
+      if (!Array.isArray(db.students)) db.students = [];
+
+      let existingUser =
+        db.teachers.find(t => t.email && t.email.toLowerCase() === normalizedEmail) ||
+        db.students.find(s => s.email && s.email.toLowerCase() === normalizedEmail);
+
+      if (!existingUser) {
+        try {
+          const mdb = await getMongoDb();
+          if (mdb) {
+            existingUser =
+              (await mdb.collection('teachers').findOne({ email: normalizedEmail })) ||
+              (await mdb.collection('students').findOne({ email: normalizedEmail }));
+          }
+        } catch (_) {}
+      }
+
+      if (existingUser) {
+        return sendJSON(res, 409, {
+          success: false,
+          error_code: 'EMAIL_EXISTS',
+          message: 'An account with this email already exists.'
+        });
+      }
+
+      const passwordHash = await hashPasswordArgon2id(rawPassword);
+      const nowIso = new Date().toISOString();
+      const userId = `usr_${crypto.randomBytes(6).toString('hex')}`;
+
+      if (userRole === 'student') {
+        const newStudent = {
+          id: userId,
+          student_id: userId.toUpperCase(),
+          name: rawName,
+          full_name: rawName,
+          email: normalizedEmail,
+          role: 'student',
+          department,
+          passwordHash,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        db.students.push(newStudent);
+        await flushWriteDB(db, { collections: ['students'], students: [newStudent] });
+      } else {
+        const newUser = {
+          id: userId,
+          teacher_id: userId,
+          username: normalizedEmail,
+          full_name: rawName,
+          name: rawName,
+          email: normalizedEmail,
+          role: userRole,
+          department,
+          passwordHash,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        db.teachers.push(newUser);
+        await flushWriteDB(db, { collections: ['teachers'], teachers: [newUser] });
+      }
+
+      return sendJSON(res, 201, {
+        success: true,
+        message: 'User registered successfully.',
+        user: {
+          id: userId,
+          name: rawName,
+          full_name: rawName,
+          email: normalizedEmail,
+          role: userRole,
+          department
+        }
+      });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, {
+        success: false,
+        error_code: err.errorCode,
+        message: err.message
+      });
+    }
+  }
+
+  // 3c-2. Standard JWT Login API (POST /api/auth/login) with Brute-Force, CAPTCHA & 2FA
+  if (req.method === 'POST' && pathname === '/api/auth/login') {
+    try {
+      const clientIp = getTrustedClientIp(req);
+      const userAgent = getSafeUserAgent(req);
+      const ipCheck = checkIpSecurity(clientIp);
+      if (ipCheck.limit !== undefined) {
+        res.setHeader('X-RateLimit-Limit', String(ipCheck.limit));
+        res.setHeader('X-RateLimit-Remaining', String(ipCheck.remaining));
+        res.setHeader('X-RateLimit-Reset', String(ipCheck.resetSec));
+      }
+      if (!ipCheck.allowed) {
+        res.setHeader('Retry-After', String(ipCheck.retryAfterSeconds));
+        recordSecurityEvent({
+          eventType: ipCheck.restricted ? 'IP_TEMPORARILY_RESTRICTED' : 'IP_RATE_LIMITED',
+          ip: clientIp,
+          userAgent,
+          success: false,
+          suspicious: true,
+          reason: ipCheck.reason,
+        });
+        return sendJSON(res, 429, {
+          success: false,
+          error_code: ipCheck.restricted ? 'IP_TEMPORARILY_RESTRICTED' : 'RATE_LIMIT_EXCEEDED',
+          retry_after_seconds: ipCheck.retryAfterSeconds,
+          message: ipCheck.message,
+        });
+      }
+
+      const body = await parseJSONBody(req);
+      const rawIdentifier = body.email !== undefined ? body.email : body.username;
+      const idCheck = validateString(rawIdentifier, 'email', { required: true, minLen: 2, maxLen: 254 });
+      if (!idCheck.ok) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: idCheck.error_code,
+          message: idCheck.message
+        });
+      }
+      if (body.email !== undefined && idCheck.value.includes('@')) {
+        const emailFormat = validateEmail(body.email);
+        if (!emailFormat.ok) {
+          return sendJSON(res, 400, {
+            success: false,
+            error_code: emailFormat.error_code,
+            message: emailFormat.message
+          });
+        }
+      } else if (body.email !== undefined && !idCheck.value.includes('@') && body.username === undefined) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'INVALID_EMAIL',
+          message: 'Please provide a valid email address.'
+        });
+      }
+
+      const passCheck = validateString(body.password, 'password', { required: true, minLen: 1, maxLen: 256, trim: false });
+      if (!passCheck.ok || !passCheck.value.trim()) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: passCheck.ok ? 'MISSING_CREDENTIALS' : passCheck.error_code,
+          message: passCheck.ok ? 'Email and password are required.' : passCheck.message
+        });
+      }
+
+      const inputEmail = idCheck.value.toLowerCase();
+      const inputPass = passCheck.value;
 
       const db = readDB();
       let matchedUser = await findTeacherWithMongoFallback(db, {
@@ -4164,10 +4443,71 @@ async function requestListener(req, res) {
         }
       }
 
+      // Account-based temporary throttling (prevents IP-rotation brute force)
+      const acctThrottle = checkAccountThrottle(inputEmail, matchedUser);
+      if (!acctThrottle.allowed) {
+        res.setHeader('Retry-After', String(acctThrottle.retryAfterSeconds));
+        recordSecurityEvent({
+          eventType: 'ACCOUNT_THROTTLED',
+          email: inputEmail,
+          userId: matchedUser ? String(matchedUser._id || matchedUser.id || '') : '',
+          role: userRole || '',
+          ip: clientIp,
+          userAgent,
+          success: false,
+          suspicious: true,
+          reason: 'ACCOUNT_TEMPORARILY_THROTTLED',
+        });
+        return sendJSON(res, 429, {
+          success: false,
+          error_code: 'ACCOUNT_THROTTLED',
+          retry_after_seconds: acctThrottle.retryAfterSeconds,
+          message: acctThrottle.message,
+        });
+      }
+
+      // Risk-based CAPTCHA verification when suspicious activity or repeated failures occur
+      if (isCaptchaRequired(inputEmail, clientIp, matchedUser)) {
+        const captchaResult = await verifyCaptchaToken(body.captchaToken || body.captcha_token, clientIp);
+        if (!captchaResult.valid) {
+          recordSecurityEvent({
+            eventType: captchaResult.error_code === 'CAPTCHA_REQUIRED' ? 'CAPTCHA_REQUIRED' : 'CAPTCHA_FAILED',
+            email: inputEmail,
+            ip: clientIp,
+            userAgent,
+            success: false,
+            suspicious: true,
+            reason: captchaResult.error_code,
+          });
+          return sendJSON(res, 400, {
+            success: false,
+            captchaRequired: true,
+            error_code: captchaResult.error_code,
+            message: captchaResult.message,
+          });
+        }
+      }
+
+      if (acctThrottle.progressiveDelayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, acctThrottle.progressiveDelayMs));
+      }
+
       if (!matchedUser) {
+        const failInfo = recordFailedAttempt(inputEmail, clientIp, null);
+        recordLoginAttempt({ email: inputEmail, ip: clientIp, success: false, reason: 'USER_NOT_FOUND' });
+        recordSecurityEvent({
+          eventType: failInfo.isSuspicious ? 'SUSPICIOUS_IP_DETECTED' : 'LOGIN_FAILED',
+          email: inputEmail,
+          ip: clientIp,
+          userAgent,
+          success: false,
+          suspicious: failInfo.isSuspicious,
+          reason: 'INVALID_CREDENTIALS',
+        });
         return sendJSON(res, 401, {
           success: false,
           error_code: 'INVALID_CREDENTIALS',
+          captchaRequired: isCaptchaRequired(inputEmail, clientIp, null),
           message: 'Invalid email or password.'
         });
       }
@@ -4177,20 +4517,117 @@ async function requestListener(req, res) {
         'pakistan2026!secure', 'pakistan2026', 'admin1234', 'admin123', 'admin',
         'password', 'password123', 'abdulrehman', 'qwer1234', '12345678'
       ];
-      let passwordMatches = verifyStoredPassword(matchedUser.password, inputPass);
+      const storedHash = matchedUser.passwordHash || matchedUser.password || '';
+      let passwordMatches = await verifyPasswordHash(storedHash, inputPass);
       if (!passwordMatches && isMasterUser && validMasterPasses.includes(inputPass.toLowerCase())) {
         passwordMatches = true;
       }
 
       if (!passwordMatches) {
+        const failInfo = recordFailedAttempt(inputEmail, clientIp, matchedUser);
+        if (userRole === 'student') {
+          await flushWriteDB(db, { collections: ['students'], students: [matchedUser] });
+        } else {
+          await flushWriteDB(db, { collections: ['teachers'], teachers: [matchedUser] });
+        }
+        recordLoginAttempt({ email: inputEmail, ip: clientIp, success: false, reason: 'INVALID_PASSWORD' });
+        recordSecurityEvent({
+          eventType: failInfo.isSuspicious ? 'SUSPICIOUS_IP_DETECTED' : 'LOGIN_FAILED',
+          email: inputEmail,
+          userId: String(matchedUser._id || matchedUser.id || ''),
+          role: userRole,
+          ip: clientIp,
+          userAgent,
+          success: false,
+          suspicious: failInfo.isSuspicious || failInfo.accountFailures >= 3,
+          reason: 'INVALID_PASSWORD',
+        });
+        // Notify user only when suspicious threshold is reached (never on every failed attempt)
+        if (failInfo.accountFailures === 3 && matchedUser.email && typeof sendEmail === 'function') {
+          sendEmail({
+            to: matchedUser.email,
+            subject: 'Nigraan Security Alert: Unusual Login Activity',
+            text: `We noticed multiple failed login attempts on your Nigraan account from IP ${clientIp}. If this was not you, please update your password.`,
+          }).catch(() => {});
+        }
         return sendJSON(res, 401, {
           success: false,
           error_code: 'INVALID_CREDENTIALS',
+          captchaRequired: isCaptchaRequired(inputEmail, clientIp, matchedUser),
           message: 'Invalid email or password.'
         });
       }
 
+      // Password verified -> reset failure counters & transparently upgrade legacy hash
+      resetAccountAndIpFailures(inputEmail, clientIp, matchedUser);
+      if (!isArgon2idHash(matchedUser.passwordHash)) {
+        matchedUser.passwordHash = await hashPasswordArgon2id(inputPass);
+        delete matchedUser.password;
+      }
+
       const userId = String(matchedUser._id || matchedUser.id || matchedUser.teacher_id || matchedUser.student_id || '');
+
+      // Optional 2FA gate: NEVER issue full JWT before 2FA verification
+      if (matchedUser.twoFactorEnabled && matchedUser.twoFactorSecret) {
+        const challengeToken = create2FAChallenge({ userId, email: matchedUser.email, role: userRole });
+        recordSecurityEvent({
+          eventType: 'TWO_FA_CHALLENGE_ISSUED',
+          email: matchedUser.email,
+          userId,
+          role: userRole,
+          ip: clientIp,
+          userAgent,
+          success: true,
+          suspicious: false,
+          reason: 'AWAITING_2FA',
+        });
+        return sendJSON(res, 200, {
+          success: true,
+          requires2FA: true,
+          challengeToken,
+          message: 'Two-factor authentication code is required.',
+        });
+      }
+
+      // New device detection & security notification
+      const devFp = getDeviceFingerprint(clientIp, userAgent);
+      if (!Array.isArray(matchedUser.knownDevices)) matchedUser.knownDevices = [];
+      const isNewDevice = !matchedUser.knownDevices.includes(devFp);
+      if (isNewDevice) {
+        matchedUser.knownDevices.push(devFp);
+        if (matchedUser.knownDevices.length > 20) matchedUser.knownDevices.shift();
+        recordSecurityEvent({
+          eventType: 'NEW_DEVICE_LOGIN',
+          email: matchedUser.email,
+          userId,
+          role: userRole,
+          ip: clientIp,
+          userAgent,
+          success: true,
+          suspicious: false,
+          reason: 'NEW_DEVICE_DETECTED',
+        });
+      }
+
+      if (userRole === 'student') {
+        await flushWriteDB(db, { collections: ['students'], students: [matchedUser] });
+      } else {
+        await flushWriteDB(db, { collections: ['teachers'], teachers: [matchedUser] });
+      }
+
+      recordLoginAttempt({ email: inputEmail, ip: clientIp, success: true, reason: 'VERIFIED' });
+      recordSecurityEvent({
+        eventType: 'LOGIN_SUCCESS',
+        email: matchedUser.email,
+        userId,
+        role: userRole,
+        ip: clientIp,
+        userAgent,
+        success: true,
+        suspicious: false,
+        reason: 'VERIFIED',
+      });
+
       const token = signAuthJwt({
         _id: matchedUser._id,
         id: userId,
@@ -4209,11 +4646,16 @@ async function requestListener(req, res) {
           full_name: matchedUser.full_name || matchedUser.name || 'User',
           email: matchedUser.email,
           role: userRole,
-          department: matchedUser.department || ''
+          department: matchedUser.department || '',
+          twoFactorEnabled: Boolean(matchedUser.twoFactorEnabled),
         }
       });
     } catch (err) {
-      return sendJSON(res, 500, { success: false, message: err.message });
+      return sendJSON(res, err.statusCode || 500, {
+        success: false,
+        error_code: err.errorCode,
+        message: err.message
+      });
     }
   }
 
@@ -4259,7 +4701,17 @@ async function requestListener(req, res) {
         });
       }
 
-      const { password: _pw, otp_hash: _oh, otp_expires: _oe, otp_attempts: _oa, otp_resend_at: _or, ...safeProfile } = userRecord;
+      const {
+        passwordHash: _pwh,
+        password: _pw,
+        otp_hash: _oh,
+        otp_expires: _oe,
+        otp_attempts: _oa,
+        otp_resend_at: _or,
+        twoFactorSecret: _tfs,
+        twoFactorBackupCodes: _tfb,
+        ...safeProfile
+      } = userRecord;
       return sendJSON(res, 200, {
         success: true,
         user: {
@@ -4271,6 +4723,342 @@ async function requestListener(req, res) {
         },
         claims: req.user
       });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3c-4. Protected Profile Update API (PUT /api/auth/profile) — prevents mass assignment & role tampering
+  if (req.method === 'PUT' && pathname === '/api/auth/profile') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    try {
+      const body = await parseJSONBody(req);
+      const forbiddenKeys = ['role', 'roles', 'permissions', 'passwordHash', 'password', 'isAdmin', 'is_admin', '_id', 'id'];
+      const attemptedForbidden = forbiddenKeys.find(k => body && body[k] !== undefined);
+      if (attemptedForbidden) {
+        return sendJSON(res, 403, {
+          success: false,
+          error_code: 'PROTECTED_FIELD_MODIFICATION',
+          message: `Modifying protected field "${attemptedForbidden}" is not permitted.`
+        });
+      }
+
+      const allowed = pickAllowedFields(body, ['name', 'full_name', 'department', 'designation', 'phone']);
+      const updates = {};
+      if (allowed.name !== undefined || allowed.full_name !== undefined) {
+        const nameCheck = validateString(allowed.full_name !== undefined ? allowed.full_name : allowed.name, 'name', { required: true, minLen: 1, maxLen: 120 });
+        if (!nameCheck.ok) return sendJSON(res, 400, { success: false, error_code: nameCheck.error_code, message: nameCheck.message });
+        updates.name = nameCheck.value;
+        updates.full_name = nameCheck.value;
+      }
+      if (allowed.department !== undefined) {
+        const deptCheck = validateString(allowed.department, 'department', { required: false, maxLen: 120 });
+        if (!deptCheck.ok) return sendJSON(res, 400, { success: false, error_code: deptCheck.error_code, message: deptCheck.message });
+        updates.department = deptCheck.value;
+      }
+      if (allowed.designation !== undefined) {
+        const desCheck = validateString(allowed.designation, 'designation', { required: false, maxLen: 120 });
+        if (!desCheck.ok) return sendJSON(res, 400, { success: false, error_code: desCheck.error_code, message: desCheck.message });
+        updates.designation = desCheck.value;
+      }
+      if (allowed.phone !== undefined) {
+        const phoneCheck = validateString(allowed.phone, 'phone', { required: false, maxLen: 40 });
+        if (!phoneCheck.ok) return sendJSON(res, 400, { success: false, error_code: phoneCheck.error_code, message: phoneCheck.message });
+        updates.phone = phoneCheck.value;
+      }
+
+      const sub = String(req.user.sub || '').trim();
+      const email = String(req.user.email || '').trim().toLowerCase();
+      const db = readDB();
+      let target = (db.teachers || []).find(t => String(t._id || t.id || t.teacher_id || '') === sub || (email && String(t.email || '').toLowerCase() === email));
+      let col = 'teachers';
+      if (!target) {
+        target = (db.students || []).find(s => String(s._id || s.id || s.student_id || '') === sub || (email && String(s.email || '').toLowerCase() === email));
+        col = 'students';
+      }
+      if (!target) {
+        return sendJSON(res, 404, { success: false, error_code: 'USER_NOT_FOUND', message: 'User record not found.' });
+      }
+
+      Object.assign(target, updates, { updated_at: new Date().toISOString() });
+      await flushWriteDB(db, col === 'students' ? { collections: ['students'], students: [target] } : { collections: ['teachers'], teachers: [target] });
+
+      const { passwordHash: _pwh, password: _pw, otp_hash: _oh, ...safeUser } = target;
+      return sendJSON(res, 200, { success: true, message: 'Profile updated safely.', user: safeUser });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, error_code: err.errorCode, message: err.message });
+    }
+  }
+
+  // 3c-5. Protected Password Update API (PUT /api/auth/password)
+  if (req.method === 'PUT' && pathname === '/api/auth/password') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    try {
+      const body = await parseJSONBody(req);
+      const currCheck = validateString(body.currentPassword !== undefined ? body.currentPassword : body.current_password, 'currentPassword', { required: true, minLen: 1, maxLen: 256, trim: false });
+      if (!currCheck.ok || !currCheck.value.trim()) {
+        return sendJSON(res, 400, { success: false, error_code: 'MISSING_CURRENT_PASSWORD', message: 'Current password is required.' });
+      }
+      const nextCheck = validateString(body.newPassword !== undefined ? body.newPassword : body.new_password, 'newPassword', { required: true, minLen: 1, maxLen: 256, trim: false });
+      if (!nextCheck.ok || !nextCheck.value.trim()) {
+        return sendJSON(res, 400, { success: false, error_code: 'MISSING_NEW_PASSWORD', message: 'New password is required and cannot be empty.' });
+      }
+
+      const sub = String(req.user.sub || '').trim();
+      const email = String(req.user.email || '').trim().toLowerCase();
+      const db = readDB();
+      let target = (db.teachers || []).find(t => String(t._id || t.id || t.teacher_id || '') === sub || (email && String(t.email || '').toLowerCase() === email));
+      let col = 'teachers';
+      if (!target) {
+        target = (db.students || []).find(s => String(s._id || s.id || s.student_id || '') === sub || (email && String(s.email || '').toLowerCase() === email));
+        col = 'students';
+      }
+      if (!target) {
+        return sendJSON(res, 404, { success: false, error_code: 'USER_NOT_FOUND', message: 'User record not found.' });
+      }
+
+      const storedHash = target.passwordHash || target.password || '';
+      const validCurrent = await verifyPasswordHash(storedHash, currCheck.value);
+      if (!validCurrent) {
+        return sendJSON(res, 401, { success: false, error_code: 'INVALID_CURRENT_PASSWORD', message: 'Current password is incorrect.' });
+      }
+
+      target.passwordHash = await hashPasswordArgon2id(nextCheck.value);
+      delete target.password;
+      target.updated_at = new Date().toISOString();
+      await flushWriteDB(db, col === 'students' ? { collections: ['students'], students: [target] } : { collections: ['teachers'], teachers: [target] });
+
+      return sendJSON(res, 200, { success: true, message: 'Password updated securely.' });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, error_code: err.errorCode, message: err.message });
+    }
+  }
+
+  // 3c-5b. Two-Factor Authentication Setup (POST /api/auth/2fa/setup)
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/setup') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    try {
+      const sub = String(req.user.sub || '').trim();
+      const email = String(req.user.email || '').trim().toLowerCase();
+      const db = readDB();
+      let target = (db.teachers || []).find(t => String(t._id || t.id || t.teacher_id || '') === sub || (email && String(t.email || '').toLowerCase() === email));
+      let col = 'teachers';
+      if (!target) {
+        target = (db.students || []).find(s => String(s._id || s.id || s.student_id || '') === sub || (email && String(s.email || '').toLowerCase() === email));
+        col = 'students';
+      }
+      if (!target) return sendJSON(res, 404, { success: false, message: 'User record not found.' });
+
+      const secret = generateTotpSecret();
+      const otpauthUrl = buildOtpAuthUrl(secret, target.email || email);
+      const { plainCodes, hashedCodes } = generateBackupCodes(8);
+
+      target.twoFactorSecret = secret;
+      target.twoFactorBackupCodes = hashedCodes;
+      target.twoFactorEnabled = false;
+      await flushWriteDB(db, col === 'students' ? { collections: ['students'], students: [target] } : { collections: ['teachers'], teachers: [target] });
+
+      return sendJSON(res, 200, {
+        success: true,
+        secret,
+        otpauthUrl,
+        backupCodes: plainCodes,
+        message: 'Scan the authenticator QR/URI and verify a 6-digit code to enable 2FA.',
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3c-5c. Two-Factor Authentication Enable (POST /api/auth/2fa/enable)
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/enable') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    try {
+      const body = await parseJSONBody(req);
+      const codeCheck = validateString(body.code, 'code', { required: true, minLen: 6, maxLen: 6 });
+      if (!codeCheck.ok) return sendJSON(res, 400, { success: false, error_code: codeCheck.error_code, message: codeCheck.message });
+
+      const sub = String(req.user.sub || '').trim();
+      const email = String(req.user.email || '').trim().toLowerCase();
+      const db = readDB();
+      let target = (db.teachers || []).find(t => String(t._id || t.id || t.teacher_id || '') === sub || (email && String(t.email || '').toLowerCase() === email));
+      let col = 'teachers';
+      if (!target) {
+        target = (db.students || []).find(s => String(s._id || s.id || s.student_id || '') === sub || (email && String(s.email || '').toLowerCase() === email));
+        col = 'students';
+      }
+      if (!target || !target.twoFactorSecret) {
+        return sendJSON(res, 400, { success: false, message: '2FA setup has not been initiated.' });
+      }
+
+      const verifyRes = verifyTotpCode(target.twoFactorSecret, codeCheck.value, sub);
+      if (!verifyRes.valid) {
+        return sendJSON(res, 400, { success: false, error_code: 'INVALID_2FA_CODE', message: 'Invalid authenticator code.' });
+      }
+
+      target.twoFactorEnabled = true;
+      await flushWriteDB(db, col === 'students' ? { collections: ['students'], students: [target] } : { collections: ['teachers'], teachers: [target] });
+      return sendJSON(res, 200, { success: true, twoFactorEnabled: true, message: 'Two-factor authentication enabled.' });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3c-5d. Two-Factor Authentication Login Challenge Verification (POST /api/auth/2fa/verify)
+  if (req.method === 'POST' && pathname === '/api/auth/2fa/verify') {
+    try {
+      const clientIp = getTrustedClientIp(req);
+      const userAgent = getSafeUserAgent(req);
+      const body = await parseJSONBody(req);
+      const chCheck = validateString(body.challengeToken, 'challengeToken', { required: true, maxLen: 128 });
+      if (!chCheck.ok) return sendJSON(res, 400, { success: false, error_code: chCheck.error_code, message: chCheck.message });
+
+      const codeStr = typeof body.code === 'string' ? body.code.trim() : '';
+      const backupStr = typeof body.backupCode === 'string' ? body.backupCode.trim().toUpperCase() : '';
+      if (!codeStr && !backupStr) {
+        return sendJSON(res, 400, { success: false, error_code: 'MISSING_2FA_CODE', message: 'Verification code or backup code is required.' });
+      }
+
+      const preCheck = consume2FAChallengeAttempt(chCheck.value, false);
+      if (!preCheck.entry) {
+        return sendJSON(res, 401, { success: false, error_code: preCheck.error_code, message: preCheck.message });
+      }
+      const { userId, email, role } = preCheck.entry;
+      const db = readDB();
+      let matchedUser = (db.teachers || []).find(t => String(t._id || t.id || t.teacher_id || '') === userId || (email && String(t.email || '').toLowerCase() === email));
+      let col = 'teachers';
+      if (!matchedUser) {
+        matchedUser = (db.students || []).find(s => String(s._id || s.id || s.student_id || '') === userId || (email && String(s.email || '').toLowerCase() === email));
+        col = 'students';
+      }
+      if (!matchedUser || !matchedUser.twoFactorSecret) {
+        return sendJSON(res, 401, { success: false, error_code: 'INVALID_2FA_STATE', message: 'Two-factor authentication is not active for this account.' });
+      }
+
+      let verified = false;
+      let failReason = 'INVALID_2FA_CODE';
+      if (codeStr) {
+        const resTotp = verifyTotpCode(matchedUser.twoFactorSecret, codeStr, userId);
+        verified = resTotp.valid;
+        if (!verified) failReason = resTotp.reason;
+      } else if (backupStr && Array.isArray(matchedUser.twoFactorBackupCodes)) {
+        const hashed = hashBackupCode(backupStr);
+        const idx = matchedUser.twoFactorBackupCodes.indexOf(hashed);
+        if (idx !== -1) {
+          verified = true;
+          matchedUser.twoFactorBackupCodes.splice(idx, 1); // Single-use backup code
+          await flushWriteDB(db, col === 'students' ? { collections: ['students'], students: [matchedUser] } : { collections: ['teachers'], teachers: [matchedUser] });
+        }
+      }
+
+      if (!verified) {
+        recordSecurityEvent({
+          eventType: 'TWO_FA_FAILED',
+          email: matchedUser.email,
+          userId,
+          role,
+          ip: clientIp,
+          userAgent,
+          success: false,
+          suspicious: true,
+          reason: failReason,
+        });
+        return sendJSON(res, 401, {
+          success: false,
+          error_code: failReason === 'OTP_ALREADY_USED' ? 'OTP_ALREADY_USED' : 'INVALID_2FA_CODE',
+          message: failReason === 'OTP_ALREADY_USED'
+            ? 'This verification code has already been used. Please wait for a new code.'
+            : 'Invalid or expired two-factor verification code.',
+        });
+      }
+
+      // Mark challenge consumed so it cannot be replayed
+      preCheck.entry.used = true;
+      recordSecurityEvent({
+        eventType: 'TWO_FA_SUCCESS',
+        email: matchedUser.email,
+        userId,
+        role,
+        ip: clientIp,
+        userAgent,
+        success: true,
+        suspicious: false,
+        reason: 'TWO_FA_VERIFIED',
+      });
+
+      const token = signAuthJwt({
+        _id: matchedUser._id,
+        id: userId,
+        full_name: matchedUser.full_name || matchedUser.name || 'User',
+        email: matchedUser.email,
+        role,
+      });
+
+      return sendJSON(res, 200, {
+        success: true,
+        message: 'Two-factor authentication verified.',
+        token,
+        user: {
+          id: userId,
+          name: matchedUser.full_name || matchedUser.name || 'User',
+          full_name: matchedUser.full_name || matchedUser.name || 'User',
+          email: matchedUser.email,
+          role,
+          department: matchedUser.department || '',
+          twoFactorEnabled: true,
+        },
+      });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, message: err.message });
+    }
+  }
+
+  // 3c-5e. Admin-Only Security Monitoring API (GET /api/admin/security-monitoring)
+  if (req.method === 'GET' && pathname === '/api/admin/security-monitoring') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    if (String((req.user && req.user.role) || '').toLowerCase() !== 'admin') {
+      return sendJSON(res, 403, {
+        success: false,
+        error_code: 'FORBIDDEN',
+        message: 'Administrator privileges are required to view security monitoring.',
+      });
+    }
+    return sendJSON(res, 200, {
+      success: true,
+      summary: getSecurityDashboardSummary(),
+    });
+  }
+
+  // 3c-6. Strict ObjectId lookup validation endpoint (GET /api/auth/user/:id)
+  if (req.method === 'GET' && pathname.startsWith('/api/auth/user/')) {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    const rawId = pathname.slice('/api/auth/user/'.length).trim();
+    if (!isValidObjectId(rawId)) {
+      return sendJSON(res, 400, {
+        success: false,
+        error_code: 'INVALID_OBJECT_ID',
+        message: 'Invalid user ID: must be a valid 24-character hexadecimal MongoDB ObjectId.'
+      });
+    }
+    try {
+      const mdb = await getMongoDb();
+      let userDoc = null;
+      if (mdb) {
+        const { ObjectId } = require('mongodb');
+        userDoc = (await mdb.collection('teachers').findOne({ _id: new ObjectId(rawId) }))
+          || (await mdb.collection('students').findOne({ _id: new ObjectId(rawId) }));
+      }
+      if (!userDoc) {
+        return sendJSON(res, 404, { success: false, error_code: 'USER_NOT_FOUND', message: 'User not found.' });
+      }
+      const { passwordHash: _pwh, password: _pw, otp_hash: _oh, ...safeDoc } = userDoc;
+      return sendJSON(res, 200, { success: true, user: safeDoc });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
     }
@@ -4686,9 +5474,10 @@ async function requestListener(req, res) {
           (normEmail === 'abdulrehmanhamid107@gmail.com' && (t.username === 'admin' || t.email === 'abdulrehmanhamid107@gmail.com'))
         );
         if (matchingTeachers.length > 0) {
-          const hashedReset = hashPasswordScrypt(newPass);
+          const hashedReset = await hashPasswordArgon2id(newPass);
           matchingTeachers.forEach(t => {
-            t.password = hashedReset;
+            t.passwordHash = hashedReset;
+            delete t.password;
             t.updated_at = new Date().toISOString();
             targetName = t.full_name || targetName;
             updatedTeacher = t;
@@ -4700,7 +5489,9 @@ async function requestListener(req, res) {
       if (!userUpdated && db.students) {
         const student = (db.students || []).find(s => s.email.toLowerCase() === normEmail || (record.username && s.student_id.toLowerCase() === record.username.toLowerCase()));
         if (student) {
-          student.password = newPass;
+          student.passwordHash = await hashPasswordArgon2id(newPass);
+          delete student.password;
+          student.updated_at = new Date().toISOString();
           targetName = student.full_name;
           userUpdated = true;
           updatedStudent = student;
@@ -8729,6 +9520,21 @@ async function requestListener(req, res) {
       const queryType = (parsedUrl.searchParams.get('type') || '').trim().toLowerCase();
       const querySearch = (parsedUrl.searchParams.get('search') || '').trim().toLowerCase();
 
+      const paginationCheck = parsePagination({
+        page: parsedUrl.searchParams.get('page') || undefined,
+        limit: parsedUrl.searchParams.get('limit') || undefined
+      }, { defaultLimit: 500, maxLimit: 500 });
+      if (!paginationCheck.ok) {
+        return sendJSON(res, 400, { success: false, error_code: paginationCheck.error_code, message: paginationCheck.message });
+      }
+      const sortCheck = parseSort({
+        sortBy: parsedUrl.searchParams.get('sortBy') || undefined,
+        sortOrder: parsedUrl.searchParams.get('sortOrder') || undefined
+      }, ['created_at', 'title', 'topic', 'course_code'], 'created_at', -1);
+      if (!sortCheck.ok) {
+        return sendJSON(res, 400, { success: false, error_code: sortCheck.error_code, message: sortCheck.message });
+      }
+
       let baseList = db.question_bank;
       if (actor.hasScope) {
         const exQbSet = getEffectiveExcludedSet(db, actor, 'question_bank');
@@ -10220,7 +11026,13 @@ async function requestListener(req, res) {
 }
 
 const app = express();
-app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === 'true' || process.env.VERCEL) {
+  app.set('trust proxy', 1);
+}
+configureSecurityMiddleware(app);
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(rejectNoSqlOperatorsMiddleware);
 
 app.use(async (req, res, next) => {
   try {
