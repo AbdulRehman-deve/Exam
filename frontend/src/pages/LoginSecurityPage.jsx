@@ -138,11 +138,15 @@ export default function LoginSecurityPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc', padding: '32px 16px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      <div style={{ maxWidth: 460, margin: '0 auto', background: '#ffffff', borderRadius: 14, padding: 28, boxShadow: '0 8px 30px rgba(15, 23, 42, 0.08)', border: '1px solid #e2e8f0' }}>
-        <h1 style={{ margin: '0 0 6px', fontSize: 22, color: '#0f172a' }}>Nigraan Secure Sign-In</h1>
-        <p style={{ margin: '0 0 20px', fontSize: 13, color: '#64748b' }}>
-          Protected by rate limiting, account throttling, risk-based CAPTCHA, and 2FA.
+    <div style={{ minHeight: '100vh', background: '#f6f5f2', padding: '48px 16px', fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif", color: '#111827' }}>
+      <div style={{ maxWidth: 440, margin: '0 auto', background: '#ffffff', borderRadius: 12, padding: 28, boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)', border: '1px solid rgba(15, 23, 42, 0.1)', borderTop: '2px solid #0f766e' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", color: '#475569', marginBottom: 12 }}>
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#059669', display: 'inline-block' }} />
+          NIGRAAN AUTHENTICATION GATEWAY
+        </div>
+        <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em', color: '#111827' }}>Sign in to Nigraan</h1>
+        <p style={{ margin: '0 0 20px', fontSize: 13, color: '#6b7280', lineHeight: 1.5 }}>
+          Protected with Argon2id verification, account throttling, and optional TOTP two-factor authentication.
         </p>
 
         {error && (
@@ -210,9 +214,10 @@ export default function LoginSecurityPage() {
                 padding: '11px 16px',
                 borderRadius: 8,
                 border: 'none',
-                background: loading || retrySeconds > 0 ? '#94a3b8' : '#2563eb',
+                background: loading || retrySeconds > 0 ? '#94a3b8' : '#0f766e',
                 color: '#ffffff',
                 fontWeight: 600,
+                fontSize: 14,
                 cursor: loading || retrySeconds > 0 ? 'not-allowed' : 'pointer',
               }}
             >

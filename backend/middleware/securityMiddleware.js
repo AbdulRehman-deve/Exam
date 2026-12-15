@@ -45,7 +45,15 @@ function configureSecurityMiddleware(app) {
   app.disable('x-powered-by');
   app.use(
     helmet({
-      contentSecurityPolicy: false, // Keep compatibility with inline scripts/styles & CDN assets
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          'default-src': ["'self'", 'https:', 'data:', 'blob:', "'unsafe-inline'", "'unsafe-eval'"],
+          'frame-ancestors': ["'self'"],
+          'object-src': ["'none'"],
+          'base-uri': ["'self'"],
+        },
+      },
       crossOriginEmbedderPolicy: false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })

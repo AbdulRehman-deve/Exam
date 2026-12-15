@@ -31,18 +31,18 @@ function sanitizeFilename(identifier) {
   if (!identifier) return `user_${Date.now()}`;
   return String(identifier)
     .trim()
-    .replace(/[^a-zA-Z0-9_\-\.]/g, '_')
+    .replace(/\.\./g, '_')
+    .replace(/[^a-zA-Z0-9_\-]/g, '_')
     .replace(/__+/g, '_');
 }
 
-// Map MIME types to clean file extensions
+// Map MIME types to safe raster image extensions (SVG excluded to prevent Stored XSS)
 const MIME_EXT_MAP = {
   'image/jpeg': '.jpg',
   'image/jpg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
-  'image/gif': '.gif',
-  'image/svg+xml': '.svg'
+  'image/gif': '.gif'
 };
 
 /**

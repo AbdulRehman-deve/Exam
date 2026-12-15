@@ -2284,18 +2284,6 @@ function createTransporter(cfg) {
   }
 }
 
-const FALLBACK_SMTP = {
-  host: 'smtp.gmail.com',
-  port: 587,
-  user: 'nigraan.exam.noreply@gmail.com',
-  pass: 'aphn gxkp pemb vxaq',
-  from: '"Nigraan Examination Portal" <nigraan.exam.noreply@gmail.com>',
-  replyTo: 'nigraan.exam.noreply@gmail.com',
-  enabled: true,
-  source: 'built-in'
-};
-
-// Resolve active SMTP configuration from database or environment
 function getActiveSmtpConfig() {
   const db = readDB();
   if (db && db.smtp_config && db.smtp_config.enabled && db.smtp_config.host && db.smtp_config.user && db.smtp_config.pass) {
@@ -2321,9 +2309,6 @@ function getActiveSmtpConfig() {
       enabled: true,
       source: 'environment'
     };
-  }
-  if (process.env.NODE_ENV !== 'test' && !mockMailTransporter) {
-    return FALLBACK_SMTP;
   }
   return null;
 }
@@ -10974,6 +10959,20 @@ async function requestListener(req, res) {
     targetFile = 'index.html';
   }
 
+  // Block static access to internal configuration, database JSON, backups, and backend source files
+  const normalizedTarget = targetFile.replace(/\\/g, '/').toLowerCase();
+  const isBlockedInternalFile =
+    normalizedTarget.includes('..') ||
+    normalizedTarget.endsWith('.json') ||
+    normalizedTarget.startsWith('.env') ||
+    /^(backend|config|models|routes|services|middleware|utils|scripts|tests|backups|node_modules)\b/.test(normalizedTarget) ||
+    /^(server\.js|index\.js|package\.json|package-lock\.json|vercel\.json|vercal\.json)$/i.test(normalizedTarget);
+
+  if (isBlockedInternalFile) {
+    res.writeHead(403, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(JSON.stringify({ success: false, error_code: 'FORBIDDEN_INTERNAL_FILE', message: 'Access to internal configuration or database files is forbidden.' }));
+  }
+
   const candidateFilePaths = [
     path.join(__dirname, 'frontend', targetFile),
     path.join(__dirname, '..', 'frontend', targetFile),
@@ -11013,7 +11012,11 @@ async function requestListener(req, res) {
         : 'no-cache, no-store, must-revalidate';
       const headers = {
         'Content-Type': contentType,
-        'Cache-Control': cacheHeader
+        'Cache-Control': cacheHeader,
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
       };
       if (!isStaticAsset) {
         headers['Pragma'] = 'no-cache';

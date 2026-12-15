@@ -20298,34 +20298,34 @@
       "updated_at": "2026-12-13T15:01:53.292Z"
     },
     {
-      "id": "usr_67e6bee7804b",
-      "teacher_id": "usr_67e6bee7804b",
-      "username": "brute_test_1797215278393@example.com",
+      "id": "usr_364cd4d490f0",
+      "teacher_id": "usr_364cd4d490f0",
+      "username": "brute_test_1797269838215@example.com",
       "full_name": "Brute Force Test User",
       "name": "Brute Force Test User",
-      "email": "brute_test_1797215278393@example.com",
+      "email": "brute_test_1797269838215@example.com",
       "role": "teacher",
       "department": "",
-      "passwordHash": "$argon2id$v=19$m=65536,t=3,p=1$hW5MxdGSdr2clM+nLTklWw$GYSpbVvw1JfQoSka6bHH7ml5CfjoZKKURssnJGHHka8",
-      "created_at": "2026-12-14T02:27:59.050Z",
-      "updated_at": "2026-12-14T02:27:59.050Z",
+      "passwordHash": "$argon2id$v=19$m=65536,t=3,p=1$N5JKU75l3sjpI3jibemvCA$O5RPUurAaI1WFLwnYcn+XoP9mLJwzcYhWWUBss+eFJs",
+      "created_at": "2026-12-14T17:37:18.775Z",
+      "updated_at": "2026-12-14T17:37:18.775Z",
       "failedLoginAttempts": 0,
       "lockUntil": null,
       "knownDevices": [
         "d804e1a2760b8be7",
         "ff68ced3a9039b9b"
       ],
-      "lastFailedLoginAt": "2026-12-14T02:28:02.821Z",
-      "twoFactorSecret": "CBJMHRBRBIAI7C5A24FJ6BGZOQXIHHF6",
+      "lastFailedLoginAt": "2026-12-14T17:37:21.458Z",
+      "twoFactorSecret": "BUWFJJZ5KKF3B3RFMRLM6AH5W5DRJLHL",
       "twoFactorBackupCodes": [
-        "a9b47bc7dc887deb2511f0cb88039e2204216573442042e4b307e533e215dfc7",
-        "675d0381c10715e36e3dbfbd5b9f95107f6d915ca71149e85ae743988732dd5c",
-        "285ed9e3ce76328ceb3993e91148c0238ed8d26dcc8ee25eff657186013252fd",
-        "7afb1e7b352225faebe0b9233cda9bffc1cb6fbfd3c0384603e4600d3041d8df",
-        "a893f3d517fae80ef6a6454bf47c306d0e03bfb1ae3ea85c411e896d3917fedf",
-        "b07d24f6353f4c259d71e0821cae303f70f691fbb585c458bd6bd522131f10b7",
-        "3c5264b6f5dd9374dbd6996269234f7eecf78c93259a9d7944c85af9be72baf3",
-        "ab8985d4ed437d5955c193d7056372fe1ffb34074de9b1cc78591b27388e1902"
+        "8c84fd9f8028033b940fcf67602d29c83b23a501a32f47b65ef85edce1025305",
+        "af2580c38edb1844ae2657869c72015b4a877cd0a70cc2c102d012d2657a8282",
+        "63a85a2a33f5c80862b2a38de311e88bb4f265c06dd681a357d0e0835c87a177",
+        "e5ff0837b77d38f80b814e3f40db7496ddcc60849f04b1dc9c8ff941d9c0b01a",
+        "ba2535a02eb479f7821b605900b4cc1c38652220b0fb9084df1bc146ca30df31",
+        "7722e761ef8c8eda6b829e8a9f9f7762809b114c7b11ffb611b514036d4b233b",
+        "83c4b07ae7784e4211f253568033b432c62142397f8a4d50c33d5eb4202098b3",
+        "983d87c87a0f3126c3cc497415fec82970cae9498f55215c6195b76f2a3cd768"
       ],
       "twoFactorEnabled": true
     }
@@ -24181,7 +24181,7 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "1",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
@@ -24204,7 +24204,7 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "2",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
@@ -24227,7 +24227,7 @@
       "source_id": "QUIZ-CS201",
       "source_q_id": "3",
       "created_at": "2026-11-25T03:29:09.369Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "teacher_username": "",
       "teacher_email": "",
       "teacher_id": ""
@@ -24297,7 +24297,7 @@
       "source": "lab_auto",
       "source_id": "LAB-CS201-03",
       "created_at": "2026-10-29T14:09:56.893Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "06c606347c42fb0782456ad123913962",
       "teacher_username": "",
@@ -24322,7 +24322,7 @@
       "source": "lab_auto",
       "source_id": "LAB-CS201-03",
       "created_at": "2026-10-29T14:09:56.908Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "6550bac7a338e939095b2841335daf18",
       "teacher_username": "",
@@ -24347,7 +24347,7 @@
       "source": "lab_auto",
       "source_id": "LAB-007446",
       "created_at": "2026-10-29T14:09:56.952Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "c31bce454e7d4c24e8ae4a08039a8b08",
       "teacher_username": "",
@@ -24372,7 +24372,7 @@
       "source": "lab_auto",
       "source_id": "LAB-007446",
       "created_at": "2026-10-29T14:09:56.959Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "54734f3882219273e26aece41258c15f",
       "teacher_username": "",
@@ -24397,7 +24397,7 @@
       "source": "lab_auto",
       "source_id": "LAB-056963",
       "created_at": "2026-10-29T14:09:56.968Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "f024b726c3e2c2b1dac8a793e86daa39",
       "teacher_username": "",
@@ -24422,7 +24422,7 @@
       "source": "lab_auto",
       "source_id": "LAB-056963",
       "created_at": "2026-10-29T14:09:56.976Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "1004aba65f1dfd975847482fbdb53ebc",
       "teacher_username": "",
@@ -24511,7 +24511,7 @@
       "source": "lab_auto",
       "source_id": "LAB-056963",
       "created_at": "2026-10-29T15:20:58.933Z",
-      "updated_at": "2026-12-14T02:27:18.743Z",
+      "updated_at": "2026-12-14T17:37:08.914Z",
       "__v": 0,
       "content_hash": "b32ed9f6cd0310b7bd015ec86dff245b",
       "teacher_username": "",
@@ -25913,11 +25913,24 @@
       "source_id": "LAB-158385",
       "source_q_id": "1793846237726",
       "created_at": "2026-12-01T07:57:37.695Z",
-      "updated_at": "2026-12-14T02:27:18.743Z"
+      "updated_at": "2026-12-14T17:37:08.914Z"
     }
   ],
   "password_resets": {},
   "sent_emails": [
+    {
+      "id": "MAIL-1797269845902-190",
+      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
+      "reply_to": "nigraan.exam.noreply@gmail.com",
+      "to": "brute_test_1797269838215@example.com",
+      "subject": "Nigraan Security Alert: Unusual Login Activity",
+      "sent_at": "2026-12-14T17:37:25.902Z",
+      "text": "We noticed multiple failed login attempts on your Nigraan account from IP 10.10.10.4. If this was not you, please update your password.",
+      "html": "",
+      "smtp_delivered": true,
+      "delivery_method": "smtp",
+      "message_id": "<515ddafe-c536-2a7b-c40c-8f72bf352c60@gmail.com>"
+    },
     {
       "id": "MAIL-1797215286122-801",
       "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
@@ -26684,19 +26697,6 @@
       "smtp_delivered": true,
       "delivery_method": "smtp",
       "message_id": "<mock-1795355768998@nigraan.test>"
-    },
-    {
-      "id": "MAIL-1795355768976-936",
-      "from": "Nigraan Examination Portal <nigraan.exam.noreply@gmail.com>",
-      "reply_to": "nigraan.exam.noreply@gmail.com",
-      "to": "dr.ayesha.khan.6861690@university.edu.pk",
-      "subject": "Nigraan • Password Reset Verification Code: 160656",
-      "sent_at": "2026-11-22T13:56:08.976Z",
-      "text": "Dear Prof. Dr. Ayesha Khan (PhD),\n\nYou requested a password recovery code for your Nigraan account (Faculty Instructor).\n\nYour 6-Digit Verification Reset Code is: 160656\n\nThis code expires in 10 minutes.\nIf you did not request this, please verify your account security immediately.\n\nNigraan Examination Security System",
-      "html": "\n          <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n            <div style=\"background: #0f172a; padding: 20px; text-align: center; color: #ffffff;\">\n              <h2 style=\"margin: 0; font-size: 20px;\">Nigraan • Password Recovery</h2>\n              <div style=\"font-size: 12px; color: #94a3b8; margin-top: 4px;\">Institutional Account Security & Credential Reset</div>\n            </div>\n            <div style=\"padding: 24px; color: #1e293b;\">\n              <p style=\"font-size: 15px; margin-top: 0;\">Dear <strong>Prof. Dr. Ayesha Khan (PhD)</strong>,</p>\n              <p style=\"font-size: 14px; line-height: 1.6; color: #475569;\">\n                A password recovery code was requested for your Faculty Instructor account.\n              </p>\n              <div style=\"background: #f8fafc; border: 2px dashed #6366f1; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;\">\n                <div style=\"font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;\">Password Reset Code</div>\n                <div style=\"font-size: 36px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; font-family: monospace; margin: 8px 0;\">160656</div>\n                <div style=\"font-size: 12px; color: #ef4444; font-weight: 600;\">⏱️ Valid for 10 minutes • Never share this code</div>\n              </div>\n              <p style=\"font-size: 12.5px; color: #64748b; line-height: 1.5;\">\n                Enter this code in the password reset window to establish a new password. For security, passwords and codes are never displayed on-screen.\n              </p>\n            </div>\n            <div style=\"background: #f1f5f9; padding: 12px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;\">\n              <div>Nigraan Academic Security System &bull; Confidential Assessment Services</div>\n              <div style=\"font-size: 10px; color: #64748b; margin-top: 4px;\">Automated system notification sent from &lt;no-reply@Nigraan.com&gt;. Please do not reply.</div>\n            </div>\n          </div>\n        ",
-      "smtp_delivered": true,
-      "delivery_method": "smtp",
-      "message_id": "<mock-1795355768976@nigraan.test>"
     }
   ],
   "class_exclusions": [

@@ -215,6 +215,13 @@ function requestJson(port, method, reqPath, body = null, headers = {}) {
     assert.strictEqual(searchOk.body.success, true);
     console.log('✅ 11. Normal search functionality with pagination & sorting succeeded');
 
+    // 13. Internal config & database JSON files blocked from static serving
+    for (const blockedPath of ['/nigraan_database.json', '/package.json', '/backend/server.js', '/.env']) {
+      const resBlocked = await requestJson(port, 'GET', blockedPath);
+      assert.strictEqual(resBlocked.status, 403, `Expected 403 for ${blockedPath}, got ${resBlocked.status}`);
+    }
+    console.log('✅ 13. Internal database JSON, package.json, .env, and backend source files blocked (HTTP 403)');
+
     console.log('\n🎉 ALL 12 NOSQL INJECTION & SECURITY VALIDATION TESTS PASSED!');
   } finally {
     try {

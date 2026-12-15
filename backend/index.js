@@ -78,8 +78,11 @@ app.get('/teacher-portal', (req, res) => {
   res.sendFile(path.join(__dirname, 'teacher_portal.html'));
 });
 
-// ── Serve Static Files (portals & assets) ─────────────────────────────────────
-app.use(express.static(__dirname));
+// ── Serve Static Files (built frontend dist only, never backend source/DB files) ──
+const frontendDistDir = path.join(__dirname, '..', 'dist');
+if (require('fs').existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir));
+}
 
 // ── Catch-all: Serve index.html (SPA fallback for non-API GET routes) ────────
 app.use((req, res, next) => {
