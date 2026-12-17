@@ -1832,7 +1832,12 @@ function detectTopicForBank(q, fallbackTopic) {
 }
 
 function normalizeQuestionStatement(text) {
-  return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return String(text || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.,:;]+$/g, '')
+    .trim()
+    .toLowerCase();
 }
 
 function buildQuestionExclusionKey(courseCode, classSection, statement) {
@@ -9558,16 +9563,13 @@ async function requestListener(req, res) {
         );
       }
 
-      // Deduplicate repeated questions (e.g. identical "What is variable?") within the same course/class
+      // Deduplicate repeated questions (e.g. identical "What is variable?" / "What is variable")
       const seenQuestionKeys = new Set();
       list = list.filter(q => {
         const normStmt = normalizeQuestionStatement(q.statement || q.question || q.title);
         if (!normStmt) return true;
-        const cCode = normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase();
-        const cSec = resolveClassSectionForBank(q.class_section, q.course_code).toLowerCase();
-        const dedupKey = `${cCode}::${cSec}::${normStmt}`;
-        if (seenQuestionKeys.has(dedupKey)) return false;
-        seenQuestionKeys.add(dedupKey);
+        if (seenQuestionKeys.has(normStmt)) return false;
+        seenQuestionKeys.add(normStmt);
         return true;
       });
 
@@ -9696,9 +9698,9 @@ async function requestListener(req, res) {
         if (!q || String(q.id || '') === String(qId)) return false;
         const qClass = resolveClassSectionForBank(q.class_section, q.course_code);
         const qCourse = normalizeBaseCourseCode(q.course_code, qClass);
-        if (qClass !== classSection || qCourse !== courseCode) return false;
+        if (qCourse !== courseCode) return false;
         if (actor.hasScope && !isRecordOwnedByTeacher(q, actor)) return false;
-        return normalizeQuestionStatement(q.statement || q.question) === normIncomingStmt;
+        return normalizeQuestionStatement(q.statement || q.question || q.title) === normIncomingStmt;
       });
 
       if (duplicateInBank) {
