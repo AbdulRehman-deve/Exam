@@ -1831,8 +1831,12 @@ function detectTopicForBank(q, fallbackTopic) {
   return 'General Topics';
 }
 
+function normalizeQuestionStatement(text) {
+  return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 function buildQuestionExclusionKey(courseCode, classSection, statement) {
-  return `${normalizeBaseCourseCode(courseCode, classSection)}::${resolveClassSectionForBank(classSection, courseCode)}::${String(statement || '').trim().toLowerCase()}`;
+  return `${normalizeBaseCourseCode(courseCode, classSection)}::${resolveClassSectionForBank(classSection, courseCode)}::${normalizeQuestionStatement(statement)}`;
 }
 
 function syncQuestionToBankRecord(db, opts = {}) {
@@ -1879,7 +1883,7 @@ function syncQuestionToBankRecord(db, opts = {}) {
     if (sourceQId && x.source_q_id && String(x.source_q_id) === sourceQId && (!sourceId || String(x.source_id || '') === sourceId)) {
       return true;
     }
-    return String(x.statement || '').trim().toLowerCase() === stmt.toLowerCase();
+    return normalizeQuestionStatement(x.statement || x.question) === normalizeQuestionStatement(stmt);
   });
 
   if (!opts.respectExclusions && db.excluded_question_bank_keys.length > 0) {
@@ -9554,6 +9558,19 @@ async function requestListener(req, res) {
         );
       }
 
+      // Deduplicate repeated questions (e.g. identical "What is variable?") within the same course/class
+      const seenQuestionKeys = new Set();
+      list = list.filter(q => {
+        const normStmt = normalizeQuestionStatement(q.statement || q.question || q.title);
+        if (!normStmt) return true;
+        const cCode = normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase();
+        const cSec = resolveClassSectionForBank(q.class_section, q.course_code).toLowerCase();
+        const dedupKey = `${cCode}::${cSec}::${normStmt}`;
+        if (seenQuestionKeys.has(dedupKey)) return false;
+        seenQuestionKeys.add(dedupKey);
+        return true;
+      });
+
       let topicSource = baseList;
       if (queryCourse) {
         topicSource = topicSource.filter(q => normalizeBaseCourseCode(q.course_code, q.class_section).toLowerCase() === queryCourse);
@@ -9663,6 +9680,36 @@ async function requestListener(req, res) {
       const existingIdx = db.question_bank.findIndex(q => q.id === qId);
       const classSection = resolveClassSectionForBank(payload.class_section || '', payload.course_code);
       const courseCode = normalizeBaseCourseCode(payload.course_code || 'CS-301', classSection);
+
+      const statementText = (payload.statement || payload.question || '').trim();
+      const normIncomingStmt = normalizeQuestionStatement(statementText);
+      if (!normIncomingStmt) {
+        return sendJSON(res, 400, {
+          success: false,
+          error_code: 'MISSING_STATEMENT',
+          message: 'Question statement is required.'
+        });
+      }
+
+      // Prevent repeated/duplicate questions in the Question Bank (e.g., "What is variable?")
+      const duplicateInBank = db.question_bank.find(q => {
+        if (!q || String(q.id || '') === String(qId)) return false;
+        const qClass = resolveClassSectionForBank(q.class_section, q.course_code);
+        const qCourse = normalizeBaseCourseCode(q.course_code, qClass);
+        if (qClass !== classSection || qCourse !== courseCode) return false;
+        if (actor.hasScope && !isRecordOwnedByTeacher(q, actor)) return false;
+        return normalizeQuestionStatement(q.statement || q.question) === normIncomingStmt;
+      });
+
+      if (duplicateInBank) {
+        return sendJSON(res, 409, {
+          success: false,
+          duplicate: true,
+          error_code: 'DUPLICATE_QUESTION',
+          message: 'This question already exists in the Question Bank and cannot be added again.',
+          existing_question: duplicateInBank
+        });
+      }
 
       const item = stampTeacherOwnership({
         id: qId,

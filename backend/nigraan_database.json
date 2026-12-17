@@ -26837,7 +26837,8 @@
     "QB-111067-735",
     "QB-111218-224",
     "QB-111251-122",
-    "QB-111309-538"
+    "QB-111309-538",
+    "QB-605783-522"
   ],
   "excluded_question_bank_keys": [
     "COC-31::BSCS-3A::examautosynctheory_1795577347526: compare stack and queue time complexities.",
@@ -26854,8 +26855,19 @@
     "COC-31::BSCS-3A::examautosynccoding_1795954109818: implement binary search on sorted array in c++.",
     "COC-31::BSCS-3A::labautosyncinit_1795954109818: implement doubly linked list insertion at head.",
     "COC-31::BSCS-3A::labautosyncadd_1795954109818: implement circular queue using array.",
-    "COC-31::BSCS-3A::manualqbentry_1795954109818: implement merge sort recursively."
+    "COC-31::BSCS-3A::manualqbentry_1795954109818: implement merge sort recursively.",
+    "CS-201::BSCS-3A::what is variable? 1797481605633"
   ],
   "exam_drafts": {},
-  "teacher_exclusions": {}
+  "teacher_exclusions": {
+    "dup_test@example.com": {
+      "classes": [],
+      "subjects": [],
+      "quizzes": [],
+      "labs": [],
+      "question_bank": [
+        "QB-605783-522"
+      ]
+    }
+  }
 }

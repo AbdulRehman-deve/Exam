@@ -1162,18 +1162,6 @@
               style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-body);">student@email.com</span>
           </div>
         </div>
-
-        <div class="exam-save-group">
-          <div id="autoSaveIndicator"
-            style="font-size: 0.75rem; color: var(--success); display: flex; align-items: center; gap: 4px;">
-            💾 Auto-Saved
-          </div>
-          <button type="button" id="btnManualSaveExamProgress" class="btn btn-outline btn-sm"
-            onclick="manualSaveExamProgress()" title="Save answers and timer progress immediately"
-            style="padding: 3px 9px; font-size: 0.72rem; border-color: rgba(16, 185, 129, 0.45); color: var(--success);">
-            💾 Save Now
-          </button>
-        </div>
       </div>
 
       <div class="exam-navbar-right">
@@ -1310,14 +1298,7 @@
         <div id="toolView_ide" class="exam-tool-view" style="display: none; height: calc(100% - 48px);">
           <!-- Dev-C++ Toolbar -->
           <div class="ide-toolbar">
-            <button class="ide-tool-btn" onclick="devCppCompile()" title="Compile (F9)">⚙️ Compile (F9)</button>
-            <button class="ide-tool-btn ide-tool-btn.run" onclick="devCppRun()" title="Run (F10)">▶️ Run (F10)</button>
             <button class="ide-tool-btn" onclick="devCppCompileAndRun()" title="Compile & Run (F11)">⚡ Compile &amp; Run (F11)</button>
-            <button class="ide-tool-btn" id="btnInsertCode" onclick="insertCodeIntoAnswer()"
-              title="Insert Dev-C++ code into selected question answer box"
-              style="color: var(--primary-light); border-color: var(--border-highlight); font-weight: 700;">
-              📥 Insert Code to Q1
-            </button>
             <button class="ide-tool-btn" onclick="clearTerminal()" title="Clear All Code & Terminal Output">🧹 Clear</button>
           </div>
 
@@ -12528,6 +12509,9 @@ int main() {
       if (typeof sendHeartbeatAndSave === 'function') {
         sendHeartbeatAndSave().catch(() => {});
       }
+      if (typeof manualSaveExamProgress === 'function') {
+        manualSaveExamProgress().catch(() => {});
+      }
       const questions = currentQuiz?.questions || [];
       if (currentExamQuestionIndex < questions.length - 1) {
         currentExamQuestionIndex += 1;
@@ -12673,7 +12657,13 @@ int main() {
     function saveExamDraftLocally() {
       if (!studentSession || !currentQuiz || !currentQuiz.id) return null;
       try {
-        harvestExamAnswersFromDOM();
+        if (typeof autoInsertActiveToolIntoCurrentQuestion === 'function') {
+        autoInsertActiveToolIntoCurrentQuestion();
+      }
+      if (typeof syncActiveQuestionInputToMemory === 'function') {
+        syncActiveQuestionInputToMemory();
+      }
+      harvestExamAnswersFromDOM();
         const devCppVal = document.getElementById('devCppEditor') ? document.getElementById('devCppEditor').value : '';
         const wordDocEl = document.getElementById('wordEditorDoc');
         const wordHtml = wordDocEl ? wordDocEl.innerHTML : '';
@@ -13570,6 +13560,12 @@ int main() {
       const frozenOverlayEl = document.getElementById('examFrozenOverlay');
       if (frozenOverlayEl) frozenOverlayEl.style.display = 'none';
 
+      if (typeof autoInsertActiveToolIntoCurrentQuestion === 'function') {
+        autoInsertActiveToolIntoCurrentQuestion();
+      }
+      if (typeof syncActiveQuestionInputToMemory === 'function') {
+        syncActiveQuestionInputToMemory();
+      }
       harvestExamAnswersFromDOM();
       const quizSnapshot = currentQuiz ? { ...currentQuiz } : null;
       const payload = {

@@ -200,7 +200,30 @@ router.post('/save', async (req, res) => {
       : 10;
 
     // Generate content fingerprint for deduplication
-    const contentHash = QuestionBank.generateContentHash(courseCode, classSection, statement);
+    const normStatement = statement.replace(/\s+/g, ' ');
+    const contentHash = QuestionBank.generateContentHash(courseCode, classSection, normStatement.toLowerCase());
+
+    // Prevent adding repeated/duplicate questions in the Question Bank
+    const duplicateExisting = await QuestionBank.findOne({
+      id: { $ne: qId },
+      $or: [
+        { content_hash: contentHash },
+        {
+          course_code: courseCode,
+          class_section: classSection,
+          statement: new RegExp(`^${normStatement.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i')
+        }
+      ]
+    });
+    if (duplicateExisting) {
+      return res.status(409).json({
+        success: false,
+        duplicate: true,
+        error_code: 'DUPLICATE_QUESTION',
+        message: 'This question already exists in the Question Bank and cannot be added again.',
+        existing_question: duplicateExisting.toClient ? duplicateExisting.toClient() : duplicateExisting
+      });
+    }
 
     // Normalize options for MCQs: filter out empty strings and trim
     const cleanOptions = Array.isArray(qData.options)
