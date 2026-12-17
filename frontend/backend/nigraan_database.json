@@ -20296,38 +20296,6 @@
       "passwordHash": "$argon2id$v=19$m=65536,t=3,p=1$RWTjmh0kvCefSzBbUiJFYA$zGESKuuAnUkuufsbZVKYA6nmX1V8EoAUV2bf7nceynI",
       "created_at": "2026-12-13T15:01:53.292Z",
       "updated_at": "2026-12-13T15:01:53.292Z"
-    },
-    {
-      "id": "usr_364cd4d490f0",
-      "teacher_id": "usr_364cd4d490f0",
-      "username": "brute_test_1797269838215@example.com",
-      "full_name": "Brute Force Test User",
-      "name": "Brute Force Test User",
-      "email": "brute_test_1797269838215@example.com",
-      "role": "teacher",
-      "department": "",
-      "passwordHash": "$argon2id$v=19$m=65536,t=3,p=1$N5JKU75l3sjpI3jibemvCA$O5RPUurAaI1WFLwnYcn+XoP9mLJwzcYhWWUBss+eFJs",
-      "created_at": "2026-12-14T17:37:18.775Z",
-      "updated_at": "2026-12-14T17:37:18.775Z",
-      "failedLoginAttempts": 0,
-      "lockUntil": null,
-      "knownDevices": [
-        "d804e1a2760b8be7",
-        "ff68ced3a9039b9b"
-      ],
-      "lastFailedLoginAt": "2026-12-14T17:37:21.458Z",
-      "twoFactorSecret": "BUWFJJZ5KKF3B3RFMRLM6AH5W5DRJLHL",
-      "twoFactorBackupCodes": [
-        "8c84fd9f8028033b940fcf67602d29c83b23a501a32f47b65ef85edce1025305",
-        "af2580c38edb1844ae2657869c72015b4a877cd0a70cc2c102d012d2657a8282",
-        "63a85a2a33f5c80862b2a38de311e88bb4f265c06dd681a357d0e0835c87a177",
-        "e5ff0837b77d38f80b814e3f40db7496ddcc60849f04b1dc9c8ff941d9c0b01a",
-        "ba2535a02eb479f7821b605900b4cc1c38652220b0fb9084df1bc146ca30df31",
-        "7722e761ef8c8eda6b829e8a9f9f7762809b114c7b11ffb611b514036d4b233b",
-        "83c4b07ae7784e4211f253568033b432c62142397f8a4d50c33d5eb4202098b3",
-        "983d87c87a0f3126c3cc497415fec82970cae9498f55215c6195b76f2a3cd768"
-      ],
-      "twoFactorEnabled": true
     }
   ],
   "quizzes": [
