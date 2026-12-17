@@ -22,12 +22,15 @@ export default function StudentPortal() {
     }
 
     const injectedScripts = [];
-    PORTAL_SCRIPTS.forEach((code) => {
-      const s = document.createElement('script');
-      s.textContent = code;
-      document.body.appendChild(s);
-      injectedScripts.push(s);
-    });
+    if (!window.__nigraanStudentPortalLoaded) {
+      window.__nigraanStudentPortalLoaded = true;
+      PORTAL_SCRIPTS.forEach((code) => {
+        const s = document.createElement('script');
+        s.textContent = code;
+        document.body.appendChild(s);
+        injectedScripts.push(s);
+      });
+    }
 
     // Trigger DOMContentLoaded listeners if scripts registered them after initial document load
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -37,7 +40,6 @@ export default function StudentPortal() {
     }
 
     return () => {
-      injectedScripts.forEach((s) => s.remove());
       styleEl.remove();
       link.remove();
     };
