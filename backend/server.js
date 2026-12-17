@@ -52,6 +52,7 @@ const {
   create2FAChallenge,
   consume2FAChallengeAttempt,
 } = require('./services/twoFactorService');
+const { autoGradeSubmission } = require('./services/autoGradeService');
 
 // Built-in zero-dependency .env environment variable loader
 function loadEnv() {
@@ -10830,6 +10831,66 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, { success: true, message: "Submission graded successfully", submission });
     } catch (err) {
       return sendJSON(res, 500, { success: false, message: err.message });
+    }
+  }
+
+  // 10b. Auto-Check & Publish All Submissions for a Quiz or Lab
+  if (req.method === 'POST' && pathname === '/api/teacher/auto-grade-assessment') {
+    try {
+      const body = await parseJSONBody(req);
+      const assessmentId = String(body.assessment_id || body.quiz_id || body.lab_id || '').trim();
+      const isLab = Boolean(body.is_lab);
+      const db = readDB();
+
+      const assessment = isLab
+        ? (db.labs || []).find(l => String(l.id || l.lab_id || '').trim() === assessmentId)
+        : (db.quizzes || []).find(q => String(q.id || q.quiz_id || '').trim() === assessmentId);
+
+      const targetCollection = isLab ? (db.lab_submissions || []) : (db.submissions || []);
+      const requestedIds = Array.isArray(body.submission_ids) ? new Set(body.submission_ids.map(String)) : null;
+
+      const matchingSubs = targetCollection.filter(sub => {
+        if (requestedIds && requestedIds.has(String(sub.id || ''))) return true;
+        if (!assessmentId) return false;
+        return isLab
+          ? String(sub.lab_id || sub.quiz_id || '').trim() === assessmentId
+          : String(sub.quiz_id || '').trim() === assessmentId;
+      });
+
+      const nowIso = new Date().toISOString();
+      const gradedSubs = [];
+
+      matchingSubs.forEach(sub => {
+        const result = autoGradeSubmission(sub, assessment || { total_marks: sub.total_marks || 10, questions: [] });
+        sub.score = result.score;
+        sub.total_marks = result.total_marks;
+        sub.total_exam_marks = result.total_marks;
+        sub.question_scores = result.question_scores;
+        sub.question_feedback = result.question_feedback;
+        sub.teacher_feedback = result.teacher_feedback;
+        sub.auto_graded = true;
+        sub.published_to_student = true;
+        sub.status = 'GRADED';
+        sub.graded_at = nowIso;
+        sub.updated_at = nowIso;
+        gradedSubs.push(sub);
+      });
+
+      if (gradedSubs.length > 0) {
+        await flushWriteDB(db, {
+          collections: [isLab ? 'lab_submissions' : 'submissions'],
+          ...(isLab ? { lab_submissions: gradedSubs } : { submissions: gradedSubs }),
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        graded_count: gradedSubs.length,
+        submissions: gradedSubs,
+        message: `Auto-checked and published ${gradedSubs.length} submission(s) to students.`,
+      });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, message: err.message });
     }
   }
 
