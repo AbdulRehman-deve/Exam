@@ -1299,6 +1299,14 @@
           <!-- Dev-C++ Toolbar -->
           <div class="ide-toolbar">
             <button class="ide-tool-btn" onclick="devCppCompileAndRun()" title="Compile & Run (F11)">⚡ Compile &amp; Run (F11)</button>
+            <button class="ide-tool-btn" onclick="validateExamCppSyntax()" title="Validate Syntax & Standards">✓ Check Syntax</button>
+            <select id="examCppStandardSelect" class="ide-tool-btn" title="Select C++ Language Standard" style="padding: 4px 8px; cursor: pointer;">
+              <option value="c++11">C++11</option>
+              <option value="c++14">C++14</option>
+              <option value="c++17" selected>C++17</option>
+              <option value="c++20">C++20</option>
+              <option value="c++23">C++23</option>
+            </select>
             <button class="ide-tool-btn" onclick="clearTerminal()" title="Clear All Code & Terminal Output">🧹 Clear</button>
           </div>
 
@@ -1334,6 +1342,7 @@ Press any key to continue . . .</div>
               <button type="button" onclick="submitInlineTerminalStdin('exam')" style="background: #2563eb; color: #fff; border: none; border-radius: 5px; padding: 5px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">▶ Run</button>
             </div>
           </div>
+          <div id="examProblemsPanel" style="display: none; max-height: 210px; overflow-y: auto; background: #0d1117; border-top: 1px solid #30363d; padding: 10px 12px; font-family: var(--font-body);"></div>
         </div>
 
         <!-- =================================================================== -->
@@ -6767,6 +6776,7 @@ int main() {
           return true;
         }
 
+        if (typeof renderExamCppProblems === 'function') renderExamCppProblems(data.diagnostics || [], data.summary);
         if (data.compiled === false) {
           term.innerText = `--------------------------------\nCompiling main.cpp with MinGW GCC 6.3.0 (64-bit Release)...\nCompilation Errors:\n${data.compilerOutput || data.message}\n--------------------------------\nCompilation failed. Time: ${data.compilationTime || '0.1'}s`;
           if (statusEl) statusEl.innerText = 'Compilation failed with errors.';
@@ -6820,7 +6830,7 @@ int main() {
         const res = await fetch('/api/ide/compile-and-run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, stdin: stdinPayload })
+          body: JSON.stringify({ code, stdin: stdinPayload, standard: (document.getElementById('examCppStandardSelect')?.value || 'c++17') })
         });
         let data = {};
         try {
@@ -6844,7 +6854,10 @@ int main() {
             ? execResult.output
             : (execResult.executionError ? `[Runtime Warning]: ${execResult.executionError}` : "Dev-C++ 5.11 Program Executed Successfully.\n(No console output detected from cout statements)");
 
-          term.innerText = `--------------------------------\nExecution Output:\nDev-C++ Runtime Active.\n\n${outputText}\n\n--------------------------------\nProcess exited after ${execTime} seconds with return value 0\nPress any key to continue . . .`;
+          if (data.runtimeError && typeof renderExamCppProblems === 'function') {
+          renderExamCppProblems(data.diagnostics || [], data.summary);
+        }
+        term.innerText = `--------------------------------\nExecution Output:\nDev-C++ Runtime Active.\n\n${outputText}\n\n--------------------------------\nProcess exited after ${execTime} seconds with return value 0\nPress any key to continue . . .`;
           if (statusEl) statusEl.innerText = 'Program executed successfully (Return value 0).';
           showFloatingExamToast('✅ Program executed successfully.', 'info');
           return;
@@ -13468,6 +13481,59 @@ int main() {
           : (execResult.executionError ? `[Runtime Warning]: ${execResult.executionError}` : "Dev-C++ 5.11 Program Executed Successfully.\n(No console output detected from cout statements)");
 
         term.innerText = `--------------------------------\nExecution Output:\nDev-C++ Runtime Active.\n\n${outputText}\n\n--------------------------------\nProcess exited after ${executionTime} seconds with return value 0\nPress any key to continue . . .`;
+      }
+    }
+
+    function jumpToCppLine(editorId, lineNum) {
+      const editor = document.getElementById(editorId);
+      if (!editor) return;
+      const lines = (editor.value || '').split('\n');
+      const targetLine = Math.max(1, Math.min(lines.length, parseInt(lineNum, 10) || 1));
+      let pos = 0;
+      for (let i = 0; i < targetLine - 1; i++) pos += lines[i].length + 1;
+      editor.focus();
+      editor.setSelectionRange(pos, pos + (lines[targetLine - 1] || '').length);
+      editor.scrollTop = Math.max(0, (targetLine - 3) * 20);
+    }
+
+    function renderExamCppProblems(diagnostics = [], summary = null) {
+      const panel = document.getElementById('examProblemsPanel');
+      if (!panel) return;
+      const list = Array.isArray(diagnostics) ? diagnostics : [];
+      const errCount = summary ? summary.errors : list.filter(d => d.category === 'ERROR').length;
+      const warnCount = summary ? summary.warnings : list.filter(d => d.category === 'WARNING').length;
+      if (list.length === 0) {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+        return;
+      }
+      panel.style.display = 'block';
+      const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const cards = list.map(d => {
+        const cat = String(d.category || 'ERROR').toUpperCase();
+        const badgeBg = cat.includes('ERROR') ? '#dc2626' : (cat === 'WARNING' ? '#d97706' : '#0284c7');
+        return `<div onclick="jumpToCppLine('devCppEditor', ${d.line || 1})" style="cursor: pointer; background: #161b22; border: 1px solid #30363d; border-left: 3px solid ${badgeBg}; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; color: #e6edf3;"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;"><div style="display:flex; align-items:center; gap:6px;"><span style="background:${badgeBg}; color:#fff; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;">${esc(cat)}</span><strong>${esc(d.title)}</strong></div><span style="color:#8b949e; font-family:var(--font-code);">Line ${d.line || 1}:${d.column || 1}</span></div>${d.codeSnippet ? `<pre style="margin:4px 0; padding:4px 6px; background:#0d1117; border-radius:4px; font-family:var(--font-code); font-size:11px; color:#ffa657; overflow-x:auto;">${esc(d.codeSnippet)}</pre>` : ''}<div style="color:#cbd5e1; margin-bottom:3px;">${esc(d.explanation)}</div>${d.howToFix ? `<div style="color:#7ee787; font-size:11px;">Fix: ${esc(d.howToFix)}</div>` : ''}${d.correctedExample ? `<pre style="margin:4px 0 0; padding:4px 6px; background:#0d1117; border-radius:4px; font-family:var(--font-code); font-size:11px; color:#7ee787; overflow-x:auto;">${esc(d.correctedExample)}</pre>` : ''}</div>`;
+      }).join('');
+      panel.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:12px; color:#94a3b8;"><strong>Problems (${errCount} Error(s), ${warnCount} Warning(s))</strong><span>Click an item to jump to line</span></div>` + cards;
+    }
+
+    async function validateExamCppSyntax() {
+      const editor = document.getElementById('devCppEditor');
+      const term = document.getElementById('terminalOutput');
+      if (!editor || !term) return;
+      const code = editor.value;
+      const standard = document.getElementById('examCppStandardSelect')?.value || 'c++17';
+      try {
+        const res = await fetch('/api/ide/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, standard })
+        });
+        const data = await res.json();
+        renderExamCppProblems(data.diagnostics || [], data.summary);
+        term.innerText = `--------------------------------\nSyntax Check (${standard.toUpperCase()}) • ${data.compiler || 'GCC'}\n${data.message}\n${data.compilerOutput || ''}\n--------------------------------`;
+      } catch (e) {
+        term.innerText = 'Syntax check failed: ' + e.message;
       }
     }
 

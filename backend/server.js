@@ -53,6 +53,11 @@ const {
   consume2FAChallengeAttempt,
 } = require('./services/twoFactorService');
 const { autoGradeSubmission } = require('./services/autoGradeService');
+const {
+  getCompilerConfiguration,
+  updateCompilerConfiguration,
+  compileAndMaybeRunCpp,
+} = require('./services/cppCompilerService');
 
 // Built-in zero-dependency .env environment variable loader
 function loadEnv() {
@@ -10904,144 +10909,52 @@ async function requestListener(req, res) {
     return res.end(JSON.stringify(db, null, 2));
   }
 
-  // 12. Dev-C++ Real C++ MinGW Compilation & Execution Engine
-  if (req.method === 'POST' && (pathname === '/api/ide/compile-and-run' || pathname === '/api/ide/compile')) {
-    try {
-      const { code, stdin } = await parseJSONBody(req);
-      if (!code || !code.trim()) {
-        return sendJSON(res, 400, {
-          success: false,
-          compiled: false,
-          message: "Editor is empty. Please enter C++ source code."
-        });
-      }
+  // 12a. C++ Standards & Compiler Configuration
+  if (req.method === 'GET' && pathname === '/api/ide/standards') {
+    return sendJSON(res, 200, { success: true, ...getCompilerConfiguration() });
+  }
 
-      // Locate MinGW g++ compiler
-      const candidatePaths = [
-        'C:\\MinGW\\bin\\g++.exe',
-        'g++.exe',
-        'g++'
-      ];
-      let gppPath = null;
-      for (const p of candidatePaths) {
-        if (p.includes('\\')) {
-          if (fs.existsSync(p)) { gppPath = p; break; }
-        } else {
-          try {
-            const { execSync } = require('child_process');
-            execSync(`where.exe ${p}`, { stdio: 'pipe' });
-            gppPath = p;
-            break;
-          } catch (_) {}
-        }
-      }
-
-      if (!gppPath) {
-        return sendJSON(res, 200, {
-          success: false,
-          compiled: false,
-          noCompiler: true,
-          message: "MinGW GCC compiler not found in host environment. Utilizing client syntax and execution engine."
-        });
-      }
-
-      const { exec } = require('child_process');
-      const scratchDir = process.env.VERCEL ? path.join('/tmp', 'scratch', 'builds') : path.join(__dirname, 'scratch', 'builds');
-      if (!fs.existsSync(scratchDir)) {
-        fs.mkdirSync(scratchDir, { recursive: true });
-      }
-
-      const buildId = `build_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-      const sourceFile = path.join(scratchDir, `${buildId}.cpp`);
-      const exeFile = path.join(scratchDir, `${buildId}.exe`);
-
-      fs.writeFileSync(sourceFile, code, 'utf8');
-
-      // Compile with MinGW g++ (C++17 standard)
-      const startTime = Date.now();
-      const compileCmd = `"${gppPath}" "${sourceFile}" -o "${exeFile}" -std=c++17 -Wall`;
-
-      exec(compileCmd, { timeout: 10000 }, (compileErr, stdout, stderr) => {
-        const compileDuration = ((Date.now() - startTime) / 1000).toFixed(3);
-
-        if (compileErr) {
-          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
-          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
-
-          let rawError = stderr || stdout || compileErr.message;
-          const cleanError = rawError.split(sourceFile).join('main.cpp');
-
-          return sendJSON(res, 200, {
-            success: false,
-            compiled: false,
-            compilerOutput: cleanError,
-            compilationTime: compileDuration,
-            message: "Compilation failed with errors."
-          });
-        }
-
-        // If action was compile only
-        if (pathname === '/api/ide/compile') {
-          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
-          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
-
-          return sendJSON(res, 200, {
-            success: true,
-            compiled: true,
-            compilationTime: compileDuration,
-            message: `Compilation successful (0 errors, 0 warnings).\nOutput file: ${buildId}.exe`
-          });
-        }
-
-        // Action is compile-and-run: execute the compiled binary with a 4-second safety timeout
-        const runStartTime = Date.now();
-        const child = exec(`"${exeFile}"`, { timeout: 4000, maxBuffer: 1024 * 512 }, (runErr, runStdout, runStderr) => {
-          const runDuration = ((Date.now() - runStartTime) / 1000).toFixed(3);
-
-          try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
-          try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
-
-          if (runErr && runErr.killed) {
-            return sendJSON(res, 200, {
-              success: false,
-              compiled: true,
-              timedOut: true,
-              output: runStdout || '',
-              error: "Execution Timed Out (Infinite loop or waiting for input > 4.0s).",
-              executionTime: runDuration
-            });
-          }
-
-          if (runErr) {
-            return sendJSON(res, 200, {
-              success: true,
-              compiled: true,
-              output: runStdout || '',
-              runtimeError: runStderr || runErr.message,
-              exitCode: runErr.code || 1,
-              executionTime: runDuration
-            });
-          }
-
-          return sendJSON(res, 200, {
-            success: true,
-            compiled: true,
-            output: runStdout || '',
-            exitCode: 0,
-            compilationTime: compileDuration,
-            executionTime: runDuration
-          });
-        });
-
-        if (stdin && child.stdin) {
-          child.stdin.write(stdin);
-          child.stdin.end();
-        }
-      });
-    } catch (err) {
-      return sendJSON(res, 500, { success: false, message: err.message });
+  if (req.method === 'POST' && pathname === '/api/ide/standards') {
+    const isAuthed = authenticateJWT(req, res);
+    if (isAuthed !== true) return;
+    const role = String((req.user && req.user.role) || '').toLowerCase();
+    if (!['admin', 'teacher', 'instructor'].includes(role)) {
+      return sendJSON(res, 403, { success: false, error_code: 'FORBIDDEN', message: 'Instructor or administrator privileges required.' });
     }
-    return;
+    try {
+      const body = await parseJSONBody(req);
+      const updated = updateCompilerConfiguration({
+        defaultStandard: body.defaultStandard,
+        permittedStandards: body.permittedStandards,
+      });
+      return sendJSON(res, 200, { success: true, ...updated });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 400, { success: false, message: err.message });
+    }
+  }
+
+  // 12b. Dev-C++ Real C++ MinGW/Clang Standards Validation & Sandboxed Execution Engine
+  if (req.method === 'POST' && (pathname === '/api/ide/validate' || pathname === '/api/ide/compile' || pathname === '/api/ide/compile-and-run')) {
+    try {
+      const body = await parseJSONBody(req);
+      const code = typeof body.code === 'string' ? body.code : '';
+      const stdin = typeof body.stdin === 'string' ? body.stdin : '';
+      const standard = typeof body.standard === 'string' ? body.standard : undefined;
+      const enableSanitizers = Boolean(body.enableSanitizers);
+      const validateOnly = pathname === '/api/ide/validate' || pathname === '/api/ide/compile';
+
+      const result = await compileAndMaybeRunCpp({
+        code,
+        stdin,
+        standard,
+        validateOnly,
+        enableSanitizers,
+      });
+
+      return sendJSON(res, 200, result);
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, compiled: false, message: err.message });
+    }
   }
 
   // --------------------------------------------------------------------------
