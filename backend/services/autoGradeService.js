@@ -998,11 +998,12 @@ function autoGradeSubmission(submission, assessment) {
 /**
  * Applies teacher manual mark adjustment while preserving original AI marks & audit history.
  */
-function applyTeacherReviewAdjustment(submission, { questionScores, totalScore, feedback, teacherId, reason = '' }) {
+function applyTeacherReviewAdjustment(submission, { questionScores, questionFeedback, totalScore, feedback, teacherId, reason = '' }) {
   if (!submission) return null;
   const nowIso = new Date().toISOString();
   if (!Array.isArray(submission.evaluation_history)) submission.evaluation_history = [];
   if (!submission.ai_evaluations || typeof submission.ai_evaluations !== 'object') submission.ai_evaluations = {};
+  if (!submission.question_feedback || typeof submission.question_feedback !== 'object') submission.question_feedback = {};
 
   const prevAiScore = submission.ai_original_score !== undefined ? submission.ai_original_score : submission.score;
   if (submission.auto_graded && submission.ai_original_score === undefined) {
@@ -1033,6 +1034,21 @@ function applyTeacherReviewAdjustment(submission, { questionScores, totalScore, 
       }
     }
     submission.question_scores = { ...(submission.question_scores || {}), ...questionScores };
+  }
+
+  if (questionFeedback && typeof questionFeedback === 'object') {
+    for (const [qId, fbVal] of Object.entries(questionFeedback)) {
+      const cleanFb = String(fbVal || '').trim();
+      if (!cleanFb) continue;
+      submission.question_feedback[qId] = cleanFb;
+      if (submission.ai_evaluations[qId]) {
+        submission.ai_evaluations[qId].teacher_feedback = cleanFb;
+        if (!submission.ai_evaluations[qId].feedback) {
+          submission.ai_evaluations[qId].feedback = cleanFb;
+        }
+        submission.ai_evaluations[qId].updated_at = nowIso;
+      }
+    }
   }
 
   submission.evaluation_history.push({

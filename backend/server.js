@@ -10804,18 +10804,25 @@ async function requestListener(req, res) {
     }
   }
 
-  // 10. Grade Submission (with AI Evaluation Audit Trail Preservation)
+  // 10. Grade Submission (with AI Evaluation Audit Trail Preservation & Question-wise Mistake Details)
   if (req.method === 'POST' && pathname === '/api/teacher/grade-submission') {
     try {
-      const { submission_id, score, feedback, question_scores, total_marks, teacher_id, modification_reason } = await parseJSONBody(req);
+      const { submission_id, score, feedback, question_scores, question_feedback, total_marks, teacher_id, modification_reason } = await parseJSONBody(req);
       const db = readDB();
-      const submission = db.submissions.find(s => s.id === submission_id);
+      let isLabSub = false;
+      let submission = (db.submissions || []).find(s => s.id === submission_id);
+      if (!submission) {
+        submission = (db.lab_submissions || []).find(s => s.id === submission_id);
+        if (submission) isLabSub = true;
+      }
 
       if (!submission) {
         return sendJSON(res, 404, { success: false, message: "Submission not found" });
       }
 
-      const quizForSub = (db.quizzes || []).find(q => String(q.id).trim() === String(submission.quiz_id || '').trim());
+      const quizForSub = isLabSub
+        ? (db.labs || []).find(l => String(l.id || l.lab_id || '').trim() === String(submission.lab_id || submission.quiz_id || '').trim())
+        : (db.quizzes || []).find(q => String(q.id).trim() === String(submission.quiz_id || '').trim());
       const qMarksSum = quizForSub && Array.isArray(quizForSub.questions)
         ? quizForSub.questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0)
         : 0;
@@ -10825,9 +10832,82 @@ async function requestListener(req, res) {
         submission.total_exam_marks = resolvedTotal;
       }
 
+      const resolvedQuestionFeedback = {
+        ...(submission.question_feedback && typeof submission.question_feedback === 'object' ? submission.question_feedback : {}),
+        ...(question_feedback && typeof question_feedback === 'object' ? question_feedback : {}),
+      };
+
+      const questions = (quizForSub && Array.isArray(quizForSub.questions) && quizForSub.questions.length > 0)
+        ? quizForSub.questions
+        : (Array.isArray(submission.questions) ? submission.questions : []);
+
+      if (questions.length > 0) {
+        if (!submission.ai_evaluations || typeof submission.ai_evaluations !== 'object') submission.ai_evaluations = {};
+        const answers = submission.answers && typeof submission.answers === 'object' ? submission.answers : {};
+        const qProgress = submission.questions_progress && typeof submission.questions_progress === 'object' ? submission.questions_progress : {};
+
+        await Promise.all(questions.map(async (q, idx) => {
+          const qId = String(q.id || q.question_id || `q_${idx + 1}`);
+          const teacherCustomNote = question_feedback && typeof question_feedback === 'object'
+            ? String(question_feedback[qId] !== undefined ? question_feedback[qId] : (question_feedback[String(idx + 1)] || '')).trim()
+            : '';
+
+          if (teacherCustomNote) {
+            resolvedQuestionFeedback[qId] = teacherCustomNote;
+            return;
+          }
+
+          const existingAiFb = submission.ai_evaluations[qId]?.feedback;
+          if (existingAiFb && String(existingAiFb).trim()) {
+            resolvedQuestionFeedback[qId] = String(existingAiFb).trim();
+            return;
+          }
+
+          let rawAns = answers[qId] !== undefined ? answers[qId] : answers[idx + 1];
+          if ((rawAns === undefined || rawAns === null || String(rawAns).trim() === '') && qProgress[qId]?.code) {
+            rawAns = qProgress[qId].code;
+          }
+          const ansStr = rawAns !== undefined && rawAns !== null ? String(rawAns).trim() : '';
+          const isPlaceholder = !ansStr || ansStr === '// Write your C++ code here...' || ansStr === '// Dev-C++ code will be inserted here...';
+          const maxM = Math.max(0, parseFloat(q.marks) || 5);
+          const awardedM = question_scores && question_scores[qId] !== undefined
+            ? (parseFloat(question_scores[qId]) || 0)
+            : (submission.question_scores?.[qId] !== undefined ? (parseFloat(submission.question_scores[qId]) || 0) : 0);
+
+          if (isPlaceholder) {
+            resolvedQuestionFeedback[qId] = `Not attempted — you did not attempt this question (0/${maxM} marks).`;
+            return;
+          }
+
+          try {
+            const aiRes = await evaluateQuestionWithExaminer(q, rawAns, {});
+            if (aiRes) {
+              const fbText = String(aiRes.feedback || '').trim();
+              if (fbText) {
+                resolvedQuestionFeedback[qId] = fbText;
+              } else {
+                resolvedQuestionFeedback[qId] = awardedM < maxM
+                  ? `Marks deducted (${awardedM}/${maxM}): Answer is incomplete or contains errors compared to expected criteria.`
+                  : `Correct and complete answer (${awardedM}/${maxM}).`;
+              }
+              if (!submission.ai_evaluations[qId]) {
+                submission.ai_evaluations[qId] = { ...aiRes, teacher_adjusted_marks: awardedM, final_marks: awardedM };
+              } else if (!submission.ai_evaluations[qId].feedback) {
+                submission.ai_evaluations[qId].feedback = resolvedQuestionFeedback[qId];
+              }
+            }
+          } catch (aiErr) {
+            resolvedQuestionFeedback[qId] = awardedM < maxM
+              ? `Marks deducted (${awardedM}/${maxM}): Review your answer against the expected solution.`
+              : `Correct and complete answer (${awardedM}/${maxM}).`;
+          }
+        }));
+      }
+
       const boundedScore = Math.max(0, Math.min(Number(score) || 0, resolvedTotal > 0 ? resolvedTotal : (Number(score) || 0)));
       applyTeacherReviewAdjustment(submission, {
         questionScores: question_scores,
+        questionFeedback: resolvedQuestionFeedback,
         totalScore: boundedScore,
         feedback,
         teacherId: teacher_id || 'teacher',
@@ -10836,8 +10916,8 @@ async function requestListener(req, res) {
       submission.published_to_student = Boolean(submission.published_to_student);
 
       await flushWriteDB(db, {
-        collections: ['submissions'],
-        submissions: [submission]
+        collections: [isLabSub ? 'lab_submissions' : 'submissions'],
+        ...(isLabSub ? { lab_submissions: [submission] } : { submissions: [submission] })
       });
       return sendJSON(res, 200, { success: true, message: "Submission graded successfully", submission });
     } catch (err) {
