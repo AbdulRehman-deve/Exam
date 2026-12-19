@@ -10865,6 +10865,8 @@ async function requestListener(req, res) {
       const nowIso = new Date().toISOString();
       const gradedSubs = [];
 
+      const shouldPublish = Boolean(body.publish);
+
       matchingSubs.forEach(sub => {
         const result = autoGradeSubmission(sub, assessment || { total_marks: sub.total_marks || 10, questions: [] });
         sub.score = result.score;
@@ -10874,8 +10876,8 @@ async function requestListener(req, res) {
         sub.question_feedback = result.question_feedback;
         sub.teacher_feedback = result.teacher_feedback;
         sub.auto_graded = true;
-        sub.published_to_student = true;
-        sub.status = 'GRADED';
+        sub.published_to_student = shouldPublish;
+        sub.status = shouldPublish ? 'GRADED' : 'AUTO_CHECKED';
         sub.graded_at = nowIso;
         sub.updated_at = nowIso;
         gradedSubs.push(sub);
@@ -10891,8 +10893,59 @@ async function requestListener(req, res) {
       return sendJSON(res, 200, {
         success: true,
         graded_count: gradedSubs.length,
+        published: shouldPublish,
         submissions: gradedSubs,
-        message: `Auto-checked and published ${gradedSubs.length} submission(s) to students.`,
+        message: shouldPublish
+          ? `Auto-checked and published ${gradedSubs.length} submission(s) to students.`
+          : `Auto-checked ${gradedSubs.length} submission(s). Review scores and click Publish to Students when ready.`,
+      });
+    } catch (err) {
+      return sendJSON(res, err.statusCode || 500, { success: false, message: err.message });
+    }
+  }
+
+  // 10c. Publish Reviewed / Auto-Checked Assessment Results to Students
+  if (req.method === 'POST' && pathname === '/api/teacher/publish-assessment-results') {
+    try {
+      const body = await parseJSONBody(req);
+      const assessmentId = String(body.assessment_id || body.quiz_id || body.lab_id || '').trim();
+      const isLab = Boolean(body.is_lab);
+      const db = readDB();
+
+      const targetCollection = isLab ? (db.lab_submissions || []) : (db.submissions || []);
+      const requestedIds = Array.isArray(body.submission_ids) ? new Set(body.submission_ids.map(String)) : null;
+
+      const matchingSubs = targetCollection.filter(sub => {
+        if (requestedIds && requestedIds.has(String(sub.id || ''))) return true;
+        if (!assessmentId) return false;
+        return isLab
+          ? String(sub.lab_id || sub.quiz_id || '').trim() === assessmentId
+          : String(sub.quiz_id || '').trim() === assessmentId;
+      });
+
+      const nowIso = new Date().toISOString();
+      const publishedSubs = [];
+      matchingSubs.forEach(sub => {
+        sub.published_to_student = true;
+        sub.published_at = nowIso;
+        sub.status = 'GRADED';
+        if (!sub.graded_at) sub.graded_at = nowIso;
+        sub.updated_at = nowIso;
+        publishedSubs.push(sub);
+      });
+
+      if (publishedSubs.length > 0) {
+        await flushWriteDB(db, {
+          collections: [isLab ? 'lab_submissions' : 'submissions'],
+          ...(isLab ? { lab_submissions: publishedSubs } : { submissions: publishedSubs }),
+        });
+      }
+
+      return sendJSON(res, 200, {
+        success: true,
+        published_count: publishedSubs.length,
+        submissions: publishedSubs,
+        message: `Published ${publishedSubs.length} student result(s) successfully.`,
       });
     } catch (err) {
       return sendJSON(res, err.statusCode || 500, { success: false, message: err.message });
