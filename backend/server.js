@@ -10826,6 +10826,7 @@ async function requestListener(req, res) {
         submission.total_exam_marks = resolvedTotal;
       }
       const nowIso = new Date().toISOString();
+      submission.published_to_student = Boolean(submission.published_to_student);
       submission.graded_at = nowIso;
       submission.updated_at = nowIso;
 
