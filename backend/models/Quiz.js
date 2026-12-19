@@ -1,14 +1,31 @@
 const mongoose = require('mongoose');
 
+const rubricCriterionSchema = new mongoose.Schema({
+  criterion:     { type: String, required: true },
+  maximum_marks: { type: Number, required: true },
+  description:   { type: String, default: '' },
+}, { _id: false });
+
 const questionSchema = new mongoose.Schema({
-  id:           { type: Number },
-  type:         { type: String, enum: ['mcq', 'theory', 'coding'], default: 'mcq' },
-  question:     { type: String, required: true },
-  options:      [String],
-  correct_index:{ type: Number },
-  marks:        { type: Number, default: 5 },
-  starter_text: { type: String },
-  starter_code: { type: String },
+  id:              { type: Number },
+  question_id:     { type: String },
+  type:            { type: String, enum: ['mcq', 'true_false', 'fill_blank', 'short', 'long', 'descriptive', 'theory', 'coding', 'math', 'lab'], default: 'mcq' },
+  question:        { type: String, required: true },
+  options:         [String],
+  correct_index:   { type: Number },
+  expected_answer: { type: String, default: '' },
+  marks:           { type: Number, default: 5 },
+  starter_text:    { type: String },
+  starter_code:    { type: String },
+  rubric: {
+    criteria:                [rubricCriterionSchema],
+    required_concepts:       [String],
+    acceptable_alternatives: [String],
+    critical_errors:         [String],
+    require_working:         { type: Boolean, default: false },
+    rubric_version:          { type: Number, default: 1 },
+    approved:                { type: Boolean, default: true },
+  },
 }, { _id: false });
 
 const quizSchema = new mongoose.Schema({

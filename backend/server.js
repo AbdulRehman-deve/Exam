@@ -52,7 +52,11 @@ const {
   create2FAChallenge,
   consume2FAChallengeAttempt,
 } = require('./services/twoFactorService');
-const { autoGradeSubmission } = require('./services/autoGradeService');
+const {
+  autoGradeSubmission,
+  evaluateSubmissionAsync,
+  applyTeacherReviewAdjustment,
+} = require('./services/autoGradeService');
 const {
   getCompilerConfiguration,
   updateCompilerConfiguration,
@@ -10800,10 +10804,10 @@ async function requestListener(req, res) {
     }
   }
 
-  // 10. Grade Submission
+  // 10. Grade Submission (with AI Evaluation Audit Trail Preservation)
   if (req.method === 'POST' && pathname === '/api/teacher/grade-submission') {
     try {
-      const { submission_id, score, feedback, question_scores, total_marks } = await parseJSONBody(req);
+      const { submission_id, score, feedback, question_scores, total_marks, teacher_id, modification_reason } = await parseJSONBody(req);
       const db = readDB();
       const submission = db.submissions.find(s => s.id === submission_id);
 
@@ -10811,11 +10815,6 @@ async function requestListener(req, res) {
         return sendJSON(res, 404, { success: false, message: "Submission not found" });
       }
 
-      submission.score = score;
-      submission.teacher_feedback = feedback;
-      if (question_scores) {
-        submission.question_scores = question_scores;
-      }
       const quizForSub = (db.quizzes || []).find(q => String(q.id).trim() === String(submission.quiz_id || '').trim());
       const qMarksSum = quizForSub && Array.isArray(quizForSub.questions)
         ? quizForSub.questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0)
@@ -10825,10 +10824,16 @@ async function requestListener(req, res) {
         submission.total_marks = resolvedTotal;
         submission.total_exam_marks = resolvedTotal;
       }
-      const nowIso = new Date().toISOString();
+
+      const boundedScore = Math.max(0, Math.min(Number(score) || 0, resolvedTotal > 0 ? resolvedTotal : (Number(score) || 0)));
+      applyTeacherReviewAdjustment(submission, {
+        questionScores: question_scores,
+        totalScore: boundedScore,
+        feedback,
+        teacherId: teacher_id || 'teacher',
+        reason: modification_reason || '',
+      });
       submission.published_to_student = Boolean(submission.published_to_student);
-      submission.graded_at = nowIso;
-      submission.updated_at = nowIso;
 
       await flushWriteDB(db, {
         collections: ['submissions'],
@@ -10840,7 +10845,7 @@ async function requestListener(req, res) {
     }
   }
 
-  // 10b. Auto-Check & Publish All Submissions for a Quiz or Lab
+  // 10b. Auto-Check & Publish All Submissions for a Quiz or Lab (Question-First Pipeline)
   if (req.method === 'POST' && pathname === '/api/teacher/auto-grade-assessment') {
     try {
       const body = await parseJSONBody(req);
@@ -10865,24 +10870,33 @@ async function requestListener(req, res) {
 
       const nowIso = new Date().toISOString();
       const gradedSubs = [];
-
       const shouldPublish = Boolean(body.publish);
+      const forceReevaluate = Boolean(body.force_reevaluate);
 
-      matchingSubs.forEach(sub => {
-        const result = autoGradeSubmission(sub, assessment || { total_marks: sub.total_marks || 10, questions: [] });
+      for (const sub of matchingSubs) {
+        const result = await evaluateSubmissionAsync(
+          sub,
+          assessment || { id: assessmentId, total_marks: sub.total_marks || 10, questions: [] },
+          { forceReevaluate }
+        );
+        if (!result.success) continue;
+
         sub.score = result.score;
+        sub.ai_original_score = sub.ai_original_score !== undefined ? sub.ai_original_score : result.score;
         sub.total_marks = result.total_marks;
         sub.total_exam_marks = result.total_marks;
         sub.question_scores = result.question_scores;
         sub.question_feedback = result.question_feedback;
+        sub.ai_evaluations = result.ai_evaluations;
+        sub.evaluation_status = result.evaluation_status;
         sub.teacher_feedback = result.teacher_feedback;
         sub.auto_graded = true;
         sub.published_to_student = shouldPublish;
-        sub.status = shouldPublish ? 'GRADED' : 'AUTO_CHECKED';
+        sub.status = shouldPublish ? 'GRADED' : (result.requires_teacher_review ? 'REQUIRES_REVIEW' : 'AUTO_CHECKED');
         sub.graded_at = nowIso;
         sub.updated_at = nowIso;
         gradedSubs.push(sub);
-      });
+      }
 
       if (gradedSubs.length > 0) {
         await flushWriteDB(db, {
