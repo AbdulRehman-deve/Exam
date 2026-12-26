@@ -7,6 +7,13 @@ const path = require('path');
 const { execFile, execSync } = require('child_process');
 
 const SUPPORTED_STANDARDS = ['c++11', 'c++14', 'c++17', 'c++20', 'c++23'];
+const ISO_STANDARD_VALUES = {
+  'c++11': 201103,
+  'c++14': 201402,
+  'c++17': 201703,
+  'c++20': 202002,
+  'c++23': 202302,
+};
 const MAX_SOURCE_BYTES = 256 * 1024; // 256 KB limit
 const DEFAULT_COMPILE_TIMEOUT_MS = 10000;
 const DEFAULT_EXEC_TIMEOUT_MS = 4000;
@@ -43,7 +50,7 @@ function locateCompilerBinary() {
       let versionStr = '';
       try {
         versionStr = execSync(`"${cand.bin}" --version`, { stdio: 'pipe', encoding: 'utf8' }).split(/\r?\n/)[0] || '';
-      } catch (_) {}
+      } catch (_) { }
 
       const verMatch = versionStr.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
       const majorVersion = verMatch ? parseInt(verMatch[1], 10) : 0;
@@ -62,7 +69,7 @@ function locateCompilerBinary() {
         supportedStandards: supportedFlags,
       };
       return cachedCompilerInfo;
-    } catch (_) {}
+    } catch (_) { }
   }
 
   cachedCompilerInfo = {
@@ -401,6 +408,558 @@ function parseCompilerDiagnostics(rawStderr, sourceCode, sourceFilePath) {
 }
 
 /**
+ * Enforces ISO C++ Standing Documents rules:
+ * - SD-6 / SD-FeatureTest: standard-version gating & feature-test macro compliance
+ * - SD-8: Standard Library Compatibility (no namespace std UB, no taking address of std:: functions,
+ *   no reserved identifiers, no non-standard/transitive-only header assumptions)
+ * - [basic.start.main] & ISO C++ Core Guidelines
+ */
+function analyzeIsoCppStandingDocuments(code, requestedStd = 'c++17') {
+  const diagnostics = [];
+  const src = String(code || '');
+  const lines = src.split(/\r?\n/);
+  const stdVal = ISO_STANDARD_VALUES[requestedStd] || 201703;
+  const getSnippet = (lineNo) => (lines[lineNo - 1] !== undefined ? lines[lineNo - 1].trimEnd() : '');
+
+  // Strip comments preserving line numbers
+  const stripped = src
+    .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/.*$/gm, '');
+  const strippedLines = stripped.split(/\r?\n/);
+
+  // Collect explicit #include headers
+  const includedHeaders = new Set();
+  const includeRegex = /^\s*#\s*include\s*[<"]([^>"]+)[>"]/i;
+  strippedLines.forEach((ln, i) => {
+    const m = ln.match(includeRegex);
+    if (!m) return;
+    const hdr = m[1].trim();
+    includedHeaders.add(hdr);
+
+    // SD-8: Non-standard / legacy pre-ISO headers
+    if (hdr === 'bits/stdc++.h') {
+      diagnostics.push({
+        id: 'CPP_SD8_NON_STANDARD_HEADER',
+        category: 'WARNING',
+        title: 'Non-Standard Header <bits/stdc++.h> (ISO C++ SD-8)',
+        line: i + 1,
+        column: 1,
+        codeSnippet: getSnippet(i + 1),
+        rawMessage: '#include <bits/stdc++.h> is a non-standard GCC extension.',
+        explanation: 'Per ISO C++ Standing Document SD-8, <bits/stdc++.h> is not part of the C++ Standard Library and is not portable across compilers.',
+        why: 'Relying on internal or non-standard aggregate headers can break on Clang, MSVC, or future standard library versions.',
+        howToFix: 'Include only the specific standard headers you use (e.g. <iostream>, <vector>, <algorithm>).',
+        correctedExample: '#include <iostream>\n#include <vector>\n#include <algorithm>',
+        docUrl: 'https://isocpp.org/std/standing-documents',
+      });
+    } else if (/^(iostream\.h|conio\.h|fstream\.h|iomanip\.h)$/i.test(hdr)) {
+      diagnostics.push({
+        id: 'CPP_SD8_LEGACY_HEADER',
+        category: 'ERROR',
+        title: `Removed / Non-Standard Header <${hdr}>`,
+        line: i + 1,
+        column: 1,
+        codeSnippet: getSnippet(i + 1),
+        rawMessage: `<${hdr}> is not a valid ISO C++ standard header.`,
+        explanation: 'Pre-standard ".h" C++ headers and <conio.h> are not part of ISO C++.',
+        why: 'Standards-compliant C++ compilers reject legacy pre-1998 headers.',
+        howToFix: 'Use standard ISO C++ headers such as <iostream>, <fstream>, or <iomanip>.',
+        correctedExample: '#include <iostream>',
+        docUrl: 'https://isocpp.org/std/standing-documents',
+      });
+    } else if (/^(stdio\.h|stdlib\.h|math\.h|string\.h|ctype\.h|time\.h)$/i.test(hdr)) {
+      const cppHdr = 'c' + hdr.replace(/\.h$/i, '');
+      diagnostics.push({
+        id: 'CPP_SD8_C_HEADER_STYLE',
+        category: 'NOTE',
+        title: `Prefer <${cppHdr}> over <${hdr}> (ISO C++ SD-8)`,
+        line: i + 1,
+        column: 1,
+        codeSnippet: getSnippet(i + 1),
+        rawMessage: `Prefer C++ standard wrapper header <${cppHdr}>.`,
+        explanation: `In ISO C++, <${cppHdr}> places C library symbols cleanly in namespace std.`,
+        why: 'Improves standard compliance and avoids polluting the global namespace.',
+        howToFix: `Replace #include <${hdr}> with #include <${cppHdr}>.`,
+        correctedExample: `#include <${cppHdr}>`,
+        docUrl: 'https://isocpp.org/std/standing-documents',
+      });
+    }
+  });
+
+  // SD-8: Include-what-you-use (do not rely on transitive standard header includes)
+  const hasBits = includedHeaders.has('bits/stdc++.h');
+  if (!hasBits) {
+    const iwyuRules = [
+      { header: 'iostream', pattern: /\b(?:std::)?(?:cout|cin|cerr|clog)\b/ },
+      { header: 'string', pattern: /\b(?:std::)?string\b|\bgetline\s*\(/ },
+      { header: 'vector', pattern: /\b(?:std::)?vector\s*</ },
+      { header: 'algorithm', pattern: /\b(?:std::)?(?:sort|find|reverse|binary_search|min_element|max_element)\s*\(/ },
+      { header: 'cmath', pattern: /\b(?:std::)?(?:sqrt|pow|abs|floor|ceil|sin|cos)\s*\(/ },
+      { header: 'memory', pattern: /\b(?:std::)?(?:unique_ptr|shared_ptr|make_unique|make_shared)\b/ },
+      { header: 'fstream', pattern: /\b(?:std::)?(?:ifstream|ofstream|fstream)\b/ },
+    ];
+    for (const rule of iwyuRules) {
+      if (includedHeaders.has(rule.header)) continue;
+      for (let i = 0; i < strippedLines.length; i++) {
+        if (/^\s*#/.test(strippedLines[i])) continue;
+        if (rule.pattern.test(strippedLines[i])) {
+          diagnostics.push({
+            id: 'CPP_SD8_MISSING_HEADER',
+            category: 'WARNING',
+            title: `Missing #include <${rule.header}> (ISO C++ SD-8)`,
+            line: i + 1,
+            column: 1,
+            codeSnippet: getSnippet(i + 1),
+            rawMessage: `Symbol from <${rule.header}> used without explicitly including <${rule.header}>.`,
+            explanation: `Per ISO C++ SD-8, programs must explicitly #include <${rule.header}> rather than relying on transitive includes from other headers.`,
+            why: 'Standard library headers are permitted to change which other headers they include transitively.',
+            howToFix: `Add #include <${rule.header}> at the top of your file.`,
+            correctedExample: `#include <${rule.header}>`,
+            docUrl: 'https://isocpp.org/std/standing-documents',
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  // SD-8: Adding declarations to namespace std is Undefined Behavior
+  for (let i = 0; i < strippedLines.length; i++) {
+    const ln = strippedLines[i];
+    if (/\bnamespace\s+std\s*\{/.test(ln)) {
+      diagnostics.push({
+        id: 'CPP_SD8_NAMESPACE_STD_UB',
+        category: 'ERROR',
+        title: 'Declaring Entities in namespace std is Undefined Behavior (SD-8)',
+        line: i + 1,
+        column: 1,
+        codeSnippet: getSnippet(i + 1),
+        rawMessage: 'Opening namespace std to add declarations or overloads is undefined behavior.',
+        explanation: 'ISO C++ SD-8 strictly forbids adding functions, classes, variables, or overloads inside namespace std (except allowed template specializations for user-defined types).',
+        why: 'The C++ committee reserves namespace std for future standard library additions.',
+        howToFix: 'Move your declarations into your own namespace or global scope instead of namespace std.',
+        correctedExample: 'namespace mylib {\n    void helper() {}\n}',
+        docUrl: 'https://isocpp.org/std/standing-documents',
+      });
+    }
+
+    // SD-8: Taking the address of a standard library function (&std::func)
+    const addrMatch = ln.match(/&\s*std::([a-zA-Z_]\w*)/);
+    if (addrMatch && !/&\s*std::(cin|cout|cerr|clog)\b/.test(ln)) {
+      diagnostics.push({
+        id: 'CPP_SD8_ADDRESS_OF_STD_FUNC',
+        category: 'WARNING',
+        title: `Taking Address of std::${addrMatch[1]} (ISO C++ SD-8)`,
+        line: i + 1,
+        column: 1,
+        codeSnippet: getSnippet(i + 1),
+        rawMessage: `Taking the address of std::${addrMatch[1]} is non-portable under ISO C++ SD-8.`,
+        explanation: 'Standard library functions are not guaranteed to be addressable; future standards may add overloads or default parameters.',
+        why: 'Code that takes &std::func can fail to compile in newer C++ standard versions.',
+        howToFix: 'Wrap the call in a lambda expression instead of taking its function pointer.',
+        correctedExample: `[](auto&& x) { return std::${addrMatch[1]}(x); }`,
+        docUrl: 'https://isocpp.org/std/standing-documents',
+      });
+    }
+
+    // SD-8 / [lex.name]: Reserved identifiers (__name or _Uppercase)
+    if (!/^\s*#/.test(ln)) {
+      const noStr = ln.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/'(?:\\.|[^'\\])*'/g, "''");
+      const resMatch = noStr.match(/\b(?:int|double|float|char|bool|long|short|auto|void|class|struct)\s+(__[a-zA-Z0-9_]+|_[A-Z][a-zA-Z0-9_]*)\b/);
+      if (resMatch) {
+        diagnostics.push({
+          id: 'CPP_SD8_RESERVED_IDENTIFIER',
+          category: 'WARNING',
+          title: `Reserved Identifier "${resMatch[1]}" (ISO C++ [lex.name])`,
+          line: i + 1,
+          column: 1,
+          codeSnippet: getSnippet(i + 1),
+          rawMessage: `Identifier "${resMatch[1]}" is reserved for the C++ implementation.`,
+          explanation: 'Names containing a double underscore (__) or starting with an underscore followed by an uppercase letter (_X) are reserved by ISO C++.',
+          why: 'Using reserved identifiers can collide with compiler/standard library internal macros and symbols.',
+          howToFix: 'Rename the identifier without leading underscores or double underscores.',
+          correctedExample: 'int myValue = 0;',
+          docUrl: 'https://isocpp.org/std/standing-documents',
+        });
+      }
+    }
+  }
+
+  // SD-6 / SD-FeatureTest: Standard-version gating
+  const featureGates = [
+    { minStd: 201402, stdName: 'C++14', pattern: /\bstd::make_unique\b/, feat: 'std::make_unique' },
+    { minStd: 201402, stdName: 'C++14', pattern: /\[[^\]]*\]\s*\(\s*auto\b/, feat: 'Generic lambdas (auto parameter)' },
+    { minStd: 201703, stdName: 'C++17', pattern: /\bif\s+constexpr\b/, feat: 'if constexpr' },
+    { minStd: 201703, stdName: 'C++17', pattern: /\bauto\s*\[[^\]]+\]\s*=/, feat: 'Structured bindings (auto [a, b])' },
+    { minStd: 201703, stdName: 'C++17', pattern: /\bstd::(?:optional|variant|any|string_view)\b|#\s*include\s*<(?:optional|variant|any|string_view|filesystem)>/, feat: 'C++17 library types (optional/variant/string_view/filesystem)' },
+    { minStd: 202002, stdName: 'C++20', pattern: /\b(?:concept|consteval|constinit|co_await|co_yield|co_return)\b|\bstd::(?:format|span|ranges::)|#\s*include\s*<(?:ranges|format|span|concepts)>/, feat: 'C++20 features (concepts/ranges/format/span/coroutines)' },
+    { minStd: 202302, stdName: 'C++23', pattern: /\bstd::(?:print|println|expected)\b|\bif\s+consteval\b|#\s*include\s*<(?:print|expected)>/, feat: 'C++23 features (std::print/expected/if consteval)' },
+  ];
+
+  for (const gate of featureGates) {
+    if (stdVal >= gate.minStd) continue;
+    for (let i = 0; i < strippedLines.length; i++) {
+      if (gate.pattern.test(strippedLines[i])) {
+        diagnostics.push({
+          id: 'CPP_SD6_STANDARD_MISMATCH',
+          category: 'ERROR',
+          title: `${gate.feat} Requires ${gate.stdName} (SD-FeatureTest)`,
+          line: i + 1,
+          column: 1,
+          codeSnippet: getSnippet(i + 1),
+          rawMessage: `${gate.feat} is not available under -std=${requestedStd} (__cplusplus=${stdVal}L).`,
+          explanation: `Selected standard is ${requestedStd.toUpperCase()}, but ${gate.feat} was introduced in ${gate.stdName} (ISO C++ SD-6).`,
+          why: 'The compiler strictly enforces the selected ISO C++ standard version.',
+          howToFix: `Switch the C++ Standard selector to ${gate.stdName} (or newer), or use ${requestedStd.toUpperCase()}-compatible constructs.`,
+          correctedExample: `// Select ${gate.stdName} in the IDE toolbar or guard with #if __cplusplus >= ${gate.minStd}L`,
+          docUrl: 'https://isocpp.org/std/standing-documents',
+        });
+        break;
+      }
+    }
+  }
+
+  return diagnostics;
+}
+
+/**
+ * Hostless fallback analyzer when g++/clang++ binary is not installed (e.g. serverless Vercel).
+ * Runs ISO C++ Standing Documents checks + structural syntax validation.
+ */
+function runHostlessSyntaxAndIsoAnalysis(code, requestedStd = 'c++17') {
+  const src = String(code || '');
+  const lines = src.split(/\r?\n/);
+  const getSnippet = (lineNo) => (lines[lineNo - 1] !== undefined ? lines[lineNo - 1].trimEnd() : '');
+  const diagnostics = [...analyzeIsoCppStandingDocuments(src, requestedStd)];
+
+  const stripped = src
+    .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/.*$/gm, '');
+  const strippedLines = stripped.split(/\r?\n/);
+
+  // 1. [basic.start.main]: main must return int
+  if (!/\bint\s+main\s*\(/.test(stripped)) {
+    const voidMainIdx = strippedLines.findIndex(l => /\bvoid\s+main\s*\(/.test(l));
+    if (voidMainIdx >= 0) {
+      diagnostics.push({
+        id: 'CPP_MAIN_RETURN_INT',
+        category: 'ERROR',
+        title: "'::main' must return 'int' (ISO C++ [basic.start.main])",
+        line: voidMainIdx + 1,
+        column: 1,
+        codeSnippet: getSnippet(voidMainIdx + 1),
+        rawMessage: "'::main' must return 'int' (void main() is non-standard).",
+        explanation: 'ISO C++ strictly requires main() to have return type int.',
+        why: 'The operating system expects an integer exit status from main().',
+        howToFix: 'Change void main() to int main() and return 0;.',
+        correctedExample: 'int main() {\n    return 0;\n}',
+        docUrl: 'https://en.cppreference.com/w/cpp/language/main_function',
+      });
+    } else {
+      diagnostics.push({
+        id: 'CPP_MISSING_MAIN',
+        category: 'ERROR',
+        title: "Undefined Reference to 'main' (ISO C++ [basic.start.main])",
+        line: 1,
+        column: 1,
+        codeSnippet: getSnippet(1),
+        rawMessage: "Every hosted C++ program must define 'int main()'.",
+        explanation: 'No int main() entry point was found in the source file.',
+        why: 'C++ execution always begins at int main().',
+        howToFix: 'Define int main() { ... return 0; }.',
+        correctedExample: 'int main() {\n    return 0;\n}',
+        docUrl: 'https://en.cppreference.com/w/cpp/language/main_function',
+      });
+    }
+  }
+
+  // 2. Brace / Paren / Bracket balance with line tracking
+  const noStrings = stripped
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/'(?:\\.|[^'\\])*'/g, "''");
+  const stack = [];
+  const pairs = { '{': '}', '(': ')', '[': ']' };
+  const closing = { '}': '{', ')': '(', ']': '[' };
+  const nsLines = noStrings.split(/\r?\n/);
+  for (let i = 0; i < nsLines.length; i++) {
+    const ln = nsLines[i];
+    for (let c = 0; c < ln.length; c++) {
+      const ch = ln[c];
+      if (pairs[ch]) stack.push({ ch, line: i + 1, col: c + 1 });
+      else if (closing[ch]) {
+        if (stack.length === 0 || stack[stack.length - 1].ch !== closing[ch]) {
+          diagnostics.push({
+            id: 'CPP_UNMATCHED_DELIMITER',
+            category: 'ERROR',
+            title: `Unmatched '${ch}'`,
+            line: i + 1,
+            column: c + 1,
+            codeSnippet: getSnippet(i + 1),
+            rawMessage: `Unexpected closing '${ch}' without a matching '${closing[ch]}'.`,
+            explanation: `Found '${ch}' at line ${i + 1} with no matching opening '${closing[ch]}'.`,
+            why: 'Braces, parentheses, and brackets must be balanced.',
+            howToFix: `Remove the extra '${ch}' or add the missing '${closing[ch]}'.`,
+            correctedExample: '',
+            docUrl: 'https://en.cppreference.com/w/cpp/language/statements',
+          });
+        } else {
+          stack.pop();
+        }
+      }
+    }
+  }
+  if (stack.length > 0) {
+    const top = stack[stack.length - 1];
+    diagnostics.push({
+      id: 'CPP_UNCLOSED_DELIMITER',
+      category: 'ERROR',
+      title: `Unclosed '${top.ch}'`,
+      line: top.line,
+      column: top.col,
+      codeSnippet: getSnippet(top.line),
+      rawMessage: `Expected '${pairs[top.ch]}' to close '${top.ch}' opened at line ${top.line}.`,
+      explanation: `An opening '${top.ch}' at line ${top.line} is never closed.`,
+      why: 'Every block or grouping delimiter must have a matching closing delimiter.',
+      howToFix: `Add '${pairs[top.ch]}' at the appropriate place.`,
+      correctedExample: '',
+      docUrl: 'https://en.cppreference.com/w/cpp/language/statements',
+    });
+  }
+
+  return diagnostics;
+}
+
+/**
+ * Enforces Google C++ Style Guide rules (https://google.github.io/styleguide/cppguide.html)
+ * Emits STYLE / WARNING diagnostics (never blocks valid ISO C++ compilation).
+ */
+function analyzeGoogleCppStyleGuide(code) {
+  const diagnostics = [];
+  const src = String(code || '');
+  const lines = src.split(/\r?\n/);
+  const getSnippet = (lineNo) => (lines[lineNo - 1] !== undefined ? lines[lineNo - 1].trimEnd() : '');
+
+  const stripped = src
+    .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/.*$/gm, '');
+  const strippedLines = stripped.split(/\r?\n/);
+
+  let braceDepth = 0;
+  let inStruct = false;
+  let structBraceDepth = -1;
+  let reportedLineLength = false;
+
+  for (let i = 0; i < strippedLines.length; i++) {
+    const ln = strippedLines[i];
+    const lineNo = i + 1;
+    const noStr = ln.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/'(?:\\.|[^'\\])*'/g, "''");
+
+    // 1. Namespaces: Avoid `using namespace ...;`
+    if (/\busing\s+namespace\s+[a-zA-Z_]\w*\s*;/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_USING_NAMESPACE',
+        category: 'STYLE',
+        title: 'Avoid "using namespace" Directives (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Google C++ Style Guide forbids using-directives (e.g. using namespace std;).',
+        explanation: 'Pulling an entire namespace into scope can cause name collisions and makes it unclear where symbols originate.',
+        why: 'Explicit std:: prefixes or targeted using-declarations (e.g. using std::cout;) keep code unambiguous.',
+        howToFix: 'Remove "using namespace std;" and qualify symbols with std:: (e.g. std::cout).',
+        correctedExample: 'std::cout << "Hello" << std::endl;',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Namespaces',
+      });
+    }
+
+    // 2. Preprocessor Macros: Prefer constexpr/const over #define constants
+    if (/^\s*#\s*define\s+[A-Z0-9_]+\s+[^\\]+$/.test(ln) && !/^\s*#\s*define\s+[A-Z0-9_]+\s*\(/.test(ln) && !/_H_?\s*$/.test(ln)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_AVOID_DEFINE_CONST',
+        category: 'STYLE',
+        title: 'Prefer constexpr/const Over #define Macros (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Avoid #define for constants; use constexpr or const variables instead.',
+        explanation: 'Macros perform blind text substitution without type safety or scope rules.',
+        why: 'constexpr and const variables are type-checked, scoped, and visible in debuggers.',
+        howToFix: 'Replace #define NAME value with constexpr auto kName = value;.',
+        correctedExample: 'constexpr double kPi = 3.14159;',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Preprocessor_Macros',
+      });
+    }
+
+    // 3. 0 and nullptr/NULL: Use nullptr for pointers
+    if (/\bNULL\b/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_USE_NULLPTR',
+        category: 'STYLE',
+        title: 'Use nullptr Instead of NULL (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Use nullptr for pointer values instead of NULL.',
+        explanation: 'NULL is typically defined as 0 or 0L, which can cause overload ambiguity with integers.',
+        why: 'nullptr is type-safe (std::nullptr_t) and unambiguously represents a null pointer.',
+        howToFix: 'Replace NULL with nullptr.',
+        correctedExample: 'int* ptr = nullptr;',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#0_and_nullptr/NULL',
+      });
+    }
+
+    // 4. Casting: Avoid C-style casts like (int)x, (double)y
+    const cCastMatch = noStr.match(/(?:^|[=(\s,+\-*/])\(\s*(?:int|double|float|char|long|short|unsigned|bool)\s*\*?\s*\)\s*[a-zA-Z_0-9(]/);
+    if (cCastMatch && !/\b(?:int|double|float|char|long|short|unsigned|bool)\s+main\s*\(/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_C_STYLE_CAST',
+        category: 'STYLE',
+        title: 'Use C++-Style Casts Instead of C-Style Casts (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Avoid C-style casts like (int)x; use static_cast<T>(x) instead.',
+        explanation: 'C-style casts are hard to spot and can silently perform unsafe conversions.',
+        why: 'static_cast<T>(x) clearly communicates intent and is checked by the compiler.',
+        howToFix: 'Replace (type)expr with static_cast<type>(expr).',
+        correctedExample: 'double avg = static_cast<double>(sum) / count;',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Casting',
+      });
+    }
+
+    // 5. Avoid goto
+    if (/\bgoto\s+[a-zA-Z_]\w*\s*;/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_NO_GOTO',
+        category: 'WARNING',
+        title: 'Avoid "goto" Statements (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Avoid using goto; use structured loops, functions, or early returns instead.',
+        explanation: 'goto makes control flow hard to follow and can bypass variable initialization.',
+        why: 'Structured control flow (break, continue, return, functions) is safer and easier to maintain.',
+        howToFix: 'Refactor the jump into a loop or helper function with an early return.',
+        correctedExample: 'if (error) return false;',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Loops_and_Switch_Statements',
+      });
+    }
+
+    // 6. Type Names: class/struct/enum should use PascalCase (start with uppercase)
+    const typeDeclMatch = noStr.match(/\b(class|struct|enum(?:\s+class)?)\s+([a-z][a-zA-Z0-9_]*)\b/);
+    if (typeDeclMatch) {
+      const tName = typeDeclMatch[2];
+      const pascal = tName.charAt(0).toUpperCase() + tName.slice(1);
+      diagnostics.push({
+        id: 'GOOGLE_CPP_TYPE_NAMING',
+        category: 'STYLE',
+        title: `Type Name "${tName}" Should Start With Uppercase (Google C++ Style Guide)`,
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: `Type "${tName}" should use PascalCase (e.g. "${pascal}").`,
+        explanation: 'Google C++ Style Guide requires type names (classes, structs, enums) to start with a capital letter and use CamelCase without underscores.',
+        why: 'Consistent PascalCase distinguishes types from variables and functions.',
+        howToFix: `Rename ${tName} to ${pascal}.`,
+        correctedExample: `${typeDeclMatch[1]} ${pascal} { ... };`,
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Type_Names',
+      });
+    }
+
+    // 7. Structs vs Classes: struct should not have private/protected members
+    if (/\bstruct\s+[a-zA-Z_]\w*/.test(noStr) && noStr.includes('{')) {
+      inStruct = true;
+      structBraceDepth = braceDepth;
+    }
+    if (inStruct && /\b(private|protected)\s*:/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_STRUCT_VS_CLASS',
+        category: 'STYLE',
+        title: 'Use "class" Instead of "struct" for Encapsulated Types (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Use struct only for passive data objects; use class when private/protected members exist.',
+        explanation: 'Google C++ Style Guide reserves struct for passive objects carrying data without invariants or encapsulation.',
+        why: 'Clarifies whether a type is a plain data bundle or an encapsulated abstraction.',
+        howToFix: 'Change struct to class.',
+        correctedExample: 'class MyRecord {\nprivate:\n    int id_ = 0;\n};',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Structs_vs._Classes',
+      });
+      inStruct = false;
+    }
+
+    // 8. Non-trivial global variables (braceDepth === 0)
+    if (braceDepth === 0 && !/^\s*#/.test(ln)) {
+      if (/^(?:std::)?(?:string|vector|map|unordered_map|set)\b/.test(noStr.trim()) && !/\bconstexpr\b/.test(noStr)) {
+        diagnostics.push({
+          id: 'GOOGLE_CPP_NON_TRIVIAL_GLOBAL',
+          category: 'WARNING',
+          title: 'Avoid Non-Trivial Global Variables (Google C++ Style Guide)',
+          line: lineNo,
+          column: 1,
+          codeSnippet: getSnippet(lineNo),
+          rawMessage: 'Global variables with non-trivial destructors/constructors (e.g. std::string, std::vector) are forbidden.',
+          explanation: 'Global objects with dynamic initialization/destruction have unspecified initialization order across translation units.',
+          why: 'Can cause subtle startup/shutdown crashes (static initialization order fiasco).',
+          howToFix: 'Move the variable inside main() or a function, or use a function-local static if needed.',
+          correctedExample: 'int main() {\n    std::vector<int> items;\n}',
+          docUrl: 'https://google.github.io/styleguide/cppguide.html#Static_and_Global_Variables',
+        });
+      }
+    }
+
+    // 9. Preincrement in for loops: prefer ++i over i++
+    if (/\bfor\s*\([^;]*;[^;]*;\s*[a-zA-Z_]\w*\s*\+\+\s*\)/.test(noStr)) {
+      diagnostics.push({
+        id: 'GOOGLE_CPP_PREINCREMENT',
+        category: 'STYLE',
+        title: 'Prefer Preincrement (++i) Over Postincrement (i++) (Google C++ Style Guide)',
+        line: lineNo,
+        column: 1,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: 'Use preincrement (++i) when the previous value is not needed.',
+        explanation: 'For iterators and non-primitive types, postincrement creates an unnecessary copy.',
+        why: 'Preincrement is consistently efficient for both integers and iterators.',
+        howToFix: 'Replace i++ with ++i in the loop update expression.',
+        correctedExample: 'for (int i = 0; i < n; ++i)',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Preincrement_and_Predecrement',
+      });
+    }
+
+    // 10. Line Length (> 100 chars warning/style)
+    if (!reportedLineLength && lines[i].length > 100) {
+      reportedLineLength = true;
+      diagnostics.push({
+        id: 'GOOGLE_CPP_LINE_LENGTH',
+        category: 'STYLE',
+        title: 'Line Exceeds Recommended Length (Google C++ Style Guide)',
+        line: lineNo,
+        column: 81,
+        codeSnippet: getSnippet(lineNo),
+        rawMessage: `Line ${lineNo} is ${lines[i].length} characters (Google C++ Style Guide recommends <= 80 characters).`,
+        explanation: 'Keeping lines concise improves readability in split editors and code reviews.',
+        why: 'Long lines wrap unpredictably across terminals and diff tools.',
+        howToFix: 'Break long expressions or strings across multiple lines.',
+        correctedExample: '',
+        docUrl: 'https://google.github.io/styleguide/cppguide.html#Line_Length',
+      });
+    }
+
+    // Track brace depth
+    for (const ch of noStr) {
+      if (ch === '{') braceDepth++;
+      else if (ch === '}') {
+        braceDepth = Math.max(0, braceDepth - 1);
+        if (inStruct && braceDepth <= structBraceDepth) inStruct = false;
+      }
+    }
+  }
+
+  return diagnostics;
+}
+
+/**
  * Compiles (and optionally executes) C++ source code using the real host compiler.
  */
 async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, validateOnly = false, enableSanitizers = false } = {}) {
@@ -431,18 +990,6 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
     };
   }
 
-  const compiler = locateCompilerBinary();
-  if (!compiler.available) {
-    return {
-      success: false,
-      compiled: false,
-      noCompiler: true,
-      message: 'No C++ compiler (g++ or clang++) was found on the host.',
-      diagnostics: [],
-      summary: { errors: 0, warnings: 0, notes: 0 },
-    };
-  }
-
   const requestedStd = String(standard || compilerConfigState.defaultStandard).trim().toLowerCase();
   if (!SUPPORTED_STANDARDS.includes(requestedStd) || !compilerConfigState.permittedStandards.includes(requestedStd)) {
     return {
@@ -452,6 +999,34 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
       message: `C++ standard "${requestedStd}" is not permitted. Permitted: ${compilerConfigState.permittedStandards.join(', ')}.`,
       diagnostics: [],
       summary: { errors: 1, warnings: 0, notes: 0 },
+    };
+  }
+
+  const compiler = locateCompilerBinary();
+  if (!compiler.available) {
+    const isoDiagnostics = [
+      ...runHostlessSyntaxAndIsoAnalysis(code, requestedStd),
+      ...analyzeGoogleCppStyleGuide(code),
+    ];
+    const errors = isoDiagnostics.filter(d => d.category === 'ERROR');
+    const warnings = isoDiagnostics.filter(d => d.category === 'WARNING');
+    const notes = isoDiagnostics.filter(d => d.category === 'NOTE' || d.category === 'STYLE');
+    const summary = { errors: errors.length, warnings: warnings.length, notes: notes.length };
+    const textLines = isoDiagnostics.map(d => `main.cpp:${d.line}:${d.column}: ${d.category.toLowerCase()}: ${d.rawMessage || d.title}`);
+    return {
+      success: errors.length === 0,
+      compiled: errors.length === 0,
+      noCompiler: true,
+      standard: requestedStd,
+      compiler: `ISO C++ Standing Documents Analyzer (${requestedStd.toUpperCase()})`,
+      diagnostics: isoDiagnostics,
+      summary,
+      compilerOutput: textLines.join('\n'),
+      message: errors.length > 0
+        ? `ISO C++ validation found ${errors.length} error(s) and ${warnings.length} warning(s).`
+        : (warnings.length > 0
+          ? `ISO C++ validation passed with ${warnings.length} warning(s).`
+          : `ISO C++ (${requestedStd.toUpperCase()}) validation passed (0 errors, 0 warnings).`),
     };
   }
 
@@ -493,8 +1068,8 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
   const exeFile = path.join(scratchDir, process.platform === 'win32' ? `${buildId}.exe` : `${buildId}.out`);
 
   const cleanupFiles = () => {
-    try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) {}
-    try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) {}
+    try { if (fs.existsSync(sourceFile)) fs.unlinkSync(sourceFile); } catch (_) { }
+    try { if (fs.existsSync(exeFile)) fs.unlinkSync(exeFile); } catch (_) { }
   };
 
   try {
@@ -522,21 +1097,28 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
     const compileDuration = ((Date.now() - compileStart) / 1000).toFixed(3);
 
     const parsed = parseCompilerDiagnostics(compileResult.stderr || compileResult.stdout, code, sourceFile);
-    const errors = parsed.diagnostics.filter(d => d.category === 'ERROR');
-    const warnings = parsed.diagnostics.filter(d => d.category === 'WARNING');
-    const notes = parsed.diagnostics.filter(d => d.category === 'NOTE');
+    const isoExtras = [
+      ...analyzeIsoCppStandingDocuments(code, requestedStd),
+      ...analyzeGoogleCppStyleGuide(code),
+    ].filter(iso =>
+      !parsed.diagnostics.some(g => g.line === iso.line && g.category === iso.category)
+    );
+    const allDiagnostics = [...parsed.diagnostics, ...isoExtras];
+    const errors = allDiagnostics.filter(d => d.category === 'ERROR');
+    const warnings = allDiagnostics.filter(d => d.category === 'WARNING');
+    const notes = allDiagnostics.filter(d => d.category === 'NOTE' || d.category === 'STYLE');
     const summary = { errors: errors.length, warnings: warnings.length, notes: notes.length };
 
-    if (compileResult.err) {
+    if (compileResult.err || errors.length > 0) {
       cleanupFiles();
       return {
         success: false,
         compiled: false,
         standard: requestedStd,
         compiler: compiler.versionLine,
-        diagnostics: parsed.diagnostics,
+        diagnostics: allDiagnostics,
         summary,
-        compilerOutput: parsed.cleanedOutput || compileResult.err.message,
+        compilerOutput: parsed.cleanedOutput || (compileResult.err ? compileResult.err.message : allDiagnostics.map(d => d.rawMessage).join('\n')),
         compilationTime: compileDuration,
         message: `Compilation failed with ${errors.length || 1} error(s) and ${warnings.length} warning(s).`,
       };
@@ -549,7 +1131,7 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
         compiled: true,
         standard: requestedStd,
         compiler: compiler.versionLine,
-        diagnostics: parsed.diagnostics,
+        diagnostics: allDiagnostics,
         summary,
         compilerOutput: parsed.cleanedOutput,
         compilationTime: compileDuration,
@@ -655,10 +1237,14 @@ async function compileAndMaybeRunCpp({ code, stdin = '', standard = null, valida
 
 module.exports = {
   SUPPORTED_STANDARDS,
+  ISO_STANDARD_VALUES,
   getCompilerConfiguration,
   updateCompilerConfiguration,
   locateCompilerBinary,
   checkCodeExecutionSafety,
+  analyzeIsoCppStandingDocuments,
+  analyzeGoogleCppStyleGuide,
+  runHostlessSyntaxAndIsoAnalysis,
   parseCompilerDiagnostics,
   enrichDiagnostic,
   compileAndMaybeRunCpp,
