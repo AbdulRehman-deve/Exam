@@ -540,34 +540,6 @@
       box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.03);
     }
 
-    .metric-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3.5px;
-      background: linear-gradient(90deg, var(--primary), var(--accent-purple));
-      opacity: 0.72;
-      transition: opacity 0.25s ease;
-    }
-
-    .metric-card.kpi-emerald::before {
-      background: linear-gradient(90deg, #10b981, #06b6d4);
-    }
-
-    .metric-card.kpi-rose::before {
-      background: linear-gradient(90deg, #0d9488, #0f766e);
-    }
-
-    .metric-card.kpi-amber::before {
-      background: linear-gradient(90deg, #f59e0b, #ef4444);
-    }
-
-    .metric-card.kpi-indigo::before {
-      background: linear-gradient(90deg, #0f766e, #0f766e);
-    }
-
     .svg-ui-icon {
       display: inline-block;
       flex-shrink: 0;
