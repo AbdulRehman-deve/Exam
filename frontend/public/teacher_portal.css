@@ -1908,17 +1908,6 @@
       transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
-    .split-auth-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: #0f766e;
-      z-index: 4;
-    }
-
     /* Dark Auth Form Panel */
     .split-auth-form-panel {
       background: #141724;
@@ -3331,7 +3320,6 @@
     .sub-assessment-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
-      border-left: 4px solid var(--primary-light);
       border-radius: 14px;
       padding: 1.15rem 1.35rem;
       display: flex;
@@ -3343,21 +3331,13 @@
       transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .sub-assessment-card.is-lab {
-      border-left-color: #10b981;
-    }
-
     [data-theme="light"] .sub-assessment-card {
       background: #ffffff;
       border-color: #e2e8f0;
-      border-left-width: 4px;
-      border-left-color: var(--primary-light);
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
     }
 
-    [data-theme="light"] .sub-assessment-card.is-lab {
-      border-left-color: #10b981;
-    }
+    [data-theme="light"]
 
     .sub-assessment-card:hover {
       transform: translateY(-2px);

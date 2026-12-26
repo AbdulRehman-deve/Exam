@@ -320,17 +320,6 @@
       transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
-    .split-auth-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: linear-gradient(90deg, #0d9488 0%, #0f766e 50%, #06b6d4 100%);
-      z-index: 4;
-    }
-
     /* Dark Auth Form Panel */
     .split-auth-form-panel {
       background: #141724;
