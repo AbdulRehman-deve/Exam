@@ -496,9 +496,14 @@ export default function LoginSecurityPage() {
 
           {authUser && (
             <div>
-              <div style={{ padding: 14, background: '#FFFFFF', borderRadius: 8, border: '1px solid #E4E4E7', fontSize: 13, marginBottom: 14 }}>
-                <div style={{ fontWeight: 600, color: '#111111' }}>{authUser.name} ({authUser.role})</div>
-                <div style={{ color: '#52525B', marginTop: 2 }}>{authUser.email}</div>
+              <div style={{ padding: 14, background: '#FFFFFF', borderRadius: 8, border: '1px solid #E4E4E7', fontSize: 13, marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div>
+                  <div style={{ fontWeight: 600, color: '#111111' }}>{authUser.name} ({authUser.role})</div>
+                  <div style={{ color: '#52525B', marginTop: 2 }}>{authUser.email}</div>
+                </div>
+                <Link to="/profile" style={{ fontSize: 12, fontWeight: 500, color: '#111111', textDecoration: 'none', border: '1px solid #E4E4E7', borderRadius: 6, padding: '6px 10px' }}>
+                  Account
+                </Link>
               </div>
 
               {String(authUser.role || '').toLowerCase() === 'admin' && (
