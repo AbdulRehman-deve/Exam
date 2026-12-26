@@ -3189,29 +3189,6 @@
       box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
     }
 
-    .sub-kpi-tile::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, var(--primary-light), var(--accent-cyan));
-      opacity: 0.85;
-    }
-
-    .sub-kpi-tile.kpi-emerald::before {
-      background: linear-gradient(90deg, #10b981, #34d399);
-    }
-
-    .sub-kpi-tile.kpi-amber::before {
-      background: linear-gradient(90deg, #f59e0b, #fbbf24);
-    }
-
-    .sub-kpi-tile.kpi-cyan::before {
-      background: linear-gradient(90deg, #06b6d4, #38bdf8);
-    }
-
     .sub-kpi-tile:hover {
       transform: translateY(-2px);
       border-color: var(--border-highlight);
