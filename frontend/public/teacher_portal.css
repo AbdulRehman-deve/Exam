@@ -4788,22 +4788,30 @@
 
 .profile-dropdown-menu {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
-  width: 296px;
-  max-height: 75vh;
+  width: 320px;
+  max-height: 80vh;
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: var(--shadow-lg);
   z-index: 1200;
-  padding: 0;
+  padding: 12px;
   text-align: left;
 }
 
+.profile-dropdown-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
 .profile-dropdown-header {
-  padding: 14px 16px;
+  padding: 0 0 10px 0;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -4811,13 +4819,13 @@
 }
 
 .profile-dropdown-avatar {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: 9999px;
   background: var(--primary);
   color: #ffffff;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4832,71 +4840,107 @@
   object-fit: cover;
 }
 
-.profile-dropdown-meta {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.78rem;
-}
-
-.profile-dropdown-meta-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.profile-dropdown-meta-label {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.profile-dropdown-meta-val {
+.profile-dropdown-card-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
   color: var(--text-main);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
   font-weight: 600;
-  text-align: right;
-  word-break: break-word;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.15s ease;
 }
 
-.profile-dropdown-actions {
-  padding: 8px;
+.profile-dropdown-card-btn:hover {
+  background: var(--bg-card-hover);
+}
+
+.profile-dropdown-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
-.profile-dropdown-btn {
+.profile-dropdown-item {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px;
   border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--text-main);
   font-family: var(--font-body);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
   transition: background-color 0.15s ease;
 }
 
-.profile-dropdown-btn:hover {
+.profile-dropdown-item:hover {
   background: var(--bg-card-hover);
 }
 
-.profile-dropdown-btn.danger {
-  color: var(--danger);
-  border-top: 1px solid var(--border-subtle);
-  border-radius: 0 0 8px 8px;
-  margin-top: 2px;
-  padding-top: 10px;
+.profile-dropdown-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-.profile-dropdown-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.08);
+.profile-dropdown-icon-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-dropdown-item.danger .profile-dropdown-icon-circle {
+  color: var(--danger);
+}
+
+.profile-dropdown-item.danger {
+  color: var(--danger);
+}
+
+.profile-dropdown-sub {
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.profile-dropdown-chevron {
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.profile-dropdown-footer {
+  margin-top: 10px;
+  padding: 8px 8px 2px 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
