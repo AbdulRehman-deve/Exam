@@ -4171,28 +4171,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.class-module-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--primary-light);
-}
-
-.class-module-card.module-labs::before {
-  background: linear-gradient(90deg, #10b981, #06b6d4);
-}
-
-.class-module-card.module-qb::before {
-  background: linear-gradient(90deg, #0d9488, #14b8a6);
-}
-
-.class-module-card.module-students::before {
-  background: linear-gradient(90deg, #3b82f6, #06b6d4);
-}
-
 .class-module-card:hover {
   transform: translateY(-4px);
   border-color: var(--border-highlight);
