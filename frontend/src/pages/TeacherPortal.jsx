@@ -10,7 +10,7 @@ export default function TeacherPortal() {
   useEffect(() => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = "/teacher_portal.css?v=2.8.0";
+    link.href = "/teacher_portal.css?v=2.9.0";
     document.head.appendChild(link);
 
     const styleEl = document.createElement('style');
