@@ -10,7 +10,7 @@ export default function StudentPortal() {
   useEffect(() => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = "/student_portal.css?v=2.9.0";
+    link.href = "/student_portal.css?v=3.0.0";
     document.head.appendChild(link);
 
     const styleEl = document.createElement('style');
