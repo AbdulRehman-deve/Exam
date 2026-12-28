@@ -449,13 +449,13 @@
     }
 
     .tab-btn {
-      padding: 0.45rem 0.95rem;
-      background: rgba(99, 102, 241, 0.04);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      color: var(--text-muted);
+      padding: 0.5rem 1.15rem;
+      background: var(--bg-surface);
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      color: var(--text-main);
       font-size: 0.85rem;
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -466,17 +466,28 @@
       position: relative;
     }
 
+    [data-theme="dark"] .tab-btn {
+      border-color: rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
     .tab-btn:hover {
-      color: var(--primary-light);
-      background: rgba(99, 102, 241, 0.09);
-      border-color: rgba(99, 102, 241, 0.35);
+      border-color: var(--primary);
+      color: var(--primary);
+      background: rgba(13, 148, 136, 0.06);
     }
 
     .tab-btn.active {
-      color: var(--text-main);
-      background: rgba(99, 102, 241, 0.14);
-      border: 1.5px solid rgba(99, 102, 241, 0.45);
-      font-weight: 800;
+      color: #ffffff;
+      background: var(--primary);
+      border: 1px solid var(--primary);
+      font-weight: 700;
+    }
+
+    .tab-btn.active .tab-badge {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.35);
     }
 
     .tab-badge {
@@ -2774,28 +2785,34 @@
       display: inline-flex;
       align-items: center;
       gap: 0.4rem;
-      color: var(--text-muted);
+      color: var(--text-main);
       cursor: pointer;
-      padding: 0.35rem 0.75rem;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-subtle);
-      background: rgba(99, 102, 241, 0.04);
+      padding: 0.4rem 0.95rem;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: var(--bg-surface);
       transition: all 0.2s ease;
-      font-weight: 500;
+      font-weight: 600;
+      font-size: 0.84rem;
+    }
+
+    [data-theme="dark"] .lab-breadcrumb-item {
+      border-color: rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.04);
     }
 
     .lab-breadcrumb-item:hover {
-      color: var(--primary-light);
-      background: rgba(99, 102, 241, 0.09);
-      border-color: rgba(99, 102, 241, 0.35);
+      color: var(--primary);
+      background: rgba(13, 148, 136, 0.06);
+      border-color: var(--primary);
     }
 
     .lab-breadcrumb-item.active {
-      color: var(--text-main);
-      font-weight: 800;
+      color: #ffffff;
+      font-weight: 700;
       cursor: default;
-      background: rgba(99, 102, 241, 0.14);
-      border: 1.5px solid rgba(99, 102, 241, 0.45);
+      background: var(--primary);
+      border: 1px solid var(--primary);
     }
 
     .lab-breadcrumb-sep {
@@ -4728,7 +4745,7 @@
     flex-shrink: 0 !important;
     padding: 0.55rem 0.85rem !important;
     font-size: 0.8rem !important;
-    border-radius: 9px !important;
+    border-radius: 999px !important;
     touch-action: manipulation;
   }
 
