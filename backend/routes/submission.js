@@ -7,6 +7,7 @@ const Submission = require('../models/Submission');
 const Quiz = require('../models/Quiz');
 const Student = require('../models/Student');
 const ActiveSession = require('../models/ActiveSession');
+const { escapeRegExp } = require('../utils/security');
 
 // POST /api/exam/submit or /api/submission/submit
 router.post('/submit', async (req, res) => {
@@ -71,6 +72,31 @@ router.post('/submit', async (req, res) => {
       $or: [{ quiz_id: quiz_id || 'QUIZ-CS201' }, { id: quiz_id || 'QUIZ-CS201' }],
     });
     const student = await Student.findOne({ student_id: normStudentId });
+
+    const resolvedQuizId = quiz_id || (quiz && quiz.quiz_id) || 'QUIZ-CS201';
+    const resolvedAccessCode = (quiz && quiz.access_code) || '';
+    const resolvedEmail = ((student && student.email) || (session && session.email) || payload.student_email || '').trim().toLowerCase();
+
+    // Prevent duplicate submission for the same student & quiz/access_code
+    const dupStudentOr = [{ student_id: { $regex: new RegExp(`^${escapeRegExp(normStudentId)}$`, 'i') } }];
+    if (resolvedEmail) {
+      dupStudentOr.push({ student_email: { $regex: new RegExp(`^${escapeRegExp(resolvedEmail)}$`, 'i') } });
+    }
+    const dupQuizOr = [{ quiz_id: resolvedQuizId }];
+    if (resolvedAccessCode) {
+      dupQuizOr.push({ access_code: { $regex: new RegExp(`^${escapeRegExp(resolvedAccessCode)}$`, 'i') } });
+    }
+    const existingSubmission = await Submission.findOne({ $and: [{ $or: dupStudentOr }, { $or: dupQuizOr }] }).lean();
+    if (existingSubmission) {
+      await ActiveSession.deleteOne({ student_id: normStudentId });
+      return res.status(409).json({
+        success: false,
+        already_submitted: true,
+        error_code: 'ALREADY_SUBMITTED',
+        message: `⛔ You have already submitted this paper${resolvedAccessCode ? ` (Access Code: ${resolvedAccessCode})` : ''}. You cannot submit the same exam or quiz again.`,
+        existing_submission_id: existingSubmission.submission_id || existingSubmission.id,
+      });
+    }
 
     const assignedTeacherName = (quiz && quiz.teacher_name) || (session && session.teacher_name) || 'Course Instructor';
     const subId = `SUB-${Date.now()}`;

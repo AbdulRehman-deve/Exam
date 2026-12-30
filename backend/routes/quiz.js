@@ -5,6 +5,8 @@ const express = require('express');
 const router = express.Router();
 const Quiz = require('../models/Quiz');
 const ActiveSession = require('../models/ActiveSession');
+const Submission = require('../models/Submission');
+const Student = require('../models/Student');
 const { escapeRegExp, validateString } = require('../utils/security');
 
 // GET /api/quizzes
@@ -35,13 +37,37 @@ router.get('/:id', async (req, res) => {
 // POST /api/quiz/verify-access-code
 router.post('/verify-access-code', async (req, res) => {
   try {
-    const { access_code, student_id, client_tz_offset_minutes } = req.body;
+    const { access_code, student_id, student_email, client_tz_offset_minutes } = req.body;
     const codeCheck = validateString(access_code, 'access_code', { required: true, maxLen: 40 });
     if (!codeCheck.ok) return res.status(400).json({ success: false, error_code: codeCheck.error_code, message: codeCheck.message });
     const code = codeCheck.value.toUpperCase();
 
     const quiz = await Quiz.findOne({ access_code: { $regex: new RegExp(`^${escapeRegExp(code)}$`, 'i') } });
     if (!quiz) return res.status(404).json({ success: false, message: `Access key "${code}" not found.` });
+
+    // Prevent re-entry / duplicate attempt if this student already submitted this quiz/access_code
+    const normId = student_id ? String(student_id).trim().toUpperCase() : '';
+    let normEmail = student_email ? String(student_email).trim().toLowerCase() : '';
+    if (!normEmail && normId) {
+      const stu = await Student.findOne({ student_id: { $regex: new RegExp(`^${escapeRegExp(normId)}$`, 'i') } }).lean();
+      if (stu && stu.email) normEmail = String(stu.email).trim().toLowerCase();
+    }
+    if (normId || normEmail) {
+      const studentOr = [];
+      if (normId) studentOr.push({ student_id: { $regex: new RegExp(`^${escapeRegExp(normId)}$`, 'i') } });
+      if (normEmail) studentOr.push({ student_email: { $regex: new RegExp(`^${escapeRegExp(normEmail)}$`, 'i') } });
+      const quizOr = [{ quiz_id: quiz.quiz_id }];
+      if (code) quizOr.push({ access_code: { $regex: new RegExp(`^${escapeRegExp(code)}$`, 'i') } });
+      const alreadySub = await Submission.findOne({ $and: [{ $or: studentOr }, { $or: quizOr }] }).lean();
+      if (alreadySub) {
+        return res.status(403).json({
+          success: false,
+          already_submitted: true,
+          error_code: 'ALREADY_SUBMITTED',
+          message: `⛔ You have already submitted "${quiz.title}" using access code "${code}". Multiple submissions for the same exam/quiz are not allowed.`
+        });
+      }
+    }
 
     const totalMarks = (quiz.questions || []).reduce((s, q) => s + (q.marks || 0), 0);
 
